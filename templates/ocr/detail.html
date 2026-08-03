@@ -31,6 +31,32 @@
         </div>
     </div>
     <div class="col-lg-4">
+        <div class="card card-outline card-success">
+            <div class="card-header">
+                <h3 class="card-title mb-0">Classified Form</h3>
+            </div>
+            <div class="card-body">
+                <dl class="mb-0">
+                    <dt>Form type</dt>
+                    <dd>{{ ocr_document.form_type }}</dd>
+                    <dt>Regulatory body</dt>
+                    <dd>{{ ocr_document.get_regulatory_body_display }}</dd>
+                    <dt>OCR confidence</dt>
+                    <dd>{{ ocr_document.confidence_percent }}%</dd>
+                    <dt>Review status</dt>
+                    <dd>{{ ocr_document.get_review_status_display }}</dd>
+                    <dt>Import readiness</dt>
+                    <dd>
+                        <span class="badge {% if ocr_document.import_ready %}badge-success{% else %}badge-warning{% endif %}">
+                            {% if ocr_document.import_ready %}Ready for controlled import{% else %}Human review required{% endif %}
+                        </span>
+                    </dd>
+                    <dt>AI pipeline</dt>
+                    <dd>{{ ocr_document.ai_pipeline_version }}</dd>
+                </dl>
+            </div>
+        </div>
+
         <div class="card card-outline card-secondary">
             <div class="card-header">
                 <h3 class="card-title mb-0">Saved Record Details</h3>
@@ -63,6 +89,75 @@
                     <dt>Extracted text length</dt>
                     <dd>{{ ocr_document.extracted_text|length }} characters</dd>
                 </dl>
+            </div>
+        </div>
+
+        <div class="card card-outline card-primary">
+            <div class="card-header">
+                <h3 class="card-title mb-0">Verify Extracted Form Fields</h3>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted">Fields below the strict 92% confidence threshold are highlighted. Compare all handwriting, signatures, and identifiers with the original scan.</p>
+                <form method="post">
+                    {% csrf_token %}
+                    {% for field in review_form %}
+                    <div class="form-group">
+                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
+                        {% for error in field.errors %}<small class="text-danger d-block">{{ error }}</small>{% endfor %}
+                    </div>
+                    {% endfor %}
+                    <button class="btn btn-primary" type="submit">
+                        <i class="fas fa-save mr-1"></i> Save Verified Fields
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="card card-outline card-warning">
+            <div class="card-header">
+                <h3 class="card-title mb-0">Field-level AI Confidence</h3>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0">
+                        <thead><tr><th>Field</th><th>Detected value</th><th>Confidence</th><th>Action</th></tr></thead>
+                        <tbody>
+                        {% for row in field_rows %}
+                        <tr class="{% if row.confidence < 92 %}table-warning{% endif %}">
+                            <td>{{ row.label }}</td>
+                            <td>{{ row.value }}</td>
+                            <td>{{ row.confidence }}%</td>
+                            <td>{% if row.confidence < 92 %}<strong>Verify</strong>{% else %}High confidence{% endif %}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="4" class="text-muted">No structured fields were detected.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="card card-outline card-dark">
+            <div class="card-header">
+                <h3 class="card-title mb-0">Correction and Training History</h3>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted">Only registrar-approved, reviewed corrections become labelled training examples. Raw uploads never train the model automatically.</p>
+                {% for correction in correction_history %}
+                <div class="border rounded p-2 mb-2">
+                    <strong>{{ correction.created_at|date:"d M Y H:i" }}</strong>
+                    by {{ correction.corrected_by|default:"Unknown officer" }}
+                    <div>Changed: {{ correction.changed_fields|join:", "|default:"Review confirmation" }}</div>
+                    <span class="badge {% if correction.approved_for_training %}badge-success{% else %}badge-secondary{% endif %}">
+                        {% if correction.approved_for_training %}Approved training example — {{ correction.dataset_version }}{% else %}Not approved for training{% endif %}
+                    </span>
+                </div>
+                {% empty %}
+                <div class="text-muted">No reviewed corrections have been recorded yet.</div>
+                {% endfor %}
             </div>
         </div>
 

@@ -1,9 +1,11 @@
 from datetime import date
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import OperationalError
 from django.test import TestCase
+from django.urls import reverse
 
 from apps.dashboard.models import NursingAnalyticsSnapshot, NursingFacilityCadreYearMetric, NursingLifecycleFact
 from apps.dashboard.nursing_intelligence import build_nursing_workforce_intelligence_context
@@ -162,6 +164,13 @@ class NursingWorkforceIntelligenceTests(TestCase):
         self.assertTrue(context["read_only"])
         self.assertEqual(context["practitioner_status"]["active_practitioner_count"], 2)
         self.assertEqual(context["practitioner_status"]["atp_current_person_count"], 2)
+        self.assertEqual(
+            context["practitioner_status"]["atp_current_by_cadre"],
+            [
+                {"cadre": "Midwife", "count": 1, "percentage": 50.0},
+                {"cadre": "Registered Nurse", "count": 1, "percentage": 50.0},
+            ],
+        )
         self.assertEqual(context["practitioner_status"]["renewal_due_count"], 1)
         self.assertEqual(context["practitioner_status"]["licence_expired_count"], 1)
         self.assertEqual(context["province_distribution"]["rows"], [{"province": "Morobe", "count": 2}])
@@ -171,6 +180,20 @@ class NursingWorkforceIntelligenceTests(TestCase):
         self.assertEqual(context["age_and_retirement"]["retirement_within_five_years_count"], 1)
         self.assertEqual(context["facility_staffing"]["rows"][0]["gap"], 57)
         self.assertEqual(context["facility_staffing"]["rows"][0]["gap_status"], "reported")
+        self.assertTrue(context["human_resource_need"]["available"])
+        self.assertEqual(context["human_resource_need"]["observed_total"], 63)
+        self.assertEqual(context["human_resource_need"]["target_total"], 120)
+        self.assertEqual(context["human_resource_need"]["gap_total"], 57)
+        self.assertEqual(
+            context["human_resource_need"]["province_rows"][0],
+            {
+                "province": "Morobe",
+                "observed": 63,
+                "target": 120,
+                "gap": 57,
+                "facilities": 1,
+            },
+        )
         self.assertEqual(context["pathway_and_education"]["pending_renewal_count"], 1)
         self.assertEqual(context["pathway_and_education"]["graduand_count"], 1)
         self.assertIn("Morobe", context["filter_dimensions"]["geography"]["provinces"])
@@ -181,6 +204,48 @@ class NursingWorkforceIntelligenceTests(TestCase):
         self.assertNotIn("RN-NURSING-001", rendered)
         self.assertNotIn("Nursing One", rendered)
         self.assertNotIn("1970-07-24", rendered)
+
+    def test_cadre_total_links_to_staff_only_individual_drilldown(self):
+        registrar = get_user_model().objects.create_user(
+            username="nursing.cadre.registrar",
+            password="testpass123",
+            role="registrar",
+            department="Nursing Council",
+            is_staff=True,
+        )
+        self.client.force_login(registrar)
+
+        portal_response = self.client.get(reverse("nursing_council_portal"))
+        detail_url = reverse("nursing_cadre_detail")
+
+        self.assertContains(portal_response, detail_url)
+        self.assertContains(portal_response, "Registered Nurse")
+
+        detail_response = self.client.get(detail_url, {
+            "cadre": "Registered Nurse",
+            "year": 2026,
+        })
+
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertContains(detail_response, "1 distinct active Registered Nurse practitioner")
+        self.assertContains(detail_response, "Active individual records")
+        self.assertContains(detail_response, "Morobe")
+        self.assertNotContains(detail_response, "ATP-NURSING-003")
+
+    def test_cadre_individual_drilldown_rejects_non_staff_user(self):
+        user = get_user_model().objects.create_user(
+            username="public.cadre.viewer",
+            password="testpass123",
+            role="nurse",
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("nursing_cadre_detail"), {
+            "cadre": "Registered Nurse",
+            "year": 2026,
+        })
+
+        self.assertEqual(response.status_code, 302)
 
     def test_falls_back_to_quality_approved_nursing_atp_without_age_disclosure(self):
         self.snapshot.delete()

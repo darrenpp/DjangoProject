@@ -41,7 +41,7 @@ from apps.common.record_views import (
     _record_action_buttons,
     scoped_record_queryset,
 )
-from apps.dashboard.forms import ReceiptSubmissionForm
+from apps.dashboard.forms import AssistantFeedbackExpertReviewForm, ReceiptSubmissionForm
 from apps.accounts.models import SecurityAuditEvent, User
 from apps.dashboard.access import (
     MEDICAL_BOARD_FORM_CODES,
@@ -61,6 +61,7 @@ from apps.dashboard.access import (
     is_staff_dashboard_user,
 )
 from apps.dashboard.ai_provider import ai_provider_status
+from apps.dashboard.assistant_rag import AssistantRAGUnavailable, build_vector_index
 from apps.dashboard.models import (
     AssistantConversation,
     AssistantFeedback,
@@ -9807,6 +9808,95 @@ def nursing_council_analytics_drilldown(request):
 
 
 @login_required
+@user_passes_test(lambda user: is_nursing_council_staff(user))
+def nursing_cadre_detail(request):
+    cadre = " ".join((request.GET.get("cadre") or "").split())
+    if not cadre:
+        messages.error(request, "Select a cadre from the workforce statistics table.")
+        return redirect(reverse("nursing_council_portal") + "#active-nursing-workforce-table")
+
+    requested_year = _safe_int(request.GET.get("year"), None)
+    snapshot = active_nursing_analytics_snapshot()
+    rows = []
+    source_label = ""
+    year = requested_year
+
+    if snapshot:
+        facts = snapshot.lifecycle_facts.filter(lifecycle_stage="Authority to Practice")
+        if year is None:
+            year = facts.aggregate(latest=Max("cycle_year"))["latest"]
+        if year is not None:
+            facts = facts.filter(cycle_year=year)
+
+        seen = set()
+        for fact in facts.order_by("id"):
+            identity = (
+                (fact.person_group_key or "").strip().casefold()
+                or (fact.registration_no or "").strip().casefold()
+                or (fact.practitioner_no or "").strip().casefold()
+                or f"fact:{fact.pk}"
+            )
+            if identity in seen:
+                continue
+            seen.add(identity)
+            if (fact.cadre or "").strip().casefold() != cadre.casefold():
+                continue
+            rows.append({
+                "name": fact.full_name or "Name not captured",
+                "registration_no": fact.registration_no,
+                "practitioner_no": fact.practitioner_no,
+                "province": fact.province,
+                "facility": fact.facility,
+                "record_quality": fact.record_quality,
+                "detail_url": reverse("nursing_analytics_fact_detail", args=[fact.pk]),
+            })
+        source_label = "Active governed Nursing analytics snapshot"
+    else:
+        records = _quality_approved_practicing_records().filter(
+            batch__status="completed",
+            record_type="practicing_license",
+            target_model__in=ATP_NURSING_TARGET_MODELS,
+        ).exclude(batch__source_kind="medical_board_workbook")
+        if year is None:
+            year = records.aggregate(latest=Max("record_year"))["latest"]
+        if year is not None:
+            records = records.filter(record_year=year)
+
+        seen = set()
+        for record in records.order_by("id"):
+            identity = (
+                (record.registration_no or "").strip().casefold()
+                or (record.practitioner_number or "").strip().casefold()
+                or f"record:{record.pk}"
+            )
+            if identity in seen:
+                continue
+            seen.add(identity)
+            if (record.category or "").strip().casefold() != cadre.casefold():
+                continue
+            rows.append({
+                "name": record.full_name or "Name not captured",
+                "registration_no": record.registration_no,
+                "practitioner_no": record.practitioner_number,
+                "province": record.province,
+                "facility": record.workplace_address,
+                "record_quality": "Approved imported ATP record",
+                "detail_url": "",
+            })
+        source_label = "Quality-approved imported ATP records"
+
+    paginator = Paginator(rows, 50)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    return render(request, "dashboard/nursing_cadre_detail.html", {
+        "cadre": cadre,
+        "year": year,
+        "source_label": source_label,
+        "total_people": len(rows),
+        "page_obj": page_obj,
+    })
+
+
+@login_required
 @user_passes_test(_role_in('admin', 'registrar', 'reviewer'))
 def platform_standards_alignment(request):
     return render(request, "dashboard/platform_standards_alignment.html", build_platform_standards_context())
@@ -10167,6 +10257,13 @@ def staff_ai_assistant(request):
         messages.warning(request, "Finance Officer access is limited to Workforce Flow and Financial Forecast until elevated access is approved.")
         return redirect('financial_forecast_dashboard')
     context = build_staff_ai_context(request.user)
+    context['can_review_medical_ai_feedback'] = _can_review_medical_ai_feedback(request.user)
+    if context['can_review_medical_ai_feedback']:
+        context['medical_ai_feedback_pending_count'] = AssistantFeedback.objects.filter(
+            assistant_message__conversation__assistant_kind='staff_assistant',
+            assistant_message__conversation__scope='medical',
+            review_status='pending',
+        ).count()
     return render(request, 'dashboard/staff_ai_assistant.html', context)
 
 
@@ -10347,6 +10444,115 @@ def staff_ai_feedback(request):
         'ok': True,
         'feedback_id': feedback.id,
         'message': 'Feedback is queued for human privacy review and is not used for model training.',
+    })
+
+
+def _can_review_medical_ai_feedback(user):
+    return (
+        getattr(user, 'is_authenticated', False)
+        and getattr(user, 'is_active', False)
+        and (
+            is_system_admin(user)
+            or (
+                is_medical_board_staff(user)
+                and getattr(user, 'role', '') in {'registrar', 'reviewer'}
+            )
+        )
+    )
+
+
+@login_required
+@user_passes_test(_can_review_medical_ai_feedback)
+def medical_ai_feedback_review(request, feedback_id=None):
+    queryset = (
+        AssistantFeedback.objects
+        .select_related(
+            'assistant_message__conversation',
+            'submitted_by',
+            'reviewed_by',
+            'published_faq',
+        )
+        .filter(
+            assistant_message__conversation__assistant_kind='staff_assistant',
+            assistant_message__conversation__scope='medical',
+        )
+    )
+    selected = get_object_or_404(queryset, pk=feedback_id) if feedback_id else None
+    if request.method == 'POST' and selected:
+        form = AssistantFeedbackExpertReviewForm(request.POST, instance=selected)
+        if form.is_valid():
+            reviewed = form.save(commit=False)
+            reviewed.reviewed_by = request.user
+            reviewed.reviewed_at = timezone.now() if reviewed.review_status == 'approved' else None
+            reviewed.requires_redaction = reviewed.review_status != 'approved'
+            reviewed.index_rebuild_error = ''
+            reviewed.save()
+
+            if reviewed.review_status == 'approved' and form.cleaned_data['publish_to_knowledge']:
+                category, _created = FAQCategory.objects.get_or_create(
+                    slug='medical-board-staff-ai-approved',
+                    defaults={
+                        'name': 'Medical Board Staff AI — Expert Approved',
+                        'audience': 'staff',
+                        'office_scope': 'medical',
+                        'description': (
+                            'Privacy-reviewed Medical Board answers approved by an '
+                            'authorised expert for Staff AI retrieval.'
+                        ),
+                        'is_active': True,
+                    },
+                )
+                faq, _created = FAQEntry.objects.update_or_create(
+                    category=category,
+                    question=reviewed.redacted_question.strip()[:255],
+                    defaults={
+                        'answer': reviewed.approved_answer.strip(),
+                        'keywords': reviewed.authoritative_source_label.strip()[:255],
+                        'authoritative_source_label': reviewed.authoritative_source_label.strip(),
+                        'authoritative_source_url': reviewed.authoritative_source_url.strip(),
+                        'is_published': True,
+                        'created_by': reviewed.reviewed_by,
+                        'updated_by': reviewed.reviewed_by,
+                    },
+                )
+                reviewed.published_faq = faq
+                reviewed.knowledge_published_at = timezone.now()
+                try:
+                    build_vector_index()
+                    reviewed.index_rebuilt_at = timezone.now()
+                    reviewed.index_rebuild_error = ''
+                except (AssistantRAGUnavailable, OSError, RuntimeError, ValueError) as exc:
+                    reviewed.index_rebuilt_at = None
+                    reviewed.index_rebuild_error = str(exc)[:2000]
+                reviewed.save(update_fields=[
+                    'published_faq',
+                    'knowledge_published_at',
+                    'index_rebuilt_at',
+                    'index_rebuild_error',
+                    'updated_at',
+                ])
+                if reviewed.index_rebuild_error:
+                    messages.warning(
+                        request,
+                        'The approved answer was published, but the local vector index '
+                        'could not be rebuilt. The database knowledge search can still use it.',
+                    )
+                else:
+                    messages.success(
+                        request,
+                        'The expert answer was published and the local Staff AI index was rebuilt.',
+                    )
+            else:
+                messages.success(request, 'The Medical Board AI feedback review was saved.')
+            return redirect('medical_ai_feedback_review_detail', feedback_id=selected.pk)
+    else:
+        form = AssistantFeedbackExpertReviewForm(instance=selected) if selected else None
+
+    return render(request, 'dashboard/medical_ai_feedback_review.html', {
+        'feedback_rows': queryset.order_by('review_status', '-created_at'),
+        'selected_feedback': selected,
+        'review_form': form,
+        'pending_count': queryset.filter(review_status='pending').count(),
     })
 
 
@@ -12007,15 +12213,38 @@ def dashboard_search(request):
                 imported_records = imported_records.filter(target_model__in=MEDICAL_BOARD_PROFESSIONAL_MODELS)
             elif nursing_staff:
                 imported_records = imported_records.filter(target_model__in=NURSING_COUNCIL_PROFESSIONAL_MODELS)
-            imported_records = imported_records[:30]
+            imported_records = list(imported_records[:30])
             for record in imported_records:
+                linkage_query = Q()
+                if record.registration_no:
+                    linkage_query |= Q(registration_no__iexact=record.registration_no)
+                    linkage_query |= Q(practitioner_number__iexact=record.registration_no)
+                if record.practitioner_number:
+                    linkage_query |= Q(practitioner_number__iexact=record.practitioner_number)
+                    linkage_query |= Q(registration_no__iexact=record.practitioner_number)
+                if not linkage_query and record.full_name:
+                    linkage_query = Q(full_name__iexact=record.full_name)
+                linked_record_count = (
+                    _quality_approved_practicing_records()
+                    .filter(linkage_query, target_model__in=(
+                        MEDICAL_BOARD_PROFESSIONAL_MODELS if medical_staff
+                        else NURSING_COUNCIL_PROFESSIONAL_MODELS if nursing_staff
+                        else MEDICAL_BOARD_PROFESSIONAL_MODELS | NURSING_COUNCIL_PROFESSIONAL_MODELS
+                    ))
+                    .count()
+                    if linkage_query else 1
+                )
                 results["imported_records"].append({
+                    "pk": record.pk,
                     "name": record.full_name,
                     "registration": record.registration_no or record.practitioner_number or "-",
                     "category": record.category or record.get_target_model_display(),
                     "year": record.record_year or "-",
                     "province": _normalize_province_label(record.province),
                     "record_type": record.get_record_type_display(),
+                    "detail_url": reverse("record_detail", args=["practicinglicenserecord", record.pk]),
+                    "linked_record_count": linked_record_count,
+                    "has_linked_records": linked_record_count > 1,
                 })
 
             if not medical_staff:

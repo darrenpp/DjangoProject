@@ -226,6 +226,36 @@ def build_form_class(model):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             for field_name, field in self.fields.items():
+                if isinstance(field, forms.DateTimeField):
+                    attrs = dict(field.widget.attrs)
+                    attrs["autocomplete"] = "off"
+                    field.widget = forms.DateTimeInput(
+                        format="%Y-%m-%dT%H:%M",
+                        attrs={**attrs, "type": "datetime-local"},
+                    )
+                    field.input_formats = (
+                        "%Y-%m-%dT%H:%M",
+                        "%Y-%m-%d %H:%M",
+                        "%d-%m-%Y %H:%M",
+                        "%d/%m/%Y %H:%M",
+                    )
+                    if not field.help_text:
+                        field.help_text = "Select the date and time, or type DD-MM-YYYY HH:MM."
+                elif isinstance(field, forms.DateField):
+                    attrs = dict(field.widget.attrs)
+                    attrs["autocomplete"] = "off"
+                    field.widget = forms.DateInput(
+                        format="%Y-%m-%d",
+                        attrs={**attrs, "type": "date"},
+                    )
+                    field.input_formats = (
+                        "%Y-%m-%d",
+                        "%d-%m-%Y",
+                        "%d/%m/%Y",
+                        "%d.%m.%Y",
+                    )
+                    if not field.help_text:
+                        field.help_text = "Select a date from the calendar. If typing, use DD-MM-YYYY."
                 css_class = "form-control"
                 if isinstance(field.widget, forms.CheckboxInput):
                     css_class = "form-check-input"

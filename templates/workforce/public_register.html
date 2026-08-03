@@ -18,6 +18,16 @@
             </div>
             <div class="card-body">
                 <p class="text-muted">{{ flow_help|default:"Submit your registration details below." }}</p>
+                {% if request.user.is_authenticated and request.user.role == "registrar" or request.user.role == "reviewer" or request.user.role == "admin" %}
+                    <div class="alert alert-info">
+                        <strong>Staff data entry:</strong>
+                        Enter the applicant's details from the source application and upload the signed source document where requested.
+                        The submission is attributed to your staff account and remains pending for independent review.
+                        {% if not form %}
+                            Use <strong>NC1</strong> for a new provisional-licence applicant or <strong>NC2</strong> for a new full-licence applicant.
+                        {% endif %}
+                    </div>
+                {% endif %}
 
                 {% if form %}
                     <form method="post" enctype="multipart/form-data">
@@ -25,6 +35,10 @@
                         {% if form.non_field_errors %}
                             <div class="alert alert-danger">{{ form.non_field_errors }}</div>
                         {% endif %}
+                        {% if form.errors %}
+                            <div class="alert alert-danger">Please correct the highlighted fields. Nothing has been saved yet.</div>
+                        {% endif %}
+                        <p class="small text-muted"><span class="text-danger">*</span> Required field. Select dates using the calendar icon.</p>
 
                         {% if form.section_layout %}
                             {% for section in form.section_layout %}
@@ -33,18 +47,26 @@
                                     <div class="form-row">
                                         {% for field in section.fields %}
                                             <div class="form-group {% if field.widget_type == 'textarea' or field.widget_type == 'file' or field.widget_type == 'checkboxselectmultiple' or field.widget_type == 'radioselect' %}col-md-12{% else %}col-md-6{% endif %}">
-                                                {% if field.widget_type == 'checkboxselectmultiple' %}
-                                                    <label class="d-block mb-2">{{ field.label }}</label>
+                                                {% if field.widget_type == 'checkbox' %}
+                                                    <label class="ndoh-declaration-check" for="{{ field.id_for_label }}">
+                                                        {{ field }}
+                                                        <span class="ndoh-declaration-label">
+                                                            {{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span><span class="sr-only"> (required)</span>{% endif %}
+                                                        </span>
+                                                        <span class="ndoh-check-status" aria-hidden="true">Selected</span>
+                                                    </label>
+                                                {% elif field.widget_type == 'checkboxselectmultiple' %}
+                                                    <label class="d-block mb-2">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span><span class="sr-only"> (required)</span>{% endif %}</label>
                                                     <div class="ndoh-checkboxes">
                                                         {{ field }}
                                                     </div>
                                                 {% elif field.widget_type == 'radioselect' %}
-                                                    <label class="d-block mb-2">{{ field.label }}</label>
+                                                    <label class="d-block mb-2">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span><span class="sr-only"> (required)</span>{% endif %}</label>
                                                     <div class="ndoh-radios">
                                                         {{ field }}
                                                     </div>
                                                 {% else %}
-                                                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                                    <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span><span class="sr-only"> (required)</span>{% endif %}</label>
                                                     {{ field }}
                                                 {% endif %}
                                                 {% if field.help_text %}
@@ -62,7 +84,7 @@
                             <div class="form-row">
                                 {% for field in form %}
                                     <div class="form-group col-md-6">
-                                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                        <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span><span class="sr-only"> (required)</span>{% endif %}</label>
                                         {{ field }}
                                         {% if field.help_text %}
                                             <small class="form-text text-muted">{{ field.help_text }}</small>

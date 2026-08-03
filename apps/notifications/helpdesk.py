@@ -50,6 +50,21 @@ HELPDESK_KNOWLEDGE = (
         links=(("Open Medical Board Forms", "medical_board_register"), ("Medical Board Portal", "medical_board_portal")),
     ),
     HelpdeskAnswer(
+        title="Calendar dates, required fields, and changes not saving",
+        keywords=(
+            "calendar", "date picker", "select date", "date of birth", "valid date",
+            "dd-mm-yyyy", "required field", "cannot save", "unable to save",
+            "nationality", "email", "province", "voice",
+        ),
+        answer=(
+            "All Nursing Council and Medical Board forms provide a calendar control for date fields. "
+            "Select a date with the calendar icon, or type it as DD-MM-YYYY. Fields marked with a red "
+            "asterisk are required. If any required field or date is invalid, nothing is saved; correct "
+            "every highlighted field, including date of birth, nationality, email, or province, then submit again."
+        ),
+        links=(("Open Nursing Forms", "public_nurse_register"), ("Open Medical Board Forms", "medical_board_register")),
+    ),
+    HelpdeskAnswer(
         title="Required supporting documents",
         keywords=("documents", "attachments", "upload", "certificate", "id", "passport", "receipt", "qualification"),
         answer=(

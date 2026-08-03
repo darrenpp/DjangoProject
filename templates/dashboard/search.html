@@ -157,18 +157,32 @@
             <div class="card-header"><h3 class="card-title mb-0">Imported Workbook Records</h3></div>
             <div class="card-body p-0">
                 <table class="table table-striped mb-0">
-                    <thead><tr><th>Name</th><th>Registration</th><th>Category</th><th>Year</th><th>Province</th></tr></thead>
+                    <thead><tr><th>Name</th><th>Registration</th><th>Category</th><th>Year</th><th>Province</th><th>Linkage</th><th></th></tr></thead>
                     <tbody>
                     {% for item in results.imported_records %}
                         <tr>
-                            <td>{{ item.name }}</td>
+                            <td><a href="{{ item.detail_url }}"><strong>{{ item.name }}</strong></a></td>
                             <td>{{ item.registration }}</td>
                             <td>{{ item.category }}<div class="small text-muted">{{ item.record_type }}</div></td>
                             <td>{{ item.year }}</td>
                             <td>{{ item.province }}</td>
+                            <td>
+                                {% if item.has_linked_records %}
+                                    <span class="badge badge-info">Linked records</span>
+                                    <div class="small text-muted">{{ item.linked_record_count }} matching lifecycle records</div>
+                                {% else %}
+                                    <span class="badge badge-secondary">Single record</span>
+                                    <div class="small text-muted">No linked pathway found</div>
+                                {% endif %}
+                            </td>
+                            <td class="text-right">
+                                <a href="{{ item.detail_url }}" class="btn btn-sm btn-primary">
+                                    <i class="fas fa-eye mr-1"></i> Open
+                                </a>
+                            </td>
                         </tr>
                     {% empty %}
-                        <tr><td colspan="5" class="text-muted text-center">No imported records found.</td></tr>
+                        <tr><td colspan="7" class="text-muted text-center">No imported records found.</td></tr>
                     {% endfor %}
                     </tbody>
                 </table>

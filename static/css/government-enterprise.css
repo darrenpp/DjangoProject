@@ -1336,6 +1336,54 @@ body.modal-open .page-section-navigator {
     position: static;
 }
 
+/* Self-service declarations retain a visible native check mark when selected. */
+.ndoh-declaration-check {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.65rem;
+    width: 100%;
+    min-height: 48px;
+    padding: 0.8rem 0.9rem;
+    margin: 0;
+    cursor: pointer;
+    color: #0f2538;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.5rem;
+}
+
+.ndoh-declaration-check .form-check-input {
+    appearance: auto !important;
+    -webkit-appearance: checkbox !important;
+    position: static;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0.1rem 0 0;
+    accent-color: #0f766e;
+    cursor: pointer;
+}
+
+.ndoh-declaration-check:has(.form-check-input:checked) {
+    background: #ecfdf5;
+    border-color: #0f766e;
+    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
+}
+
+.ndoh-check-status {
+    display: none;
+    padding: 0.15rem 0.5rem;
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 700;
+    background: #0f766e;
+    border-radius: 999px;
+}
+
+.ndoh-declaration-check .form-check-input:checked ~ .ndoh-check-status {
+    display: inline-block;
+}
+
 .mailbox-delivery-options .form-check-label {
     line-height: 1.25;
     margin: 0;

@@ -22,6 +22,17 @@
                     <strong>Decision support only:</strong> verify the cited platform sources before any approval, licence, legal, clinical, or payment decision.
                     The assistant cannot approve or alter live records.
                 </div>
+                {% if can_review_medical_ai_feedback %}
+                <div class="alert alert-secondary border d-flex flex-wrap justify-content-between align-items-center">
+                    <div>
+                        <strong>Controlled learning review:</strong>
+                        {{ medical_ai_feedback_pending_count }} Medical Board answer{{ medical_ai_feedback_pending_count|pluralize }} awaiting expert review.
+                    </div>
+                    <a href="{% url 'medical_ai_feedback_review' %}" class="btn btn-sm btn-primary">
+                        Review AI Answers
+                    </a>
+                </div>
+                {% endif %}
                 <div class="alert alert-info border mb-0">
                     <strong>AI mode:</strong> {{ ai_provider.label }}.
                     {{ ai_provider.detail }}

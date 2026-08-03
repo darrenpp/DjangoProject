@@ -54,6 +54,69 @@
                     <div class="col-xl-3 col-md-6 mb-2"><div class="border rounded p-3 h-100"><div class="metric-label">Near Retirement</div><div class="metric-value">{{ intelligence.age_and_retirement.retirement_within_five_years_count }}</div><small class="text-muted">Aggregate age evidence only</small></div></div>
                 </div>
 
+                <div class="row mb-3" id="active-nursing-workforce-table">
+                    <div class="col-lg-6 mb-3">
+                        <div class="border rounded h-100">
+                            <div class="p-3 border-bottom bg-light">
+                                <h4 class="h6 font-weight-bold mb-1">Currently active nurses by cadre</h4>
+                                <small class="text-muted">
+                                    {{ intelligence.practitioner_status.atp_current_person_count }} distinct people in the
+                                    {{ intelligence.practitioner_status.atp_current_year|default:"latest available" }} Authority-to-Practice cycle.
+                                </small>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-striped mb-0">
+                                    <thead><tr><th>Cadre</th><th class="text-right">Active people</th><th class="text-right">Share</th></tr></thead>
+                                    <tbody>
+                                        {% for row in intelligence.practitioner_status.atp_current_by_cadre %}
+                                        <tr>
+                                            <td><a href="{% url 'nursing_cadre_detail' %}?cadre={{ row.cadre|urlencode }}{% if intelligence.practitioner_status.atp_current_year %}&amp;year={{ intelligence.practitioner_status.atp_current_year }}{% endif %}" class="font-weight-bold">{{ row.cadre }}</a></td>
+                                            <td class="text-right font-weight-bold"><a href="{% url 'nursing_cadre_detail' %}?cadre={{ row.cadre|urlencode }}{% if intelligence.practitioner_status.atp_current_year %}&amp;year={{ intelligence.practitioner_status.atp_current_year }}{% endif %}">{{ row.count }}</a></td>
+                                            <td class="text-right">{{ row.percentage }}%</td>
+                                        </tr>
+                                        {% empty %}
+                                        <tr><td colspan="3" class="text-muted">No current ATP cadre breakdown is available.</td></tr>
+                                        {% endfor %}
+                                    </tbody>
+                                    {% if intelligence.practitioner_status.atp_current_by_cadre %}
+                                    <tfoot><tr class="font-weight-bold"><td>Total currently active</td><td class="text-right">{{ intelligence.practitioner_status.atp_current_person_count }}</td><td class="text-right">100%</td></tr></tfoot>
+                                    {% endif %}
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-lg-6 mb-3">
+                        <div class="border rounded h-100">
+                            <div class="p-3 border-bottom bg-light">
+                                <h4 class="h6 font-weight-bold mb-1">Human-resource need by province</h4>
+                                <small class="text-muted">Observed staffing compared with approved establishment targets.</small>
+                            </div>
+                            {% if intelligence.human_resource_need.available %}
+                            <div class="p-3 border-bottom">
+                                <div class="row text-center">
+                                    <div class="col-4"><div class="metric-value">{{ intelligence.human_resource_need.target_total }}</div><small class="text-muted">Approved positions</small></div>
+                                    <div class="col-4"><div class="metric-value">{{ intelligence.human_resource_need.observed_total }}</div><small class="text-muted">Observed staff</small></div>
+                                    <div class="col-4"><div class="metric-value text-danger">{{ intelligence.human_resource_need.gap_total }}</div><small class="text-muted">Additional staff needed</small></div>
+                                </div>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-striped mb-0">
+                                    <thead><tr><th>Province</th><th class="text-right">Observed</th><th class="text-right">Target</th><th class="text-right">Need</th></tr></thead>
+                                    <tbody>
+                                        {% for row in intelligence.human_resource_need.province_rows %}
+                                        <tr><td>{{ row.province }}<small class="d-block text-muted">{{ row.facilities }} target-backed facilit{{ row.facilities|pluralize:"y,ies" }}</small></td><td class="text-right">{{ row.observed }}</td><td class="text-right">{{ row.target }}</td><td class="text-right"><span class="badge badge-{% if row.gap %}danger{% else %}success{% endif %}">{{ row.gap }}</span></td></tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {% else %}
+                            <div class="p-3 text-muted">Human-resource need cannot be calculated until approved facility staffing targets are captured.</div>
+                            {% endif %}
+                            <small class="text-muted d-block p-3">{{ intelligence.human_resource_need.note }}</small>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="row">
                     <div class="col-lg-4 mb-3">
                         <h4 class="h6 font-weight-bold">Province distribution</h4>

@@ -12,6 +12,7 @@ from apps.complaints.models import RegulatoryDecisionRecord
 from apps.dashboard.models import Receipt
 from apps.workforce.models import (
     Application,
+    ATPNumberSequence,
     ApplicationChecklistItem,
     ApplicationPathway,
     ApplicationFormResponse,
@@ -255,6 +256,7 @@ DOCUMENT_REQUIREMENTS = {
         ("competency_statement", "G5 competency statement", True),
     ],
     "PNG_FULL_REG": [
+        ("signed_nc2_application", "Completed and signed paper NC2 application", True),
         ("academic_award", "Academic award", True),
         ("treasury_receipt", "Treasury receipt", True),
         ("competency_statement", "NC6 or NC7 competency", True),
@@ -266,6 +268,7 @@ DOCUMENT_REQUIREMENTS = {
         ("declaration", "Code of ethics and conduct declaration", True),
     ],
     "PNG_PROV_TO_FULL": [
+        ("signed_nc2_application", "Completed and signed paper NC2 application", True),
         ("provisional_licence", "Existing provisional licence", True),
         ("treasury_receipt", "Treasury receipt", True),
         ("competency_statement", "NC6 or NC7 competency", True),
@@ -523,7 +526,9 @@ def _default_fields_for_form(form_code):
             "english_language_evidence",
             "temporary_licence_receipt",
         ]
-    elif form_code in {"NC1", "NC2", "NC5", "NC8"}:
+    elif form_code == "NC2":
+        fields += ["registration_number", "qualification", "institution", "receipt_number"]
+    elif form_code in {"NC1", "NC5", "NC8"}:
         fields += ["registration_number", "practitioner_number", "qualification", "institution", "receipt_number"]
     elif form_code in {"G2", "G7"}:
         fields += ["institution", "graduation_year", "graduate_list"]
@@ -593,6 +598,20 @@ def generate_application_checklist(application):
     return checklist_items
 
 
+def allocate_atp_number(*, year=None):
+    """Allocate one permanent, concurrency-safe ATP number per NC2 submission."""
+    year = int(year or timezone.localdate().year)
+    with transaction.atomic():
+        sequence, _created = ATPNumberSequence.objects.select_for_update().get_or_create(
+            year=year,
+            defaults={"next_number": 1},
+        )
+        number = sequence.next_number
+        sequence.next_number = number + 1
+        sequence.save(update_fields=["next_number"])
+    return f"ATP-{year}-{number:06d}"
+
+
 def is_nursing_council_application(application):
     return (application.form_code or "").upper() in NURSING_FORM_CODES
 
@@ -657,6 +676,12 @@ def prepare_nursing_application_submission(application, *, actor=None, request=N
         form_response.response_json = _json_safe(payload)
         form_response.save(update_fields=["response_json"])
     checklist_items = generate_application_checklist(application)
+    if application.form_code == "NC2" and application.paper_application:
+        ApplicationChecklistItem.objects.filter(
+            application=application,
+            document_requirement__document_type_code="signed_nc2_application",
+            status__in={"not_uploaded", "uploaded"},
+        ).update(status="verification_pending")
     _accept_required_declarations_from_payload(application, actor=actor, request=request)
     record_application_status(application, "", application.status, actor=actor, reason="Application submitted")
     audit_action(
@@ -732,6 +757,29 @@ def approve_nursing_application(application, *, actor=None, request=None, enforc
     if not is_nursing_council_application(application):
         return _approve_basic_application(application, actor=actor, request=request)
 
+    if (
+        application.form_code == "NC2"
+        and request is not None
+        and request.POST.get("reviewer_attestation") != "on"
+    ):
+        return {
+            "approved": False,
+            "errors": ["Confirm the authenticated reviewer attestation before approving this NC2 application."],
+            "warnings": [],
+        }
+
+    reviewer_e_signature = ""
+    if application.form_code == "NC2" and request is not None:
+        reviewer_e_signature = " ".join(
+            request.POST.get("reviewer_e_signature", "").strip().split()
+        )
+        if not reviewer_e_signature:
+            return {
+                "approved": False,
+                "errors": ["Enter the reviewer's full legal name as the reviewer e-signature."],
+                "warnings": [],
+            }
+
     prepare_nursing_application_submission(application, actor=actor, request=request)
     validation = NursingCouncilValidationService(application).validate_for_status("approved")
     if enforce_validation and not validation["can_proceed"]:
@@ -742,8 +790,14 @@ def approve_nursing_application(application, *, actor=None, request=None, enforc
     application.status = "approved"
     application.approved_date = today
     application.reviewed_by = actor
+    if application.form_code == "NC2":
+        application.reviewer_e_signature = reviewer_e_signature
+    application.reviewer_attested_at = timezone.now()
     application.expiry_date = _calculated_expiry(application, today)
-    application.save(update_fields=["status", "approved_date", "reviewed_by", "expiry_date"])
+    application.save(update_fields=[
+        "status", "approved_date", "reviewed_by", "reviewer_e_signature",
+        "reviewer_attested_at", "expiry_date",
+    ])
 
     _apply_licence_lifecycle(application, actor=actor, request=request)
     record_application_status(application, old_status, application.status, actor=actor, reason="Registrar approved")

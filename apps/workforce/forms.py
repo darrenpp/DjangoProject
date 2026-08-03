@@ -4,7 +4,9 @@ from decimal import Decimal
 
 from django import forms
 from django.contrib.contenttypes.models import ContentType
+from django.core.validators import FileExtensionValidator
 from django.db import transaction
+from django.utils import timezone
 
 from apps.competency.models import CompetencyAssessment
 from apps.dashboard.models import Receipt
@@ -191,11 +193,32 @@ PUBLIC_PROFILE_REQUIRED_FIELDS = {
     "applicant_type",
     "registration_no",
     "gender",
+    "date_of_birth",
+    "nationality",
     "primary_phone",
     "email",
+    "province",
     "passport_photo",
     "id_document_image",
 }
+
+DATE_INPUT_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y")
+
+
+def _configure_form_fields(form):
+    """Apply consistent date controls and required-field metadata."""
+    for field in form.fields.values():
+        if isinstance(field, forms.DateField):
+            attrs = dict(field.widget.attrs)
+            attrs.update({"type": "date", "autocomplete": "off"})
+            field.widget = forms.DateInput(format="%Y-%m-%d", attrs=attrs)
+            field.input_formats = DATE_INPUT_FORMATS
+            if not field.help_text:
+                field.help_text = "Select a date from the calendar. If typing, use DD-MM-YYYY."
+        if field.required:
+            field.widget.attrs["aria-required"] = "true"
+            if not isinstance(field.widget, forms.CheckboxSelectMultiple):
+                field.widget.attrs["required"] = "required"
 
 
 def _clean_quality_text(value):
@@ -538,6 +561,7 @@ class SectionedFormMixin:
         if "declaration_acceptance" in self.fields and not (form_code.startswith("NC") or form_code in nursing_codes):
             self.fields.pop("declaration_acceptance")
         self.apply_required_field_rules()
+        _configure_form_fields(self)
         form_sections = [(title, list(field_names)) for title, field_names in self.form_sections]
         placed_names = {name for _title, field_names in form_sections for name in field_names}
         if "applicant_type" in self.fields and "applicant_type" not in placed_names and form_sections:
@@ -854,6 +878,11 @@ class CouncilApplicationForm(SectionedFormMixin, forms.Form):
             ("name_change_evidence", "Evidence of Name Change"),
             ("english_language_evidence", "Evidence of Knowledge of English"),
             ("temporary_licence_receipt", "Original Receipt or Waiver Fee Evidence"),
+            ("nc2_application_document", "Form NC2 Full Registration Application"),
+            ("nc6_competency_document", "Form NC6 Statement of Competency"),
+            ("provisional_registration_certificate", "Provisional Registration Certificate"),
+            ("supervisor_recommendation_letter", "Supervisor Recommendation Letter"),
+            ("treasury_receipt", "Original Treasury Receipt"),
         ]:
             uploaded = self.cleaned_data.get(field_name)
             if not uploaded:
@@ -878,12 +907,12 @@ class CouncilApplicationForm(SectionedFormMixin, forms.Form):
             amount=amount,
             description=f"{self.form_code} payment for application {application.pk}",
             status="pending",
-            payment_method="office",
+            payment_method="self_service",
             application=application,
             officer_receiving=self.cleaned_data.get("officer_receiving") or "",
             provincial_treasury_office=self.cleaned_data.get("provincial_treasury_office_payment_made") or "",
             atp_number=self.cleaned_data.get("atp_number") or "",
-            payment_stamp=self.cleaned_data.get("stamp") or "",
+            payment_stamp=getattr(self.cleaned_data.get("stamp"), "name", "") or "",
             practitioner_number=self.cleaned_data.get("practitioner_number") or "",
         )
 
@@ -898,6 +927,7 @@ class ApplicantMediaRequiredMixin:
             field.required = True
             field.widget.attrs["aria-required"] = "true"
             field.widget.attrs["required"] = "required"
+        _configure_form_fields(self)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -1295,20 +1325,274 @@ class NC1ProvisionalLicenceForm(QualificationFieldsForm):
         return cleaned_data
 
 
-class NC2FullLicenceForm(CompetencyFieldsForm):
+class NC2FullLicenceForm(CouncilApplicationForm):
     form_code = "NC2"
-    form_title = "Application for Full Licence"
+    form_title = "Application for Full Registration and Licence to Practise - PNG"
     pathway = "local_nursing_graduate"
     profession_track = "nursing_midwifery"
     professional_model = NursingProfessional
     form_sections = [
-        ("Part A: Applicant Details", ["full_name", "provisional_licence_number", "contact_number", "email_address"]),
-        ("Part B: Competency Evidence", ["supervisor_assessment", "competency_domains", "supervisor_signature", "assessment_date"]),
-        ("Part C: Employer Details", ["employer_name", "employer_address", "position_held", "duration_of_employment"]),
-        ("Part D: Declaration", ["applicant_signature", "assessment_date"]),
+        (
+            "Part A: Personal Details",
+            [
+                "provisional_licence_number", "title",
+                "last_name", "first_name", "date_of_birth", "marital_status",
+                "marital_status_other", "nationality", "gender", "full_address",
+                "contact_number", "email_address",
+            ],
+        ),
+        (
+            "Part B: Application Details",
+            ["nursing_categories", "nursing_category_other"],
+        ),
+        (
+            "Part C: Employment Details",
+            [
+                "employment_status", "area_of_employment", "name_of_employer",
+                "occupation", "function_type", "place_of_work", "business_address",
+                "business_number",
+            ],
+        ),
+        (
+            "Part D: Post-Graduate Qualifications",
+            [
+                "qualification_type_1", "program_title_1",
+                "qualification_type_2", "program_title_2",
+                "qualification_type_3", "program_title_3",
+                "pg_date_started", "pg_date_completed", "pg_institution",
+                "training_institution_address", "country",
+            ],
+        ),
+        (
+            "Part E: Declaration",
+            [
+                "paper_application", "declaration_acceptance", "applicant_attestation",
+                "applicant_e_signature", "assessment_date", "oath_witness", "oath_date",
+            ],
+        ),
+        (
+            "Part F: Payment Details",
+            [
+                "official_receipt_number", "amount", "payment_date",
+                "provincial_treasury_office_payment_made",
+            ],
+        ),
     ]
 
-    provisional_licence_number = forms.CharField(max_length=100)
+    provisional_licence_number = forms.CharField(max_length=100, label="Provisional Registration No.")
+    title = forms.ChoiceField(choices=TITLE_CHOICES)
+    last_name = forms.CharField(max_length=100, label="Family Name / Surname")
+    first_name = forms.CharField(max_length=100, label="First Name")
+    date_of_birth = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
+    marital_status = forms.ChoiceField(choices=MARITAL_STATUS_CHOICES)
+    marital_status_other = forms.CharField(max_length=100, required=False, label="Other marital status (specify)")
+    nationality = forms.CharField(max_length=100)
+    gender = forms.ChoiceField(choices=GENDER_CHOICES)
+    full_address = forms.CharField(label="Address (in full)", widget=forms.Textarea(attrs={"rows": 3}))
+    contact_number = forms.CharField(max_length=50, label="Contact No.")
+    email_address = forms.EmailField(label="Email Address")
+    nursing_categories = forms.MultipleChoiceField(
+        label="I wish to apply for FULL REGISTRATION as:",
+        choices=[
+            ("general_nurse", "General Nurse"),
+            ("midwife", "Midwife"),
+            ("maternal_child_health", "Maternal Child Health"),
+            ("acute_care_nurse", "Acute Care Nurse"),
+            ("paediatric_nurse", "Paediatric Nurse"),
+            ("mental_health_nurse", "Mental Health Nurse"),
+            ("nurse_aide", "Nurse Aide"),
+            ("eye_care", "Eye Care"),
+            ("other", "Others (please specify)"),
+        ],
+        widget=forms.CheckboxSelectMultiple,
+    )
+    nursing_category_other = forms.CharField(max_length=150, required=False, label="Other nursing category")
+    employment_status = forms.ChoiceField(
+        choices=[
+            ("full_time", "Full Time"),
+            ("part_time", "Part Time"),
+            ("studying", "Studying"),
+        ],
+    )
+    area_of_employment = forms.ChoiceField(
+        label="Area of Employment",
+        choices=[
+            ("government", "Government"),
+            ("private", "Private"),
+            ("church", "Church"),
+            ("ngo", "NGOs"),
+        ],
+    )
+    name_of_employer = forms.CharField(max_length=255, label="Name of Employer")
+    occupation = forms.CharField(max_length=255)
+    function_type = forms.CharField(max_length=255, label="Function Type")
+    place_of_work = forms.CharField(max_length=255, label="Place of Work")
+    business_address = forms.CharField(label="Employer Address", widget=forms.Textarea(attrs={"rows": 2}))
+    business_number = forms.CharField(max_length=50, label="Employer Phone No.")
+
+    qualification_type_1 = forms.CharField(max_length=100, required=False)
+    program_title_1 = forms.CharField(max_length=255, required=False)
+    qualification_type_2 = forms.CharField(max_length=100, required=False)
+    program_title_2 = forms.CharField(max_length=255, required=False)
+    qualification_type_3 = forms.CharField(max_length=100, required=False)
+    program_title_3 = forms.CharField(max_length=255, required=False)
+    pg_date_started = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}), label="Date Started")
+    pg_date_completed = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}), label="Date Completed")
+    pg_institution = forms.CharField(max_length=255, required=False, label="Training Institution")
+    training_institution_address = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}), label="Address")
+    country = forms.CharField(max_length=100, required=False)
+
+    declaration_acceptance = forms.BooleanField(
+        label=(
+            "I certify that the statements in this application are true; that I am of good "
+            "physical and mental health and good moral character; I authorise release of "
+            "relevant records to the Nursing Council; and I understand false information "
+            "may result in denial, suspension, or revocation of registration."
+        ),
+    )
+    paper_application = forms.FileField(
+        label="Completed and signed paper NC2 application",
+        help_text="Upload the complete signed paper NC2 as one PDF or clear image file for side-by-side review.",
+        validators=[FileExtensionValidator(["pdf", "png", "jpg", "jpeg", "tif", "tiff"])],
+        widget=forms.ClearableFileInput(attrs={"accept": ".pdf,.png,.jpg,.jpeg,.tif,.tiff"}),
+    )
+    applicant_attestation = forms.BooleanField(
+        label=(
+            "I attest that the electronic NC2 entry accurately transcribes the attached "
+            "signed paper application. The submission time, user account, and verification "
+            "reference will be recorded."
+        ),
+    )
+    applicant_e_signature = forms.CharField(
+        max_length=255,
+        label="Applicant E-signature",
+        help_text=(
+            "Type your full legal name. Together with the declaration, authenticated account, "
+            "submission time, and verification reference, this records your electronic signature."
+        ),
+        widget=forms.TextInput(attrs={
+            "autocomplete": "name",
+            "placeholder": "Type applicant's full legal name",
+        }),
+    )
+    assessment_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Date")
+    oath_witness = forms.CharField(
+        max_length=255,
+        label="Sworn before me (Commissioner for Oaths or recognised authority)",
+    )
+    oath_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Oath Date")
+
+    official_receipt_number = forms.CharField(max_length=100, required=False)
+    amount = forms.DecimalField(max_digits=10, decimal_places=2, required=False, label="Amount (PGK)")
+    payment_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
+    provincial_treasury_office_payment_made = forms.CharField(max_length=255, required=False)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        categories = set(cleaned_data.get("nursing_categories") or [])
+        if "other" in categories and not cleaned_data.get("nursing_category_other"):
+            self.add_error("nursing_category_other", "Specify the other nursing category.")
+        if cleaned_data.get("marital_status") == "other" and not cleaned_data.get("marital_status_other"):
+            self.add_error("marital_status_other", "Specify the other marital status.")
+        if "midwife" in categories:
+            self.pathway = "local_midwifery_graduate"
+            self.profession_track = "midwifery"
+            self.professional_model = Midwife
+        else:
+            self.pathway = "local_nursing_graduate"
+            self.profession_track = "nursing"
+            self.professional_model = NursingProfessional
+        return cleaned_data
+
+    def save_application(self, professional):
+        from .services.nursing_council_workflows import allocate_atp_number
+
+        application = super().save_application(professional)
+        application.paper_application = self.cleaned_data["paper_application"]
+        application.applicant_e_signature = self.cleaned_data["applicant_e_signature"]
+        application.applicant_attested_at = timezone.now()
+        application.atp_number = allocate_atp_number()
+        application.save(update_fields=[
+            "paper_application", "applicant_e_signature", "applicant_attested_at", "atp_number",
+        ])
+        return application
+
+    def _save_payment(self, application):
+        amount = self.cleaned_data.get("amount")
+        if amount in (None, ""):
+            return
+        Receipt.objects.create(
+            receipt_number="",
+            official_receipt_no=self.cleaned_data.get("official_receipt_number") or None,
+            amount=amount,
+            description=f"NC2 Full Licence payment for application {application.pk}",
+            status="pending",
+            payment_method="office",
+            application=application,
+            provincial_treasury_office=self.cleaned_data.get("provincial_treasury_office_payment_made") or "",
+            atp_number=application.atp_number or "",
+        )
+
+
+class NC2FullRegistrationChecklistForm(CouncilApplicationForm):
+    form_code = "NC2C"
+    form_title = "Checklist Form for Full Registration"
+    pathway = "local_nursing_graduate"
+    profession_track = "nursing_midwifery"
+    professional_model = NursingProfessional
+    form_sections = [
+        (
+            "Applicant Details",
+            [
+                "full_name", "gender", "date_of_birth", "organisation_name",
+                "place_of_work", "postal_address", "checklist_date",
+            ],
+        ),
+        (
+            "Required Documents (arrange in this order)",
+            [
+                "nc2_application_document", "nc6_competency_document",
+                "provisional_registration_certificate",
+                "supervisor_recommendation_letter", "treasury_receipt",
+            ],
+        ),
+        (
+            "Office Use",
+            [
+                "receiving_officer", "received_date", "receiving_officer_signature",
+                "authorised_by_registrar",
+            ],
+        ),
+        ("Applicant Confirmation", ["declaration_acceptance"]),
+    ]
+
+    full_name = forms.CharField(max_length=255, label="Full Name of Applicant")
+    gender = forms.ChoiceField(choices=GENDER_CHOICES, label="Sex")
+    date_of_birth = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
+    organisation_name = forms.CharField(max_length=255, label="Name of Organisation")
+    place_of_work = forms.CharField(max_length=255, label="Place of Work")
+    postal_address = forms.CharField(widget=forms.Textarea(attrs={"rows": 3}), label="Postal Address")
+    checklist_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Checklist Date")
+    nc2_application_document = forms.FileField(
+        label="1. Form NC2 (oath signed and stamped by a Lawyer or Commissioner for Oaths)",
+    )
+    nc6_competency_document = forms.FileField(
+        label="2. Statement of Competency NC6 (comments for every unit; applicant and supervisor signatures; official stamp)",
+    )
+    provisional_registration_certificate = forms.FileField(
+        label="3. Certified copy of the Provisional Registration Certificate",
+    )
+    supervisor_recommendation_letter = forms.FileField(
+        label="4. Supervisor recommendation letter (signed and officially stamped)",
+    )
+    treasury_receipt = forms.FileField(label="5. Original Treasury official receipt (K50)")
+    receiving_officer = forms.CharField(max_length=255, required=False, label="Receiving Officer")
+    received_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}), label="Date")
+    receiving_officer_signature = forms.CharField(max_length=255, required=False, label="Signature")
+    authorised_by_registrar = forms.CharField(max_length=255, required=False, label="Authorised by Registrar")
+    declaration_acceptance = forms.BooleanField(
+        label="I confirm that this checklist is complete and the documents are arranged in the required order.",
+    )
 
 
 class NC3RenewalLicenceForm(EmploymentFieldsForm):
@@ -1413,17 +1697,132 @@ class NC5OverseasFullRegistrationForm(CompetencyFieldsForm):
         return cleaned_data
 
 
-class NC6NursingCompetencyForm(CompetencyFieldsForm):
+NC6_COMPETENCIES = [
+    (
+        "Domain 1: Professional and Ethical Practice",
+        [
+            "Practices nursing in accordance with relevant legislation, common and customary laws.",
+            "Provides nursing services in accordance with ethical standards and the nursing profession's practice codes.",
+            "Practices client advocacy in all settings.",
+        ],
+    ),
+    (
+        "Domain 2: Critical Thinking and Analysis",
+        [
+            "Acknowledges accountability and responsibility for own actions and outcomes, and acts to enhance professional nursing practice.",
+            "Values research and contributes to nursing knowledge and improvement of nursing-care standards.",
+        ],
+    ),
+    (
+        "Domain 3: Communication",
+        ["Communicates effectively to support the client through the health-care experience."],
+    ),
+    (
+        "Domain 4: Management and Leadership",
+        ["Manages material and human resources appropriately."],
+    ),
+    (
+        "Domain 5: Management of Care",
+        [
+            "Promotes an environment that maximises client safety, independence, quality of life, and health.",
+            "Practices nursing in a manner that respects the cultural and spiritual values of the client.",
+            "Carries out comprehensive and accurate nursing assessment of clients or groups in a variety of settings.",
+            "Formulates a plan of care in collaboration with clients or groups.",
+            "Implements planned nursing care to achieve identified outcomes within the scope of competence.",
+            "Evaluates progress towards expected outcomes and reviews and revises plans accordingly.",
+        ],
+    ),
+    (
+        "Domain 6: Public Health and Health Promotion Education",
+        ["Assists clients and the community to achieve optimum health."],
+    ),
+    (
+        "Domain 7: Partnership with Community and Services",
+        ["Promotes a nursing perspective when working in partnership with other sectors to promote health."],
+    ),
+]
+
+
+class NC6NursingCompetencyForm(CouncilApplicationForm):
     form_code = "NC6"
-    form_title = "Competency for Full Licence Nursing"
+    form_title = "NC 6 Statement of Competency for Full Licence - Nursing (PNG and Overseas)"
     pathway = "local_nursing_graduate"
     profession_track = "nursing"
     professional_model = NursingProfessional
-    form_sections = [
-        ("Required Fields", ["full_name", "competency_domains", "supervisor_assessment", "supervisor_signature", "assessment_date"]),
-    ]
 
-    competency_domains = forms.MultipleChoiceField(choices=NURSING_COMPETENCY_CHOICES, widget=forms.CheckboxSelectMultiple)
+    employment_agency = forms.CharField(max_length=255, label="Name of Employment Agency")
+    full_name = forms.CharField(max_length=255, label="Name of Applicant")
+    applicant_signature = forms.CharField(max_length=255, label="Applicant Signature")
+    assessment_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Applicant Date")
+    supervisor_name = forms.CharField(max_length=255, label="Clinical Supervisor / Preceptor Name")
+    supervisor_signature = forms.CharField(max_length=255, label="Supervisor Signature")
+    supervisor_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Supervisor Date")
+    verification_stamp = forms.FileField(label="Official Organisation Stamp / Logo")
+    declaration_acceptance = forms.BooleanField(
+        label="I confirm this NC6 assessment is complete and the comments and signatures are accurate.",
+    )
+
+    def add_dynamic_fields(self):
+        sections = [("Applicant and Employment Details", ["employment_agency", "full_name"])]
+        competency_number = 1
+        for domain_title, statements in NC6_COMPETENCIES:
+            field_names = []
+            for statement in statements:
+                competent_name = f"competency_{competency_number}_competent"
+                comments_name = f"competency_{competency_number}_comments"
+                self.fields[competent_name] = forms.BooleanField(
+                    required=False,
+                    label=f"{competency_number}. Competent — {statement}",
+                )
+                self.fields[comments_name] = forms.CharField(
+                    required=True,
+                    label=f"{competency_number}. Comments",
+                    widget=forms.Textarea(attrs={"rows": 2}),
+                )
+                field_names.extend([competent_name, comments_name])
+                competency_number += 1
+            sections.append((domain_title, field_names))
+        sections.append(
+            (
+                "Signatures and Official Stamp",
+                [
+                    "applicant_signature", "assessment_date", "supervisor_name",
+                    "supervisor_signature", "supervisor_date", "verification_stamp",
+                    "declaration_acceptance",
+                ],
+            ),
+        )
+        self.form_sections = sections
+
+    def _save_competency(self, professional):
+        assessments = []
+        competency_number = 1
+        for domain_title, statements in NC6_COMPETENCIES:
+            for statement in statements:
+                assessments.append({
+                    "number": competency_number,
+                    "domain": domain_title,
+                    "competency": statement,
+                    "competent": bool(self.cleaned_data.get(f"competency_{competency_number}_competent")),
+                    "comments": self.cleaned_data.get(f"competency_{competency_number}_comments") or "",
+                })
+                competency_number += 1
+        CompetencyAssessment.objects.create(
+            content_type=ContentType.objects.get_for_model(professional),
+            object_id=professional.pk,
+            assessment_name=self.form_title,
+            assessment_type="council_form",
+            form_code=self.form_code,
+            profession_track=self.profession_track,
+            competency_domains=assessments,
+            supervisor_name=self.cleaned_data.get("supervisor_name") or "",
+            supervisor_assessment="\n".join(item["comments"] for item in assessments),
+            supervisor_signature=self.cleaned_data.get("supervisor_signature") or "",
+            verification_signature="Official stamp uploaded",
+            assessment_date=self.cleaned_data.get("supervisor_date") or self.cleaned_data.get("assessment_date"),
+            score=sum(1 for item in assessments if item["competent"]),
+            is_passed=all(item["competent"] for item in assessments),
+        )
 
 
 class NC7MidwiferyCompetencyForm(CompetencyFieldsForm):

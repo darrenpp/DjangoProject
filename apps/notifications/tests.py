@@ -830,6 +830,54 @@ class StaffCommunicationsTests(TestCase):
         self.assertNotContains(response, "MB-REC-100")
         self.assertNotContains(response, "MB-PAY-1")
 
+    def test_staff_can_send_internal_mail_directly_to_another_staff_account(self):
+        reviewer = get_user_model().objects.create_user(
+            username="nursing.reviewer.direct",
+            password="testpass123",
+            role="reviewer",
+            department="Nursing Council Data Quality",
+            email="reviewer.direct@ndoh.gov.pg",
+        )
+        self.client.force_login(self.registrar)
+
+        compose_response = self.client.get(
+            f"{reverse('enquiry_create')}?recipient_search=reviewer.direct"
+        )
+
+        self.assertEqual(compose_response.status_code, 200)
+        self.assertContains(compose_response, "Platform Staff")
+        self.assertContains(compose_response, "nursing.reviewer.direct")
+
+        send_response = self.client.post(
+            reverse("enquiry_create"),
+            {
+                "recipient": f"staff:{reviewer.pk}",
+                "delivery_channel": "mailbox",
+                "subject": "Internal registry update",
+                "body": "Please review the attached registry information.",
+            },
+        )
+
+        thread = EnquiryThread.objects.get(subject="Internal registry update")
+        self.assertRedirects(send_response, reverse("enquiry_thread", args=[thread.pk]))
+        self.assertEqual(thread.created_by, self.registrar)
+        self.assertEqual(thread.recipient_user, reviewer)
+        self.assertEqual(thread.delivery_channel, "mailbox")
+        self.assertTrue(
+            EnquiryMailboxState.objects.filter(user=reviewer, thread=thread).exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(
+                user=reviewer,
+                subject="Internal registry update",
+            ).exists()
+        )
+
+        self.client.force_login(reviewer)
+        inbox_response = self.client.get(reverse("enquiry_inbox"))
+        self.assertContains(inbox_response, "Internal registry update")
+        self.assertContains(inbox_response, "Unread")
+
     def test_financial_forecast_export_excel_is_available_to_registrar(self):
         self.client.force_login(self.registrar)
         response = self.client.get(reverse("export_financial_forecast_excel"))

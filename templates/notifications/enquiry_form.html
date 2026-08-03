@@ -13,14 +13,14 @@
         {% if can_create_direct_messages %}
         <div class="card-body border-bottom">
             <form method="get" class="mailbox-recipient-search">
-                <label for="recipient_search">Find an individual record</label>
+                <label for="recipient_search">Find staff or an individual record</label>
                 <div class="input-group">
-                    <input type="search" name="recipient_search" id="recipient_search" class="form-control" value="{{ recipient_search }}" placeholder="Search by name, registration number, or email">
+                    <input type="search" name="recipient_search" id="recipient_search" class="form-control" value="{{ recipient_search }}" placeholder="Search by staff name, username, registration number, or email">
                     <button type="submit" class="btn btn-outline-primary">
-                        <i class="fas fa-search mr-1"></i> Find Records
+                        <i class="fas fa-search mr-1"></i> Find Recipients
                     </button>
                 </div>
-                <div class="small text-muted mt-2">Select a nurse, midwife, nurse aide, graduand, doctor, CHW, or flagged imported row when you need direct follow-up.</div>
+                <div class="small text-muted mt-2">Select a platform staff member for internal mail, or a practitioner/flagged imported record when you need direct follow-up.</div>
             </form>
         </div>
         {% endif %}
@@ -44,7 +44,7 @@
                         </optgroup>
                         {% endfor %}
                     </select>
-                    <div class="small text-muted mt-2">Queue selections create a normal enquiry. Individual record selections can send platform mailbox messages, direct email, or both.</div>
+                    <div class="small text-muted mt-2">Queue selections create a normal enquiry. Staff and individual selections can send platform mailbox messages, direct email, or both.</div>
                     {% else %}
                     <select name="office" id="office" class="form-control">
                         <option value="general" {% if default_office == 'general' %}selected{% endif %}>General Registry</option>

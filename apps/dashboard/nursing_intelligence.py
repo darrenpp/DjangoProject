@@ -436,6 +436,113 @@ def _atp_summary(snapshot, unavailable, filters):
     }
 
 
+def _active_atp_cadre_summary(atp_summary, unavailable):
+    queryset = atp_summary.get("queryset")
+    source = atp_summary.get("source")
+    if queryset is None:
+        return []
+
+    if source == "active_nursing_analytics_snapshot":
+        rows = _safe_query(
+            lambda: list(queryset.values(
+                "id", "cadre", "person_group_key", "registration_no", "practitioner_no"
+            )),
+            [],
+            unavailable,
+            "Nursing ATP cadre totals",
+        )
+        identifier_keys = ("person_group_key", "registration_no", "practitioner_no")
+    elif source == "quality_approved_import_records":
+        rows = _safe_query(
+            lambda: list(queryset.values(
+                "id", "category", "registration_no", "practitioner_number"
+            )),
+            [],
+            unavailable,
+            "Nursing ATP cadre totals",
+        )
+        identifier_keys = ("registration_no", "practitioner_number")
+    else:
+        return []
+
+    people_by_cadre = defaultdict(set)
+    labels = {}
+    seen_people = set()
+    for row in rows:
+        identity = _identity_key(
+            row,
+            identifier_keys=identifier_keys,
+            fallback_key=f"row:{row['id']}",
+        )
+        if identity in seen_people:
+            continue
+        seen_people.add(identity)
+        cadre = _normalise_label(
+            row.get("cadre") if source == "active_nursing_analytics_snapshot" else row.get("category"),
+            "Cadre not stated",
+        )
+        key = cadre.casefold()
+        labels.setdefault(key, cadre)
+        people_by_cadre[key].add(identity)
+
+    total_people = int(atp_summary.get("person_count") or 0)
+    return [
+        {
+            "cadre": labels[key],
+            "count": len(identities),
+            "percentage": round((len(identities) / total_people) * 100, 1) if total_people else 0,
+        }
+        for key, identities in sorted(
+            people_by_cadre.items(),
+            key=lambda item: (-len(item[1]), labels[item[0]]),
+        )
+    ]
+
+
+def _human_resource_need_summary(facility_summary):
+    approved_rows = [
+        row for row in facility_summary.get("rows", [])
+        if row.get("gap_status") == "reported"
+    ]
+    province_totals = defaultdict(lambda: {
+        "observed": 0,
+        "target": 0,
+        "gap": 0,
+        "facilities": 0,
+    })
+    for row in approved_rows:
+        province = _normalise_label(row.get("province"), "Province not stated")
+        province_totals[province]["observed"] += int(row.get("observed_staff_count") or 0)
+        province_totals[province]["target"] += int(row.get("staffing_target") or 0)
+        province_totals[province]["gap"] += int(row.get("gap") or 0)
+        province_totals[province]["facilities"] += 1
+
+    province_rows = [
+        {"province": province, **values}
+        for province, values in sorted(
+            province_totals.items(),
+            key=lambda item: (-item[1]["gap"], item[0]),
+        )
+    ]
+    target_total = sum(int(row.get("staffing_target") or 0) for row in approved_rows)
+    observed_total = sum(int(row.get("observed_staff_count") or 0) for row in approved_rows)
+    gap_total = sum(int(row.get("gap") or 0) for row in approved_rows)
+    return {
+        "available": bool(approved_rows),
+        "approved_target_rows": len(approved_rows),
+        "facilities_with_need": sum(1 for row in approved_rows if int(row.get("gap") or 0) > 0),
+        "observed_total": observed_total,
+        "target_total": target_total,
+        "gap_total": gap_total,
+        "gap_percentage": round((gap_total / target_total) * 100, 1) if target_total else 0,
+        "province_rows": province_rows,
+        "note": (
+            "Need statistics include only the displayed facilities with an explicit approved staffing target; "
+            "they are not a national establishment total."
+        ),
+    }
+
+
 def _age_observations(registry_rows, atp_summary, today, unavailable):
     seen = set()
     ages = []
@@ -1135,9 +1242,11 @@ def build_nursing_workforce_intelligence_context(*, today=None, facility_limit=1
     registry_rows = _filter_registry_rows(all_registry_rows, filters)
     registry = _registry_summary(registry_rows, today)
     atp = _atp_summary(snapshot, unavailable, filters)
+    active_atp_by_cadre = _active_atp_cadre_summary(atp, unavailable)
     age = _age_summary(registry_rows, atp, today, unavailable)
     province = _province_distribution(registry_rows, atp, unavailable)
     facility = _facility_staffing_summary(snapshot, atp, facility_limit, unavailable, filters)
+    human_resource_need = _human_resource_need_summary(facility)
     pathways = _pathway_and_education_summary(unavailable)
     filter_dimensions = _filter_metadata(
         snapshot, atp, all_registry_rows, province, facility, age, unavailable
@@ -1178,11 +1287,13 @@ def build_nursing_workforce_intelligence_context(*, today=None, facility_limit=1
             "atp_current_year": atp["latest_year"],
             "atp_current_record_count": atp["record_count"],
             "atp_current_person_count": atp["person_count"],
+            "atp_current_by_cadre": active_atp_by_cadre,
             "atp_source": atp["source"],
         },
         "province_distribution": province,
         "age_and_retirement": age,
         "facility_staffing": facility,
+        "human_resource_need": human_resource_need,
         "pathway_and_education": pathways,
         "filter_dimensions": filter_dimensions,
         "filter_state": filter_state,

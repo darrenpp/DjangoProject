@@ -41,6 +41,7 @@ Thumbs.db
 .DS_Store
 
 # Generated reports, command output, and local data extracts
+reports/
 docs/command_logs/
 docs/platform_screenshots/
 docs/management_brief_assets/

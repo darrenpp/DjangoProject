@@ -1,3 +1,5 @@
+import uuid
+
 from django.db import models
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
@@ -659,11 +661,37 @@ class Application(GenericProfessionalRelation):
     approved_date = models.DateField(null=True, blank=True)
     expiry_date = models.DateField(null=True, blank=True)
     payload = models.JSONField(default=dict, blank=True)
+    paper_application = models.FileField(
+        upload_to="applications/nursing/full_licence/%Y/%m/",
+        blank=True,
+        null=True,
+    )
+    atp_number = models.CharField(max_length=30, unique=True, blank=True, null=True, db_index=True)
+    verification_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    applicant_e_signature = models.CharField(max_length=255, blank=True)
+    reviewer_e_signature = models.CharField(max_length=255, blank=True)
+    applicant_attested_at = models.DateTimeField(null=True, blank=True)
+    reviewer_attested_at = models.DateTimeField(null=True, blank=True)
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="submitted_workforce_applications",
+    )
     reviewer_notes = models.TextField(blank=True)
     reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
 
     def __str__(self):
         return f"{self.form_code} - {self.professional or 'Unknown'}"
+
+
+class ATPNumberSequence(models.Model):
+    year = models.PositiveIntegerField(unique=True)
+    next_number = models.PositiveIntegerField(default=1)
+
+    def __str__(self):
+        return f"ATP sequence {self.year}: {self.next_number}"
 
 
 class ApplicationFormResponse(models.Model):

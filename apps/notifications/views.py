@@ -23,6 +23,7 @@ from .services import (
     build_direct_message_recipient_groups,
     build_staff_notification_summary,
     build_user_notification_summary,
+    can_create_direct_messages,
     decorate_mailbox_threads_for_user,
     mark_thread_read_for_user,
     resolve_direct_message_recipient,
@@ -143,7 +144,7 @@ def _office_for_user(user):
 
 
 def _can_create_direct_messages(user):
-    return getattr(user, "role", "") in {"admin", "registrar"}
+    return can_create_direct_messages(user)
 
 
 def _thread_queryset_for_user(user):
@@ -302,7 +303,7 @@ def _create_direct_message(request, recipient_reference, subject, body, attachme
     attachment_files = attachment_files or []
     recipient = resolve_direct_message_recipient(recipient_reference, request.user)
     if not recipient:
-        messages.error(request, "Please select a valid individual record in your office scope.")
+        messages.error(request, "Please select a valid staff account or individual record.")
         return None
 
     requested_delivery = request.POST.get("delivery_channel", "both")
@@ -422,10 +423,10 @@ def enquiry_create(request):
             messages.error(request, attachment_error)
         elif not subject or not body:
             messages.error(request, 'Please enter both a subject and message.')
-        elif recipient_reference.startswith("record:") and _can_create_direct_messages(request.user):
+        elif recipient_reference.startswith(("staff:", "record:")) and _can_create_direct_messages(request.user):
             thread = _create_direct_message(request, recipient_reference, subject, body, attachment_files)
             if thread:
-                messages.success(request, 'Your message has been sent to the selected record contact.')
+                messages.success(request, 'Your message has been sent to the selected recipient.')
                 return redirect('enquiry_thread', pk=thread.pk)
         else:
             office = request.POST.get('office') or _office_for_user(request.user)

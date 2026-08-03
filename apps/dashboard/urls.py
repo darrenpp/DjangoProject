@@ -12,6 +12,7 @@ from .views import (
     nursing_analytics_pathway_detail,
     nursing_council_analytics_drilldown,
     nursing_council_analytics_summary,
+    nursing_cadre_detail,
     nurse_dashboard, nurse_aide_dashboard, chw_dashboard, doctor_dashboard, student_dashboard, main_dashboard,
     nursing_council_board_portal, nursing_council_portal, nursing_frequent_records, medical_board_portal, medical_staff_portal, submit_receipt,
     viewer_dashboard,
@@ -31,6 +32,7 @@ from .views import (
     staff_ai_assistant,
     staff_ai_chat,
     staff_ai_feedback,
+    medical_ai_feedback_review,
     staff_ai_chat_stream,
     duplicate_review_workflow,
     duplicate_review_update,
@@ -97,6 +99,8 @@ urlpatterns = [
     path('mobile-intake/<uuid:submission_uuid>/', mobile_intake_detail, name='mobile_intake_detail'),
     path('staff-ai/chat/', staff_ai_chat, name='staff_ai_chat'),
     path('staff-ai/feedback/', staff_ai_feedback, name='staff_ai_feedback'),
+    path('staff-ai/medical-review/', medical_ai_feedback_review, name='medical_ai_feedback_review'),
+    path('staff-ai/medical-review/<int:feedback_id>/', medical_ai_feedback_review, name='medical_ai_feedback_review_detail'),
     path('staff-ai/chat/stream/', staff_ai_chat_stream, name='staff_ai_chat_stream'),
 
 # Portal-specific dashboards
@@ -104,6 +108,7 @@ urlpatterns = [
     path('nursing-council/board/', nursing_council_board_portal, name='nursing_council_board_portal'),
     path('nursing-council/analytics/summary/', nursing_council_analytics_summary, name='nursing_council_analytics_summary'),
     path('nursing-council/analytics/drilldown/', nursing_council_analytics_drilldown, name='nursing_council_analytics_drilldown'),
+    path('nursing-council/workforce/cadre/', nursing_cadre_detail, name='nursing_cadre_detail'),
     path('nursing-council/analytics/facts/<int:fact_id>/', nursing_analytics_fact_detail, name='nursing_analytics_fact_detail'),
     path('nursing-council/analytics/pathways/<int:fact_id>/', nursing_analytics_pathway_detail, name='nursing_analytics_pathway_detail'),
     path('nursing-council/frequent-records/', nursing_frequent_records, name='nursing_frequent_records'),

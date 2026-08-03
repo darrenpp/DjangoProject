@@ -45,13 +45,23 @@ class AssistantFeedbackAdmin(admin.ModelAdmin):
     )
     list_filter = ('rating', 'review_status', 'requires_redaction')
     search_fields = ('feedback_text', 'redacted_feedback', 'reviewer_notes', 'submitted_by__username')
-    readonly_fields = ('assistant_message', 'submitted_by', 'created_at', 'updated_at', 'reviewed_at')
+    readonly_fields = (
+        'assistant_message', 'submitted_by', 'created_at', 'updated_at',
+        'reviewed_at', 'published_faq', 'knowledge_published_at',
+        'index_rebuilt_at', 'index_rebuild_error',
+    )
     fieldsets = (
         ('Submitted feedback', {
             'fields': ('assistant_message', 'submitted_by', 'rating', 'feedback_text', 'requires_redaction', 'created_at'),
         }),
         ('Privacy review', {
-            'fields': ('review_status', 'redacted_feedback', 'reviewed_by', 'reviewed_at', 'reviewer_notes'),
+            'fields': (
+                'review_status', 'redacted_question', 'redacted_feedback',
+                'approved_answer', 'authoritative_source_label',
+                'authoritative_source_url', 'reviewed_by', 'reviewed_at',
+                'reviewer_notes', 'published_faq', 'knowledge_published_at',
+                'index_rebuilt_at', 'index_rebuild_error',
+            ),
         }),
     )
     show_facets = admin.ShowFacets.NEVER
@@ -354,7 +364,7 @@ class FAQCategoryAdmin(admin.ModelAdmin):
 class FAQEntryAdmin(admin.ModelAdmin):
     list_display = ("question", "category", "display_order", "is_published")
     list_filter = ("category", "is_published")
-    search_fields = ("question", "answer", "keywords")
+    search_fields = ("question", "answer", "keywords", "authoritative_source_label")
     show_facets = admin.ShowFacets.NEVER
 
 

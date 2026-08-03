@@ -19,6 +19,7 @@ from openpyxl import Workbook, load_workbook
 
 from apps.accounts.models import SecurityAuditEvent
 from apps.common.models import DuplicateReviewQueue
+from apps.common.record_views import build_form_class
 from apps.complaints.models import ComplaintCase, DisciplinaryCase, RegulatoryDecisionRecord
 from apps.dashboard.ai_provider import ai_provider_status
 from apps.dashboard.assistant_rag import (
@@ -556,6 +557,7 @@ class DashboardSearchNursingAnalyticsTests(TestCase):
         self.assertContains(detail_response, 'Clean_Full_Licence')
         self.assertContains(detail_response, 'This is a read-only Nursing Council analytics snapshot record.')
 
+
     def test_search_links_complete_nursing_analytics_pathway(self):
         snapshot = NursingAnalyticsSnapshot.objects.create(
             source_file_name='PNG_Nursing_Council_Integrated_Dashboard_Model.xlsx',
@@ -657,6 +659,76 @@ class DashboardSearchNursingAnalyticsTests(TestCase):
         self.assertContains(detail_response, 'PRO 3100')
         self.assertContains(detail_response, 'GD 2293')
         self.assertContains(detail_response, 'GD 2229')
+
+
+class DashboardSearchMedicalImportedRecordTests(TestCase):
+    def setUp(self):
+        self.registrar = get_user_model().objects.create_user(
+            username='medical.import.search',
+            password='StrongPass123!',
+            role='registrar',
+            department='Medical Board',
+        )
+        batch = DataImportBatch.objects.create(
+            source_file_name='medical-search.xlsx',
+            source_kind='medical_board_workbook',
+            status='completed',
+        )
+        self.current_record = PracticingLicenseRecord.objects.create(
+            batch=batch,
+            record_type='practicing_license',
+            target_model='medicaldoctor',
+            source_sheet_name='2026 ATP',
+            source_row=1,
+            record_year=2026,
+            full_name='Dr Selectable Medical',
+            registration_no='MB-SELECT-100',
+            category='Medical Doctor',
+        )
+        PracticingLicenseRecord.objects.create(
+            batch=batch,
+            record_type='full',
+            target_model='medicaldoctor',
+            source_sheet_name='Full Registration',
+            source_row=2,
+            record_year=2025,
+            full_name='Dr Selectable Medical',
+            registration_no='MB-SELECT-100',
+            category='Medical Doctor',
+        )
+
+    def test_medical_imported_search_result_can_open_and_shows_linkage(self):
+        self.client.force_login(self.registrar)
+
+        response = self.client.get(reverse('dashboard_search'), {'q': 'MB-SELECT-100'})
+
+        self.assertEqual(response.status_code, 200)
+        detail_url = reverse(
+            'record_detail',
+            args=['practicinglicenserecord', self.current_record.pk],
+        )
+        self.assertContains(response, detail_url)
+        self.assertContains(response, 'Linked records')
+        self.assertContains(response, '2 matching lifecycle records')
+        self.assertContains(response, 'Open')
+
+    def test_practicing_record_editor_uses_calendar_date_fields(self):
+        form = build_form_class(PracticingLicenseRecord)(instance=self.current_record)
+
+        for field_name in ('date_of_birth', 'issued_date', 'payment_date'):
+            with self.subTest(field=field_name):
+                field = form.fields[field_name]
+                self.assertEqual(field.widget.input_type, 'date')
+                self.assertEqual(field.clean('23-05-1997'), date(1997, 5, 23))
+
+        self.client.force_login(self.registrar)
+        response = self.client.get(reverse(
+            'record_update',
+            args=['practicinglicenserecord', self.current_record.pk],
+        ))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'type="date"', count=3)
+        self.assertContains(response, 'Select date fields using the calendar icon')
 
 
 class ReceiptOwnershipLinkingTests(TestCase):
@@ -1844,6 +1916,20 @@ class PlatformStandardsAlignmentTests(TestCase):
         self.assertEqual(review_response.status_code, 200)
         self.assertContains(review_response, 'review-centre-hero')
         self.assertContains(review_response, 'Consolidated review-only dashboard')
+
+    def test_review_centre_renders_receipt_without_assigned_user(self):
+        Receipt.objects.create(
+            receipt_number='RCT-UNASSIGNED-TEST',
+            amount='70.00',
+            status='pending',
+        )
+        self.client.force_login(self.admin_user)
+
+        response = self.client.get(reverse('review_centre'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'RCT-UNASSIGNED-TEST')
+        self.assertContains(response, 'Unassigned')
 
     def test_standards_alignment_page_maps_nhwa_hmis_and_fhir(self):
         self.client.force_login(self.admin_user)
@@ -3537,6 +3623,41 @@ class MedicalBoardScreenScopeTests(TestCase):
         self.assertNotContains(response, 'Category: C Nursing Council Other Fees')
         self.assertNotContains(response, 'Graduand Registration Fees')
 
+    def test_nursing_fee_structure_matches_approved_2026_public_notice(self):
+        nursing_user = get_user_model().objects.create_user(
+            username='nursing_fee_registrar',
+            password='StrongPass123!',
+            role='registrar',
+            department='Nursing Council',
+        )
+        self.client.force_login(nursing_user)
+
+        response = self.client.get(reverse('fee_structure'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['fee_scope'], 'nursing')
+        for expected in (
+            'Provisional (New Graduates)',
+            'K30.00',
+            'Full Registration',
+            'K50.00',
+            'Renewals for Nurses',
+            'K70.00',
+            'Renewals for Nurse Aides',
+            'K15.00',
+            'Provisional and Full',
+            'K500.00',
+            'Good Standing Letters',
+            'K40.00',
+            'Finance Head Office Receiver Of Public Monies (FHORPM)',
+            '1013544547',
+            '31 March of even-numbered years',
+            'nursing_council@health.gov.pg',
+        ):
+            self.assertContains(response, expected)
+        self.assertNotContains(response, 'Mobile money transfers')
+        self.assertNotContains(response, 'Graduand Registration Fees')
+
 
 class StaffAIProviderModeTests(TestCase):
     def setUp(self):
@@ -4316,6 +4437,9 @@ class StaffAIProviderModeTests(TestCase):
         with self.assertRaises(ValueError):
             feedback.save()
         feedback.redacted_feedback = 'Needs a policy citation.'
+        feedback.redacted_question = 'What is the approved process?'
+        feedback.approved_answer = 'Follow the approved pathway and verify the cited policy.'
+        feedback.authoritative_source_label = 'Approved registration policy'
         feedback.save()
         self.assertTrue(feedback.eligible_for_model_evaluation)
 
@@ -4899,6 +5023,10 @@ class NursingCouncilAtpDashboardTests(TestCase):
         self.assertContains(response, reverse('upload_atp_workbook_import'))
         self.assertContains(response, reverse('upload_full_licence_workbook_import'))
         self.assertContains(response, reverse('upload_provisional_workbook_import'))
+        self.assertContains(response, 'document.body.appendChild(modalElement)')
+        self.assertContains(response, 'function closeStaleNursingImportDialog()')
+        self.assertContains(response, "currentUrl.searchParams.delete('import')")
+        self.assertContains(response, "window.addEventListener('pageshow'")
         self.assertNotContains(response, "executeCommand('import_current_atp_workbook')")
         self.assertNotContains(response, "executeCommand('import_provisional_licenses')")
         self.assertContains(response, 'Authority To Practice Trend by Year')

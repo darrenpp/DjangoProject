@@ -17,6 +17,9 @@ sympy==1.14.0
 openpyxl==3.1.5
 python-docx==1.2.0
 gunicorn==23.0.0
+waitress==3.0.2
+whitenoise[brotli]==6.11.0
+qrcode[pil]==8.2
 google-adk>=2.0.0
 sentence-transformers>=3.0.0
 chromadb>=0.5.0

@@ -1,13 +1,15 @@
 from datetime import date, timedelta
+from io import BytesIO
 from tempfile import NamedTemporaryFile
 import pandas as pd
+import qrcode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.db import transaction
 from django.shortcuts import render, redirect, get_object_or_404
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.views.generic import View, DetailView, UpdateView
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.contenttypes.models import ContentType
@@ -28,6 +30,7 @@ from .forms import (
     NC11DoubleMajorChecklistForm,
     NC1ProvisionalLicenceForm,
     NC2FullLicenceForm,
+    NC2FullRegistrationChecklistForm,
     NC3RenewalLicenceForm,
     NC4ProvisionalChecklistForm,
     NC5OverseasFullRegistrationForm,
@@ -54,7 +57,7 @@ from .forms import (
 )
 from .models import (
     NursingProfessional, MedicalDoctor, Midwife, CommunityHealthWorker, NurseAide,
-    HealthStudent, Application, DataImportBatch, ProfessionalDocument, ProfessionalPhoto, PostingHistory, CPDRecord,
+    HealthStudent, Application, ApplicationFormResponse, DataImportBatch, ProfessionalDocument, ProfessionalPhoto, PostingHistory, CPDRecord,
     Qualification, ApplicationChecklistItem, DeceasedNotification, EmployerVerificationRequest, SupervisorAssignment,
     PracticingLicenseRecord,
 )
@@ -88,6 +91,7 @@ from .services.medical_board_legacy_import import MedicalBoardLegacyWorkbookImpo
 from .services.nursing_council_workflows import (
     approve_deceased_notification,
     approve_nursing_application,
+    audit_action,
     build_public_form_guide,
     complete_supervisor_competency,
     create_deceased_notification,
@@ -335,6 +339,7 @@ class PublicRegistrationView(View):
         "G7": GraduateMidwifeBatchListForm,
         "NC1": NC1ProvisionalLicenceForm,
         "NC2": NC2FullLicenceForm,
+        "NC2C": NC2FullRegistrationChecklistForm,
         "NC3": NC3RenewalLicenceForm,
         "NC4": NC4ProvisionalChecklistForm,
         "NC5": NC5OverseasFullRegistrationForm,
@@ -378,6 +383,7 @@ class PublicRegistrationView(View):
             ("NC1", "Application for Provisional Licence"),
             ("NC6", "Competency for Full Licence Nursing"),
             ("NC2", "Application for Full Licence"),
+            ("NC2C", "Full Registration Checklist"),
             ("NC3", "Renewal of Licence"),
         ],
         "local_midwifery_graduate": [
@@ -388,6 +394,7 @@ class PublicRegistrationView(View):
             ("NC1", "Application for Provisional Licence"),
             ("NC7", "Competency for Full Licence Midwifery"),
             ("NC2", "Application for Full Licence"),
+            ("NC2C", "Full Registration Checklist"),
             ("NC3", "Renewal of Licence"),
         ],
         "overseas_nurse": [
@@ -395,6 +402,7 @@ class PublicRegistrationView(View):
             ("NC4", "Checklist for Provisional Licence"),
             ("NC6", "Competency for Full Licence Nursing"),
             ("NC5", "Application for Full Registration & Licence"),
+            ("NC2C", "Full Registration Checklist"),
             ("NC10", "Competency for Full Licence Child Nursing"),
             ("NC8", "Application for Temporary Licence"),
             ("NC9", "Temporary Licence to Practise Criteria for Overseas Nurses Checklist (Revised 2023)"),
@@ -523,6 +531,21 @@ class PublicRegistrationView(View):
 
         if form.is_valid():
             result = form.save()
+            if isinstance(result, Application) and request.user.is_authenticated:
+                result.submitted_by = request.user
+                result.save(update_fields=["submitted_by"])
+                ApplicationFormResponse.objects.filter(application=result).update(submitted_by=request.user)
+            if isinstance(result, Application) and result.form_code == "NC2":
+                audit_action(
+                    "NC2_ELECTRONIC_ATTESTED",
+                    result,
+                    actor=request.user if request.user.is_authenticated else None,
+                    request=request,
+                    new_values={
+                        "atp_number": result.atp_number,
+                        "paper_application_attached": bool(result.paper_application),
+                    },
+                )
             link_authenticated_user_to_submission(request.user, result)
             if not isinstance(form, CouncilApplicationForm) and not isinstance(result, Application):
                 application_code = self.LEGACY_APPLICATION_CODES.get(url_name)
@@ -539,6 +562,8 @@ class PublicRegistrationView(View):
                     )
             messages.success(request, "Registration submitted successfully.")
             if form_code:
+                if isinstance(result, Application) and result.form_code == "NC2":
+                    return redirect("application_verification", token=result.verification_token)
                 if is_medical_board:
                     return redirect("medical_board_form_register", form_code=form_code)
                 return redirect("public_form_code_register", form_code=form_code)
@@ -552,6 +577,29 @@ class PublicRegistrationView(View):
             "form_guide": self.MEDICAL_BOARD_FORM_GUIDE if is_medical_board else nursing_form_guide,
             "is_medical_board": is_medical_board,
         })
+
+
+def application_verification(request, token):
+    application = get_object_or_404(
+        Application.objects.select_related("content_type", "reviewed_by", "submitted_by"),
+        verification_token=token,
+        form_code="NC2",
+    )
+    return render(request, "workforce/application_verification.html", {
+        "application": application,
+        "professional": application.professional,
+    })
+
+
+def application_verification_qr(request, token):
+    application = get_object_or_404(Application, verification_token=token, form_code="NC2")
+    verification_url = request.build_absolute_uri(
+        reverse("application_verification", kwargs={"token": application.verification_token})
+    )
+    qr_image = qrcode.make(verification_url)
+    output = BytesIO()
+    qr_image.save(output, format="PNG")
+    return HttpResponse(output.getvalue(), content_type="image/png")
 
 
 # ====================== DETAIL VIEW (FIXED) ======================

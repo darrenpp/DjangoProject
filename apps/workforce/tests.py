@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from openpyxl import Workbook
 from rest_framework.test import APIClient
@@ -50,10 +50,16 @@ from apps.workforce.forms import (
     MedicalBoardRenewalRegistrationForm,
     MedicalBoardSpecialistApplicationForm,
     MedicalBoardTrainingCollegeFacilityForm,
+    MedicalDoctorPublicRegistrationForm,
+    NC2FullLicenceForm,
+    NC2FullRegistrationChecklistForm,
+    NC6NursingCompetencyForm,
+    NursingPublicRegistrationForm,
 )
 from apps.workforce.services.nursing_council_workflows import (
     NURSING_COUNCIL_CODE,
     NursingCouncilValidationService,
+    allocate_atp_number,
     approve_deceased_notification,
     approve_nursing_application,
     build_nursing_workflow_rows,
@@ -73,6 +79,27 @@ from apps.workforce.services.medical_board_workbook_import import (
     is_medical_board_chw_workbook,
 )
 from apps.workforce.services.medical_board_legacy_import import MedicalBoardLegacyWorkbookImporter
+from apps.workforce.services.ndata_workbook_import import infer_target_model
+
+
+class NDataCadreClassificationTests(TestCase):
+    def test_explicit_nursing_cadre_takes_precedence_over_community_health_qualification(self):
+        self.assertEqual(
+            infer_target_model(
+                category="Specialist Maternal and Child Health Nurse",
+                qualification="Bachelor of Community Health",
+                registration_no="G 5327",
+            ),
+            "nursingprofessional",
+        )
+        self.assertEqual(
+            infer_target_model(
+                category="Specialist Midwife",
+                qualification="Community Health and Midwifery",
+                registration_no="PG 108",
+            ),
+            "midwife",
+        )
 
 
 def _medical_board_chw_workbook_bytes():
@@ -880,6 +907,266 @@ class MedicalBoardLegacyWorkbookImportTests(TestCase):
 
 
 class MedicalBoardFormTests(TestCase):
+    def test_nursing_and_medical_dates_use_calendar_and_accept_day_first_input(self):
+        nursing_form = NursingPublicRegistrationForm()
+        medical_form = MedicalDoctorPublicRegistrationForm()
+
+        for form, field_names in (
+            (nursing_form, ("date_of_birth",)),
+            (medical_form, ("license_expiry_date", "date_issued")),
+        ):
+            for field_name in field_names:
+                with self.subTest(form=form.__class__.__name__, field=field_name):
+                    field = form.fields[field_name]
+                    self.assertEqual(field.widget.input_type, "date")
+                    self.assertEqual(field.clean("23-05-1997"), date(1997, 5, 23))
+
+        for field_name in ("date_of_birth", "nationality", "email", "province"):
+            with self.subTest(required_field=field_name):
+                field = nursing_form.fields[field_name]
+                self.assertTrue(field.required)
+                self.assertEqual(field.widget.attrs["aria-required"], "true")
+
+
+class NursingCouncilNC2FormTests(TestCase):
+    def test_part_b_matches_paper_registration_details(self):
+        form = NC2FullLicenceForm()
+        sections = {section["title"]: [field.name for field in section["fields"]] for section in form.section_layout}
+
+        self.assertEqual(
+            sections["Part B: Application Details"],
+            ["nursing_categories", "nursing_category_other"],
+        )
+        self.assertEqual(
+            list(form.fields["nursing_categories"].choices),
+            [
+                ("general_nurse", "General Nurse"),
+                ("midwife", "Midwife"),
+                ("maternal_child_health", "Maternal Child Health"),
+                ("acute_care_nurse", "Acute Care Nurse"),
+                ("paediatric_nurse", "Paediatric Nurse"),
+                ("mental_health_nurse", "Mental Health Nurse"),
+                ("nurse_aide", "Nurse Aide"),
+                ("eye_care", "Eye Care"),
+                ("other", "Others (please specify)"),
+            ],
+        )
+        self.assertNotIn("competency_domains", form.fields)
+        self.assertNotIn("supervisor_assessment", form.fields)
+        self.assertIn("Part C: Employment Details", sections)
+        self.assertIn("Part D: Post-Graduate Qualifications", sections)
+        self.assertIn("Part E: Declaration", sections)
+        self.assertIn("Part F: Payment Details", sections)
+        self.assertNotIn("Part F: Payment Details (Office Use Only)", sections)
+        self.assertNotIn("officer_receiving", form.fields)
+        self.assertNotIn("stamp", form.fields)
+
+    def test_nc2_date_fields_use_calendar_controls(self):
+        form = NC2FullLicenceForm()
+        for field_name in (
+            "date_of_birth", "pg_date_started", "pg_date_completed",
+            "assessment_date", "oath_date", "payment_date",
+        ):
+            with self.subTest(field=field_name):
+                self.assertEqual(form.fields[field_name].widget.input_type, "date")
+
+    def test_nc2_requires_paper_application_and_applicant_e_signature(self):
+        form = NC2FullLicenceForm()
+
+        self.assertIn("paper_application", form.fields)
+        self.assertTrue(form.fields["paper_application"].required)
+        self.assertIn("applicant_attestation", form.fields)
+        self.assertIn("applicant_e_signature", form.fields)
+        self.assertTrue(form.fields["applicant_e_signature"].required)
+        self.assertEqual(form.fields["applicant_e_signature"].label, "Applicant E-signature")
+        self.assertNotIn("practitioner_number", form.fields)
+        self.assertNotIn("atp_number", form.fields)
+
+    def test_nc2_declaration_checkboxes_render_with_visible_selected_state(self):
+        response = self.client.get(reverse("public_nurse_full_license"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'class="ndoh-declaration-check"', count=2)
+        self.assertContains(response, '<span class="ndoh-check-status" aria-hidden="true">Selected</span>', count=2)
+
+    def test_atp_numbers_are_unique_and_sequential_for_new_full_licence_applications(self):
+        first = allocate_atp_number(year=2026)
+        second = allocate_atp_number(year=2026)
+
+        self.assertRegex(first, r"^ATP-2026-\d{6}$")
+        self.assertRegex(second, r"^ATP-2026-\d{6}$")
+        self.assertNotEqual(first, second)
+        self.assertEqual(int(second.rsplit("-", 1)[1]), int(first.rsplit("-", 1)[1]) + 1)
+
+    def test_nc2_verification_page_and_qr_resolve_from_unique_token(self):
+        professional = NursingProfessional.objects.create(
+            first_name="Maria",
+            last_name="Kalo",
+            registration_no="NC2-VERIFY-1",
+        )
+        application = Application.objects.create(
+            content_type=ContentType.objects.get_for_model(professional),
+            object_id=professional.pk,
+            form_code="NC2",
+            form_title="Application for Full Registration and Licence to Practise - PNG",
+            atp_number=allocate_atp_number(year=2026),
+            paper_application="applications/nursing/full_licence/test-nc2.pdf",
+        )
+
+        verification = self.client.get(reverse("application_verification", args=[application.verification_token]))
+        qr_response = self.client.get(reverse("application_verification_qr", args=[application.verification_token]))
+
+        self.assertContains(verification, application.atp_number)
+        self.assertContains(verification, "Maria Kalo")
+        self.assertEqual(qr_response.status_code, 200)
+        self.assertEqual(qr_response["Content-Type"], "image/png")
+
+    def test_nc2_approval_requires_explicit_authenticated_reviewer_attestation(self):
+        application = Application.objects.create(
+            form_code="NC2",
+            form_title="Application for Full Registration and Licence to Practise - PNG",
+            atp_number=allocate_atp_number(year=2026),
+        )
+        request = RequestFactory().post("/workforce/approve/1/", {})
+
+        result = approve_nursing_application(
+            application,
+            request=request,
+            enforce_validation=False,
+        )
+
+        self.assertFalse(result["approved"])
+        self.assertIn("reviewer attestation", result["errors"][0].lower())
+
+    def test_nc2_approval_requires_and_records_reviewer_e_signature(self):
+        reviewer = get_user_model().objects.create_user(
+            username="nc2.reviewer",
+            password="StrongPass123!",
+            role="registrar",
+            department="Nursing Council",
+        )
+        application = Application.objects.create(
+            form_code="NC2",
+            form_title="Application for Full Registration and Licence to Practise - PNG",
+            atp_number=allocate_atp_number(year=2026),
+        )
+        missing_signature_request = RequestFactory().post(
+            "/workforce/approve/1/",
+            {"reviewer_attestation": "on"},
+        )
+
+        missing_result = approve_nursing_application(
+            application,
+            actor=reviewer,
+            request=missing_signature_request,
+            enforce_validation=False,
+        )
+
+        self.assertFalse(missing_result["approved"])
+        self.assertIn("reviewer e-signature", missing_result["errors"][0].lower())
+
+        signed_request = RequestFactory().post(
+            "/workforce/approve/1/",
+            {
+                "reviewer_attestation": "on",
+                "reviewer_e_signature": "Registrar Jane Kila",
+            },
+        )
+        signed_result = approve_nursing_application(
+            application,
+            actor=reviewer,
+            request=signed_request,
+            enforce_validation=False,
+        )
+        application.refresh_from_db()
+
+        self.assertTrue(signed_result["approved"])
+        self.assertEqual(application.reviewer_e_signature, "Registrar Jane Kila")
+        self.assertEqual(application.reviewed_by, reviewer)
+        self.assertIsNotNone(application.reviewer_attested_at)
+
+    def test_nc2_submission_saves_paper_copy_and_generates_atp_number(self):
+        data = {
+            "provisional_licence_number": "PROV-NC2-9001",
+            "title": "Ms",
+            "last_name": "Kalo",
+            "first_name": "Maria",
+            "date_of_birth": "1997-05-23",
+            "marital_status": "single",
+            "nationality": "Papua New Guinea",
+            "gender": "Female",
+            "full_address": "Waigani, Port Moresby",
+            "contact_number": "71234567",
+            "email_address": "maria.nc2@example.com",
+            "nursing_categories": ["general_nurse"],
+            "employment_status": "full_time",
+            "area_of_employment": "government",
+            "name_of_employer": "Port Moresby General Hospital",
+            "occupation": "Nurse",
+            "function_type": "Clinical nursing",
+            "place_of_work": "Medical Ward",
+            "business_address": "Port Moresby General Hospital",
+            "business_number": "3248200",
+            "declaration_acceptance": "on",
+            "applicant_attestation": "on",
+            "applicant_e_signature": "Maria Kalo",
+            "assessment_date": "2026-07-30",
+            "oath_witness": "Commissioner for Oaths",
+            "oath_date": "2026-07-30",
+        }
+        paper = SimpleUploadedFile("signed-nc2.pdf", b"%PDF-1.4 signed paper nc2", content_type="application/pdf")
+
+        with TemporaryDirectory() as media_root, self.settings(MEDIA_ROOT=media_root):
+            form = NC2FullLicenceForm(data=data, files={"paper_application": paper})
+            self.assertTrue(form.is_valid(), form.errors.as_json())
+            application = form.save()
+
+            self.assertRegex(application.atp_number, r"^ATP-2026-\d{6}$")
+            self.assertTrue(application.paper_application.name.endswith(".pdf"))
+            self.assertEqual(application.applicant_e_signature, "Maria Kalo")
+            self.assertIsNotNone(application.applicant_attested_at)
+            self.assertFalse(application.payload.get("practitioner_number"))
+            self.assertTrue(
+                application.checklist_items.filter(
+                    document_requirement__document_type_code="signed_nc2_application",
+                    status="verification_pending",
+                ).exists()
+            )
+
+    def test_nc6_uses_all_fifteen_paper_competencies_and_required_comments(self):
+        form = NC6NursingCompetencyForm()
+
+        competent_fields = [name for name in form.fields if name.endswith("_competent")]
+        comment_fields = [name for name in form.fields if name.endswith("_comments")]
+        self.assertEqual(len(competent_fields), 15)
+        self.assertEqual(len(comment_fields), 15)
+        self.assertTrue(all(form.fields[name].required for name in comment_fields))
+        self.assertEqual(form.fields["supervisor_date"].widget.input_type, "date")
+        self.assertIn("Domain 7: Partnership with Community and Services", {
+            section["title"] for section in form.section_layout
+        })
+
+    def test_full_registration_checklist_matches_required_document_order(self):
+        form = NC2FullRegistrationChecklistForm()
+        sections = {section["title"]: [field.name for field in section["fields"]] for section in form.section_layout}
+
+        self.assertEqual(
+            sections["Required Documents (arrange in this order)"],
+            [
+                "nc2_application_document",
+                "nc6_competency_document",
+                "provisional_registration_certificate",
+                "supervisor_recommendation_letter",
+                "treasury_receipt",
+            ],
+        )
+        self.assertTrue(all(
+            form.fields[name].required
+            for name in sections["Required Documents (arrange in this order)"]
+        ))
+
+
+class MedicalBoardMappedFormTests(TestCase):
     def test_pdf_mapped_medical_board_forms_validate_and_expose_expected_fields(self):
         profile_data = {
             "applicant_type": "national",
@@ -1106,7 +1393,7 @@ class NursingCouncilWorkflowConfigurationTests(TestCase):
 
         self.assertEqual(ApplicationPathway.objects.filter(regulatory_body=body).count(), 12)
         self.assertEqual(DynamicFormDefinition.objects.filter(regulatory_body=body).count(), 18)
-        self.assertEqual(DocumentRequirement.objects.filter(pathway__regulatory_body=body).count(), 60)
+        self.assertEqual(DocumentRequirement.objects.filter(pathway__regulatory_body=body).count(), 62)
         self.assertEqual(FeeSchedule.objects.filter(regulatory_body=body).count(), 10)
         self.assertEqual(DeclarationTemplate.objects.filter(regulatory_body=body).count(), 11)
 

@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+
+{% block title %}Medical Board AI Knowledge Review{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <div>
+        <h1 class="h3 mb-1">Medical Board AI Knowledge Review</h1>
+        <p class="text-muted mb-0">Privacy-controlled expert review of Staff AI answers. {{ pending_count }} item{{ pending_count|pluralize }} pending.</p>
+    </div>
+    <a href="{% url 'staff_ai_assistant' %}" class="btn btn-outline-primary">
+        <i class="fas fa-robot mr-1"></i> Staff AI
+    </a>
+</div>
+
+<div class="alert alert-warning border">
+    Raw questions never train the AI. Remove names, contact details, identifiers, payment details, and confidential case information before approval.
+</div>
+
+<div class="row">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header"><strong>Feedback queue</strong></div>
+            <div class="list-group list-group-flush">
+                {% for row in feedback_rows %}
+                <a href="{% url 'medical_ai_feedback_review_detail' row.pk %}" class="list-group-item list-group-item-action {% if selected_feedback.pk == row.pk %}active{% endif %}">
+                    <div class="d-flex justify-content-between">
+                        <strong>{{ row.get_rating_display }}</strong>
+                        <span class="badge badge-{% if row.review_status == 'approved' %}success{% elif row.review_status == 'rejected' %}secondary{% else %}warning{% endif %}">
+                            {{ row.get_review_status_display }}
+                        </span>
+                    </div>
+                    <div class="small mt-1">{{ row.original_question|truncatechars:110 }}</div>
+                    <div class="small {% if selected_feedback.pk == row.pk %}text-white{% else %}text-muted{% endif %}">
+                        {{ row.created_at|date:"d M Y H:i" }} · {{ row.submitted_by|default:"Unknown staff" }}
+                    </div>
+                </a>
+                {% empty %}
+                <div class="p-4 text-muted">No Medical Board Staff AI feedback has been submitted.</div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        {% if selected_feedback %}
+        <div class="card">
+            <div class="card-header"><strong>Expert review</strong></div>
+            <div class="card-body">
+                <h6>Original staff question</h6>
+                <div class="border rounded p-3 mb-3">{{ selected_feedback.original_question|linebreaksbr }}</div>
+                <h6>Original Staff AI answer</h6>
+                <div class="border rounded p-3 mb-3">{{ selected_feedback.assistant_message.content|linebreaksbr }}</div>
+                <h6>Staff feedback</h6>
+                <div class="border rounded p-3 mb-3">{{ selected_feedback.feedback_text|default:"No written comment supplied."|linebreaksbr }}</div>
+
+                <form method="post">
+                    {% csrf_token %}
+                    {% for field in review_form %}
+                    <div class="{% if field.name == 'publish_to_knowledge' %}form-check mb-3{% else %}form-group{% endif %}">
+                        {% if field.name == 'publish_to_knowledge' %}
+                            {{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {% else %}
+                            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                            {{ field }}
+                        {% endif %}
+                        {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
+                        {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                    </div>
+                    {% endfor %}
+                    <button class="btn btn-primary" type="submit"><i class="fas fa-shield-check mr-1"></i> Save Expert Review</button>
+                </form>
+
+                {% if selected_feedback.published_faq %}
+                <div class="alert alert-success mt-3 mb-0">
+                    Published to the Medical Board staff knowledge library on {{ selected_feedback.knowledge_published_at|date:"d M Y H:i" }}.
+                    {% if selected_feedback.index_rebuilt_at %}
+                    Local index rebuilt on {{ selected_feedback.index_rebuilt_at|date:"d M Y H:i" }}.
+                    {% elif selected_feedback.index_rebuild_error %}
+                    <div class="text-danger mt-1">Index rebuild pending: {{ selected_feedback.index_rebuild_error }}</div>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <div class="card"><div class="card-body text-muted">Select a feedback item for expert review.</div></div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -45,6 +45,43 @@ DIRECT_MESSAGE_MODELS = [
 ]
 
 DIRECT_MESSAGE_DELIVERY_CHANNELS = {"mailbox", "email", "both"}
+DIRECT_MESSAGE_STAFF_ROLES = {"admin", "registrar", "reviewer"}
+
+
+def can_create_direct_messages(user):
+    return bool(
+        getattr(user, "is_authenticated", False)
+        and getattr(user, "is_active", False)
+        and getattr(user, "is_staff", False)
+        and getattr(user, "role", "") in DIRECT_MESSAGE_STAFF_ROLES
+    )
+
+
+def _staff_recipient_label(user):
+    name = user.get_full_name() or user.username
+    username = str(user.username or "").strip()
+    identity = (
+        f"{name} ({username})"
+        if username and username.casefold() != str(name).casefold()
+        else str(name)
+    )
+    role = user.get_role_display()
+    department = str(getattr(user, "department", "") or "").strip()
+    detail = f"{role} · {department}" if department else role
+    return f"{identity} — {detail}"
+
+
+def _staff_recipient_office(user):
+    profile = " ".join([
+        str(getattr(user, "department", "") or ""),
+        str(getattr(user, "employee_details", "") or ""),
+        str(getattr(user, "job_title", "") or ""),
+    ]).lower()
+    if "medical" in profile:
+        return "medical"
+    if "nursing" in profile or "nurse" in profile:
+        return "nursing"
+    return "general"
 
 
 def staff_scope(user):
@@ -322,15 +359,49 @@ def find_user_for_record(record):
 
 
 def build_direct_message_recipient_groups(user, *, search="", selected_reference="", limit=40):
-    if getattr(user, "role", "") not in {"admin", "registrar"}:
+    if not can_create_direct_messages(user):
         return []
 
     selected_record = None
+    selected_staff_user = None
     if selected_reference:
         selected = resolve_direct_message_recipient(selected_reference, user)
         selected_record = selected.get("record") if selected else None
+        selected_staff_user = selected.get("user") if selected and selected.get("kind") == "staff" else None
 
     groups = []
+    staff_queryset = User.objects.filter(
+        is_active=True,
+        is_staff=True,
+        role__in=DIRECT_MESSAGE_STAFF_ROLES,
+    ).exclude(pk=user.pk)
+    if search:
+        staff_queryset = staff_queryset.filter(
+            Q(username__icontains=search)
+            | Q(first_name__icontains=search)
+            | Q(middle_name__icontains=search)
+            | Q(last_name__icontains=search)
+            | Q(email__icontains=search)
+            | Q(department__icontains=search)
+            | Q(job_title__icontains=search)
+        )
+    staff_users = list(staff_queryset.order_by("first_name", "last_name", "username")[:limit])
+    if selected_staff_user and selected_staff_user not in staff_users and selected_staff_user.pk != user.pk:
+        staff_users.insert(0, selected_staff_user)
+    if staff_users:
+        groups.append({
+            "label": "Platform Staff",
+            "options": [
+                {
+                    "value": f"staff:{staff_user.pk}",
+                    "label": _staff_recipient_label(staff_user),
+                    "email": staff_user.email,
+                    "selected": f"staff:{staff_user.pk}" == selected_reference,
+                }
+                for staff_user in staff_users
+            ],
+        })
+
     for group_label, model in DIRECT_MESSAGE_MODELS:
         queryset = _record_queryset_for_staff(user, model)
         if search:
@@ -363,9 +434,37 @@ def build_direct_message_recipient_groups(user, *, search="", selected_reference
 
 
 def resolve_direct_message_recipient(reference, user):
-    if getattr(user, "role", "") not in {"admin", "registrar"}:
+    if not can_create_direct_messages(user):
         return None
-    if not reference or not str(reference).startswith("record:"):
+    reference = str(reference or "")
+    if reference.startswith("staff:"):
+        try:
+            recipient_user_id = int(reference.split(":", 1)[1])
+        except (TypeError, ValueError):
+            return None
+        recipient_user = User.objects.filter(
+            pk=recipient_user_id,
+            is_active=True,
+            is_staff=True,
+            role__in=DIRECT_MESSAGE_STAFF_ROLES,
+        ).exclude(pk=user.pk).first()
+        if not recipient_user:
+            return None
+        return {
+            "kind": "staff",
+            "record": None,
+            "content_type": None,
+            "object_id": None,
+            "name": recipient_user.get_full_name() or recipient_user.username,
+            "label": _staff_recipient_label(recipient_user),
+            "email": recipient_user.email,
+            "registration": "",
+            "domain": _staff_recipient_office(recipient_user),
+            "office": _staff_recipient_office(recipient_user),
+            "user": recipient_user,
+        }
+
+    if not reference.startswith("record:"):
         return None
 
     try:

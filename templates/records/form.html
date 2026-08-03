@@ -12,6 +12,7 @@
     <div class="card-body">
         <form method="post" enctype="multipart/form-data">
             {% csrf_token %}
+            <p class="small text-muted"><i class="far fa-calendar-alt mr-1"></i>Select date fields using the calendar icon, or type DD-MM-YYYY.</p>
             <div class="form-row">
                 {% for field in form %}
                     <div class="form-group col-md-6">

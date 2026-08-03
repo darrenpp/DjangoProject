@@ -76,15 +76,38 @@
       letter-spacing: -0.02em;
     }
     h1, h2, h3 { color: #15293d; font-weight: 800; }
-    .btn-primary, .btn-success, .btn-info, .btn-danger { color: #fff !important; font-weight: 700; }
+    .btn-primary, .btn-success, .btn-info, .btn-danger {
+      color: #fff !important;
+      -webkit-text-fill-color: #fff !important;
+      font-weight: 700;
+      text-shadow: 0 1px 1px rgba(0, 0, 0, .28);
+    }
     .btn-primary {
       background: linear-gradient(135deg, #18324a 0%, #2f5f53 100%);
       border-color: #2f5f53;
       border-radius: 14px;
       min-height: 46px;
     }
+    .btn-primary:hover, .btn-primary:focus, .btn-primary:active {
+      color: #fff !important;
+      -webkit-text-fill-color: #fff !important;
+      background: linear-gradient(135deg, #102033 0%, #224a40 100%);
+      border-color: #224a40;
+    }
     .btn-outline-secondary {
+      background: #fff;
+      border-color: #64748b;
       border-radius: 14px;
+      color: #15293d !important;
+      -webkit-text-fill-color: #15293d !important;
+      font-weight: 700;
+      text-shadow: none;
+    }
+    .btn-outline-secondary:hover, .btn-outline-secondary:focus, .btn-outline-secondary:active {
+      background: #334155;
+      border-color: #334155;
+      color: #fff !important;
+      -webkit-text-fill-color: #fff !important;
     }
     .form-control {
       min-height: 46px;
@@ -106,12 +129,42 @@
     }
     .field-note {
       font-size: .82rem;
-      color: #64748b;
+      color: #334155 !important;
+      -webkit-text-fill-color: #334155 !important;
+      font-weight: 700;
+    }
+    .text-muted {
+      color: #334155 !important;
+      -webkit-text-fill-color: #334155 !important;
+      opacity: 1;
     }
   </style>
-  <link rel="stylesheet" href="/static/css/government-enterprise.css">
+  <link rel="stylesheet" href="/static/css/government-enterprise.css?v=20260623-font-contrast-4">
 </head>
 <body class="auth-page">
+<a id="page-top" class="page-anchor-top" tabindex="-1" aria-hidden="true"></a>
+<nav class="page-section-navigator is-hidden" data-page-section-navigator aria-label="Page section navigation">
+    <button type="button" class="page-section-nav-drag" data-page-section-drag-handle title="Move page navigation" aria-label="Move page navigation">
+        <i class="fas fa-grip-vertical"></i>
+    </button>
+    <a href="#page-top" class="page-section-nav-button" data-page-scroll="top" title="Back to top" aria-label="Back to top">
+        <i class="fas fa-angles-up"></i>
+        <span class="page-section-nav-text">Top</span>
+    </a>
+    <button type="button" class="page-section-nav-button" data-page-scroll="previous" title="Previous section" aria-label="Previous section">
+        <i class="fas fa-chevron-up"></i>
+        <span class="page-section-nav-text">Up</span>
+    </button>
+    <button type="button" class="page-section-nav-button" data-page-scroll="next" title="Next section" aria-label="Next section">
+        <i class="fas fa-chevron-down"></i>
+        <span class="page-section-nav-text">Down</span>
+    </button>
+    <button type="button" class="page-section-nav-button" data-page-scroll="bottom" title="Bottom of page" aria-label="Bottom of page">
+        <i class="fas fa-angles-down"></i>
+        <span class="page-section-nav-text">Bottom</span>
+    </button>
+</nav>
+
 <div class="auth-shell">
   <div class="auth-card">
     <div class="card-body">
@@ -121,18 +174,18 @@
         <p class="text-muted mb-0">Online Registration and Management Platform for the Nursing Council &amp; Medical Board</p>
       </div>
 
-      
+
 
       <p class="text-center text-muted">
-        
+
           Applicant sign in is for nurses, graduands, doctors, CHWs, and nurse aides.
-        
+
       </p>
 
-      
+
 
       <form method="post" novalidate>
-        <input type="hidden" name="csrfmiddlewaretoken" value="JU2VEmiJZs3rCY4Eya4fozwcoZnEzEPbjbiuYjzBAZHsaY5XloUguLgZ613hxdu3">
+        <input type="hidden" name="csrfmiddlewaretoken" value="Nc4BbZ0IrvHPyJ6L0GmZNL6xo9UzIKn2R5yJ6DjLKFiv4oa1odZXALJgXba19zAN">
         <div class="form-group">
           <label>Username / License / Registration No</label>
           <input type="text" name="username" class="form-control" placeholder="Username, License No, or Registration No" required>
@@ -147,14 +200,14 @@
         <button type="submit" class="btn btn-primary btn-block">Sign In</button>
       </form>
 
-      
+
         <div class="text-center mt-3">
           <a href="/accounts/staff/login/">Go to staff sign in</a>
         </div>
         <div class="text-center mt-2">
           <a href="/accounts/">Create applicant account</a>
         </div>
-      
+
 
       <div class="text-center mt-2">
         <a href="/home/" class="btn btn-outline-secondary btn-sm">
@@ -168,5 +221,9 @@
 <script>window.bootstrap || window.ndohLoadScript(window.ndohAssets.bootstrapJs, function(){ return !!window.bootstrap; }, 'ndoh-bootstrap-cdn-js');</script>
 <script src="/static/vendor/adminlte/js/adminlte.min.js"></script>
 <script>window.adminlte || window.ndohLoadScript(window.ndohAssets.adminlteJs, function(){ return !!window.adminlte; }, 'ndoh-adminlte-cdn-js');</script>
+<script src="/static/js/page-section-navigation.js?v=20260515-section-nav-sections-1"></script>
 </body>
 </html>
+
+
+

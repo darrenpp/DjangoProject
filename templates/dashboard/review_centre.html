@@ -316,7 +316,13 @@
                             <tr>
                                 <td>{{ receipt.receipt_number }}</td>
                                 <td>{{ receipt.amount }}</td>
-                                <td>{{ receipt.user.get_full_name|default:receipt.user.username|default:"Unassigned" }}</td>
+                                <td>
+                                    {% if receipt.user %}
+                                        {{ receipt.user.get_full_name|default:receipt.user.username }}
+                                    {% else %}
+                                        Unassigned
+                                    {% endif %}
+                                </td>
                                 <td>{{ receipt.transaction_date|date:"d M Y H:i" }}</td>
                             </tr>
                             {% empty %}

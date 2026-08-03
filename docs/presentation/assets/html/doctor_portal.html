@@ -106,7 +106,181 @@
             line-height: 1.2;
         }
 
+        .content-header.ndoh-platform-header {
+            position: relative;
+            overflow: hidden;
+            min-height: 156px;
+            padding: 1.45rem 0 1.25rem;
+            transition: min-height .22s ease, padding .22s ease, box-shadow .22s ease;
+            border-bottom: 1px solid rgba(203, 213, 225, 0.9);
+            background:
+                linear-gradient(90deg, rgba(248, 250, 252, 0.98) 0%, rgba(248, 250, 252, 0.9) 58%, rgba(248, 250, 252, 0.72) 100%),
+                linear-gradient(135deg, rgba(31, 107, 77, 0.11) 0%, rgba(217, 154, 22, 0.1) 100%);
+        }
+
+        .content-header.ndoh-medical-board-header {
+            background:
+                linear-gradient(90deg, rgba(248, 250, 252, 0.98) 0%, rgba(248, 250, 252, 0.9) 58%, rgba(248, 250, 252, 0.72) 100%),
+                linear-gradient(135deg, rgba(24, 50, 74, 0.11) 0%, rgba(217, 154, 22, 0.1) 100%);
+        }
+
+        .content-header.ndoh-regulatory-bodies-header {
+            background:
+                linear-gradient(90deg, rgba(248, 250, 252, 0.98) 0%, rgba(248, 250, 252, 0.9) 58%, rgba(248, 250, 252, 0.72) 100%),
+                linear-gradient(135deg, rgba(47, 95, 83, 0.1) 0%, rgba(24, 50, 74, 0.1) 54%, rgba(217, 154, 22, 0.09) 100%);
+        }
+
+        .content-header.ndoh-platform-header::before {
+            display: none;
+        }
+
+        .content-header.ndoh-platform-header::after {
+            position: absolute;
+            top: 10px;
+            right: 22px;
+            width: 76px;
+            height: 76px;
+            content: "";
+            background-image: url("/static/img/National_emblem_of_Papua_New_Guinea_(variant).svg.png");
+            background-repeat: no-repeat;
+            background-position: center;
+            background-size: contain;
+            opacity: 0.32;
+            pointer-events: none;
+            z-index: 2;
+            filter: drop-shadow(0 10px 18px rgba(15, 38, 56, 0.14));
+            transition: width .22s ease, height .22s ease, opacity .22s ease, top .22s ease;
+        }
+
+        .content-wrapper::before {
+            position: absolute;
+            top: 88px;
+            right: 28px;
+            width: min(520px, 42vw);
+            height: min(520px, 58vh);
+            content: "";
+            background-image: url("/static/img/National_emblem_of_Papua_New_Guinea_(variant).svg.png");
+            background-repeat: no-repeat;
+            background-position: top right;
+            background-size: contain;
+            opacity: 0.055;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .content-wrapper > * {
+            position: relative;
+            z-index: 1;
+        }
+
+        .content-header.ndoh-platform-header .container-fluid {
+            position: relative;
+            z-index: 1;
+            transition: opacity .18s ease, transform .18s ease;
+        }
+
+        .content-header.ndoh-platform-header h1 {
+            max-width: min(960px, calc(100vw - 390px));
+            color: #0f2638;
+            text-shadow: 0 1px 0 rgba(255, 255, 255, 0.72);
+        }
+
+        .ndoh-platform-header-toggle {
+            position: absolute;
+            top: 10px;
+            right: 116px;
+            z-index: 3;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 34px;
+            padding: 6px 12px;
+            border: 1px solid rgba(15, 38, 56, 0.16);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.92);
+            color: #0f2638;
+            font-weight: 800;
+            box-shadow: 0 10px 24px rgba(15, 38, 56, 0.12);
+        }
+
+        .ndoh-platform-header-toggle .hide-label {
+            display: none;
+        }
+
+        .content-header.ndoh-platform-header.is-open .ndoh-platform-header-toggle .show-label {
+            display: none;
+        }
+
+        .content-header.ndoh-platform-header.is-open .ndoh-platform-header-toggle .hide-label {
+            display: inline;
+        }
+
+        body.app-shell .content-header.ndoh-platform-header.ndoh-header-collapsible.is-collapsed:not(:hover):not(:focus-within):not(.is-open) {
+            min-height: 72px;
+            padding: 0.45rem 0;
+            box-shadow: 0 8px 22px rgba(15, 38, 56, 0.06);
+        }
+
+        body.app-shell .content-header.ndoh-platform-header.ndoh-header-collapsible.is-collapsed:not(:hover):not(:focus-within):not(.is-open)::after {
+            top: 8px;
+            width: 56px;
+            height: 56px;
+            opacity: 0.46;
+        }
+
+        body.app-shell .content-header.ndoh-platform-header.ndoh-header-collapsible.is-collapsed:not(:hover):not(:focus-within):not(.is-open) .container-fluid {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(-10px);
+        }
+
+        @media (max-width: 768px) {
+            .content-header.ndoh-platform-header {
+                min-height: 128px;
+                padding: 1.1rem 0 1rem;
+            }
+
+            .content-header.ndoh-platform-header::after {
+                top: 8px;
+                right: 12px;
+                width: 52px;
+                height: 52px;
+                opacity: 0.34;
+            }
+
+            .content-wrapper::before {
+                top: 96px;
+                right: 8px;
+                width: 220px;
+                height: 220px;
+                opacity: 0.04;
+            }
+
+            .content-header.ndoh-platform-header h1 {
+                max-width: 100%;
+                padding-right: 154px;
+            }
+
+            .ndoh-platform-header-toggle {
+                right: 72px;
+                top: 8px;
+                max-width: calc(100vw - 112px);
+                padding: 5px 9px;
+                font-size: 0.82rem;
+            }
+
+            body.app-shell .content-header.ndoh-platform-header.ndoh-header-collapsible.is-collapsed:not(:hover):not(:focus-within):not(.is-open) {
+                min-height: 64px;
+            }
+
+            body.app-shell .content-header.ndoh-platform-header.ndoh-header-collapsible.is-collapsed:not(:hover):not(:focus-within):not(.is-open)::after {
+                width: 48px;
+                height: 48px;
+            }
+        }
+
         .content-wrapper {
+            position: relative;
             min-height: calc(100vh - 57px);
             background:
                 radial-gradient(circle at top right, rgba(171, 123, 45, 0.08), transparent 26%),
@@ -289,6 +463,7 @@
         .btn-secondary,
         .btn-dark {
             color: #fff !important;
+            -webkit-text-fill-color: #fff !important;
             text-shadow: 0 1px 1px rgba(0,0,0,0.18);
         }
 
@@ -296,6 +471,7 @@
             background: #f59e0b !important;
             border-color: #f59e0b !important;
             color: #1f2937 !important;
+            -webkit-text-fill-color: #1f2937 !important;
             text-shadow: none;
         }
 
@@ -304,6 +480,9 @@
         .btn-outline-secondary,
         .btn-outline-dark {
             background: rgba(255,255,255,0.78);
+            color: var(--ndoh-text) !important;
+            -webkit-text-fill-color: var(--ndoh-text) !important;
+            text-shadow: none !important;
         }
 
         .table {
@@ -461,6 +640,48 @@
         .sidebar-dark-primary .nav-sidebar > .nav-item > .nav-link.active {
             background-color: var(--ndoh-green);
             border-radius: 8px;
+        }
+
+        .nav-sidebar .nav-header {
+            margin: 14px 16px 6px;
+            padding: 0;
+            color: rgba(255, 255, 255, 0.74) !important;
+            font-size: 0.72rem;
+            font-weight: 900;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .sidebar-support-card {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 16px 12px 22px;
+            padding: 12px;
+            border-radius: 8px;
+            color: #ffffff;
+            text-decoration: none;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .sidebar-support-card:hover {
+            color: #ffffff;
+            text-decoration: none;
+            background: rgba(255, 255, 255, 0.14);
+        }
+
+        .sidebar-support-card .support-title {
+            display: block;
+            font-weight: 900;
+            line-height: 1.15;
+        }
+
+        .sidebar-support-card .support-subtitle {
+            display: block;
+            color: rgba(255, 255, 255, 0.76);
+            font-size: 0.78rem;
+            line-height: 1.15;
         }
 
         .main-header.navbar {
@@ -934,7 +1155,267 @@
             }
         }
     </style>
-    
+
+<style>
+    .practitioner-shell {
+        --practitioner-ink: #102033;
+        --practitioner-muted: #5c6b7a;
+        --practitioner-line: #d7e0ea;
+        --practitioner-accent: #12624f;
+        --practitioner-accent-2: #0f4c81;
+        color: var(--practitioner-ink);
+        max-width: 100%;
+        min-width: 0;
+        overflow-x: hidden;
+        width: 100%;
+    }
+    .practitioner-medical {
+        --practitioner-accent: #12304a;
+        --practitioner-accent-2: #0f766e;
+    }
+    .practitioner-nursing {
+        --practitioner-accent: #12624f;
+        --practitioner-accent-2: #0f4c81;
+    }
+    .practitioner-shell *,
+    .practitioner-shell *::before,
+    .practitioner-shell *::after {
+        min-width: 0;
+    }
+    .practitioner-hero,
+    .practitioner-panel,
+    .practitioner-tile,
+    .practitioner-action,
+    .practitioner-step {
+        background: #ffffff;
+        border: 1px solid var(--practitioner-line);
+        border-radius: 8px;
+    }
+    .practitioner-hero {
+        border-left: 5px solid var(--practitioner-accent);
+        box-shadow: 0 8px 24px rgba(16, 32, 51, .06);
+        padding: 18px;
+    }
+    .practitioner-kicker {
+        color: var(--practitioner-accent);
+        font-size: .78rem;
+        font-weight: 900;
+        letter-spacing: .08em;
+        line-height: 1.3;
+        text-transform: uppercase;
+    }
+    .practitioner-hero h2 {
+        font-size: 1.45rem;
+        font-weight: 900;
+        line-height: 1.2;
+        margin: .25rem 0;
+        overflow-wrap: anywhere;
+    }
+    .practitioner-hero-actions,
+    .practitioner-action-grid,
+    .practitioner-summary-grid,
+    .practitioner-step-grid {
+        display: grid;
+        gap: .75rem;
+    }
+    .practitioner-hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .45rem;
+        justify-content: flex-end;
+    }
+    .practitioner-summary-grid {
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    }
+    .practitioner-action-grid {
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    }
+    .practitioner-step-grid {
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    }
+    .practitioner-tile,
+    .practitioner-action,
+    .practitioner-step {
+        min-height: 104px;
+        padding: .85rem;
+    }
+    .practitioner-tile strong,
+    .practitioner-tile span,
+    .practitioner-action strong,
+    .practitioner-action span,
+    .practitioner-step strong,
+    .practitioner-step span {
+        display: block;
+    }
+    .practitioner-tile strong {
+        font-size: 1.32rem;
+        line-height: 1.1;
+        overflow-wrap: anywhere;
+    }
+    .practitioner-tile span,
+    .practitioner-action strong,
+    .practitioner-step strong {
+        font-weight: 900;
+    }
+    .practitioner-tile small,
+    .practitioner-action span,
+    .practitioner-step span {
+        color: var(--practitioner-muted);
+        font-size: .86rem;
+        margin-top: .2rem;
+    }
+    .practitioner-status-badge,
+    .practitioner-check {
+        border-radius: 999px;
+        display: inline-flex;
+        font-size: .78rem;
+        font-weight: 900;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        padding: .25rem .65rem;
+    }
+    .practitioner-status-success,
+    .practitioner-check-complete {
+        background: #dcfce7;
+        color: #166534;
+    }
+    .practitioner-status-warning,
+    .practitioner-check-review {
+        background: #fef3c7;
+        color: #92400e;
+    }
+    .practitioner-status-danger {
+        background: #fee2e2;
+        color: #991b1b;
+    }
+    .practitioner-status-info {
+        background: #dbeafe;
+        color: #1d4ed8;
+    }
+    .practitioner-status-secondary {
+        background: #e2e8f0;
+        color: #334155;
+    }
+    .practitioner-action {
+        color: var(--practitioner-ink);
+        display: flex;
+        gap: .7rem;
+        height: 100%;
+        text-decoration: none;
+    }
+    .practitioner-action:hover {
+        border-color: #9db4cc;
+        color: var(--practitioner-ink);
+        text-decoration: none;
+    }
+    .practitioner-action i {
+        color: var(--practitioner-accent);
+        flex: 0 0 auto;
+        margin-top: .2rem;
+    }
+    .practitioner-panel {
+        padding: 14px;
+    }
+    .practitioner-panel h3 {
+        font-size: 1rem;
+        font-weight: 900;
+        margin-bottom: .75rem;
+    }
+    .practitioner-profile-table th {
+        color: var(--practitioner-muted);
+        font-size: .78rem;
+        text-transform: uppercase;
+        width: 42%;
+    }
+    .practitioner-table th {
+        background: #eef4fa;
+        color: var(--practitioner-ink);
+        font-size: .78rem;
+        text-transform: uppercase;
+    }
+    .practitioner-progress {
+        background: #e2e8f0;
+        border-radius: 999px;
+        height: 9px;
+        overflow: hidden;
+    }
+    .practitioner-progress span {
+        background: var(--practitioner-accent);
+        display: block;
+        height: 100%;
+    }
+    @media (max-width: 767.98px) {
+        .practitioner-hero,
+        .practitioner-panel,
+        .practitioner-tile,
+        .practitioner-action,
+        .practitioner-step {
+            border-radius: 7px;
+        }
+        .practitioner-hero {
+            padding: 14px;
+        }
+        .practitioner-hero h2 {
+            font-size: 1.16rem;
+        }
+        .practitioner-kicker {
+            font-size: .72rem;
+        }
+        .practitioner-summary-grid,
+        .practitioner-action-grid,
+        .practitioner-step-grid {
+            grid-template-columns: 1fr;
+        }
+        .practitioner-tile,
+        .practitioner-action,
+        .practitioner-step {
+            min-height: auto;
+            padding: .78rem;
+        }
+        .practitioner-tile strong {
+            font-size: 1.15rem;
+        }
+        .practitioner-hero-actions {
+            justify-content: flex-start;
+            margin-top: .75rem;
+        }
+        .practitioner-hero-actions .btn {
+            flex: 1 1 100%;
+            justify-content: center;
+            white-space: normal;
+        }
+        .practitioner-panel {
+            padding: 12px;
+        }
+        .practitioner-panel .form-inline {
+            align-items: stretch;
+            display: flex;
+            flex-direction: column;
+            gap: .5rem;
+        }
+        .practitioner-panel .form-inline .form-control,
+        .practitioner-panel .form-inline .btn {
+            margin-right: 0 !important;
+            width: 100%;
+        }
+        .practitioner-table {
+            min-width: 620px;
+        }
+    }
+    @media (min-width: 768px) and (max-width: 991.98px) {
+        .practitioner-summary-grid,
+        .practitioner-action-grid,
+        .practitioner-step-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .practitioner-hero-actions {
+            justify-content: flex-start;
+            margin-top: .75rem;
+        }
+    }
+</style>
+
+
     <style id="ndoh-government-contrast-guardrails">
         /*
          * Final government-theme guardrails.
@@ -1159,24 +1640,28 @@
             background: var(--ndoh-gov-navy-2) !important;
             border-color: var(--ndoh-gov-navy-2) !important;
             color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
         }
 
         .btn-success {
             background: var(--ndoh-gov-green) !important;
             border-color: var(--ndoh-gov-green) !important;
             color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
         }
 
         .btn-info {
             background: var(--ndoh-gov-blue) !important;
             border-color: var(--ndoh-gov-blue) !important;
             color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
         }
 
         .btn-danger {
             background: var(--ndoh-gov-red) !important;
             border-color: var(--ndoh-gov-red) !important;
             color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
         }
 
         .btn-secondary,
@@ -1184,12 +1669,14 @@
             background: var(--ndoh-gov-slate) !important;
             border-color: var(--ndoh-gov-slate) !important;
             color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
         }
 
         .btn-warning {
             background: var(--ndoh-gov-gold) !important;
             border-color: var(--ndoh-gov-gold) !important;
             color: #111827 !important;
+            -webkit-text-fill-color: #111827 !important;
         }
 
         .btn-light,
@@ -1197,6 +1684,7 @@
             background: #ffffff !important;
             border-color: var(--ndoh-gov-border) !important;
             color: #111827 !important;
+            -webkit-text-fill-color: #111827 !important;
         }
 
         .btn-outline-primary,
@@ -1207,6 +1695,8 @@
         .btn-outline-danger {
             background: #ffffff !important;
             color: var(--ndoh-gov-ink) !important;
+            -webkit-text-fill-color: var(--ndoh-gov-ink) !important;
+            text-shadow: none !important;
         }
 
         .btn-outline-primary { border-color: var(--ndoh-gov-navy-2) !important; }
@@ -1223,6 +1713,7 @@
         .btn-outline-dark:hover,
         .btn-outline-danger:hover {
             color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
         }
 
         .btn-outline-primary:hover { background: var(--ndoh-gov-navy-2) !important; }
@@ -1462,18 +1953,41 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="/static/css/government-enterprise.css">
+    <link rel="stylesheet" href="/static/css/government-enterprise.css?v=20260623-font-contrast-4">
 </head>
 <body class="hold-transition layout-fixed sidebar-expand-lg app-shell">
+<a id="page-top" class="page-anchor-top" tabindex="-1" aria-hidden="true"></a>
+<nav class="page-section-navigator is-hidden" data-page-section-navigator aria-label="Page section navigation">
+    <button type="button" class="page-section-nav-drag" data-page-section-drag-handle title="Move page navigation" aria-label="Move page navigation">
+        <i class="fas fa-grip-vertical"></i>
+    </button>
+    <a href="#page-top" class="page-section-nav-button" data-page-scroll="top" title="Back to top" aria-label="Back to top">
+        <i class="fas fa-angles-up"></i>
+        <span class="page-section-nav-text">Top</span>
+    </a>
+    <button type="button" class="page-section-nav-button" data-page-scroll="previous" title="Previous section" aria-label="Previous section">
+        <i class="fas fa-chevron-up"></i>
+        <span class="page-section-nav-text">Up</span>
+    </button>
+    <button type="button" class="page-section-nav-button" data-page-scroll="next" title="Next section" aria-label="Next section">
+        <i class="fas fa-chevron-down"></i>
+        <span class="page-section-nav-text">Down</span>
+    </button>
+    <button type="button" class="page-section-nav-button" data-page-scroll="bottom" title="Bottom of page" aria-label="Bottom of page">
+        <i class="fas fa-angles-down"></i>
+        <span class="page-section-nav-text">Bottom</span>
+    </button>
+</nav>
+
 <div class="app-wrapper">
-    
-    <nav class="main-header navbar navbar-expand navbar-white navbar-light border-bottom">
+
+    <nav class="app-header main-header navbar navbar-expand navbar-white navbar-light border-bottom">
         <ul class="navbar-nav">
             <li class="nav-item">
                 <a class="nav-link" data-lte-toggle="sidebar" href="#" role="button"><i class="fas fa-bars"></i></a>
             </li>
         </ul>
-        
+
         <form class="navbar-search d-none d-md-flex" method="get" action="/dashboard/search/">
             <div class="input-group input-group-sm">
                 <input type="search" name="q" class="form-control" placeholder="Search registration help..." value="">
@@ -1482,96 +1996,143 @@
                 </button>
             </div>
         </form>
-        
+
         <ul class="navbar-nav ml-auto">
-            
-                
+
+                <li class="nav-item dropdown d-flex align-items-center pr-2">
+                    <a href="#" class="nav-link position-relative" id="notificationDropdown" role="button" data-bs-toggle="dropdown" data-toggle="dropdown" data-mark-read-url="/notifications/mark-read/" aria-expanded="false" title="Notifications and mailbox notices">
+                        <i class="fas fa-bell"></i>
+
+                    </a>
+                    <div class="dropdown-menu dropdown-menu-right dropdown-menu-end ndoh-notification-menu" aria-labelledby="notificationDropdown">
+                        <div class="dropdown-header d-flex align-items-center justify-content-between">
+                            <span>Notifications</span>
+
+                        </div>
+
+
+                            <div class="dropdown-item-text text-muted small px-3 py-2">No notification history yet.</div>
+
+                        <div class="dropdown-divider"></div>
+                        <a href="/notifications/history/" class="dropdown-item text-center">View Notification History</a>
+
+                        <a href="/notifications/enquiries/" class="dropdown-item text-center">Open Messages</a>
+
+                    </div>
+                </li>
                 <li class="nav-item d-flex align-items-center pr-3">
                     <a href="/accounts/profile/" class="navbar-user-chip text-decoration-none">
-                        
-                            <img src="/static/img/avatar.png" alt="Profile picture">
-                        
+
+                            <img src="/media/profiles/users/app.png" alt="Profile picture">
+
                         <span>
                             <span class="label">Signed in as</span>
-                            <span class="value">doctor_user</span>
+                            <span class="value">Doctor User</span>
                         </span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" href="/accounts/profile/?settings=1" title="Open profile settings">
-                        <i class="fas fa-cog"></i> Profile Settings
+                    <a class="nav-link"
+                       href="/accounts/profile/?settings=1"
+                       title="Open profile settings"
+                       >
+                        <i class="fas fa-cog"></i> <span class="nav-label">Profile Settings</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" href="/accounts/logout/"><i class="fas fa-sign-out-alt"></i> Logout</a>
+                    <a class="nav-link" href="/accounts/logout/"><i class="fas fa-sign-out-alt"></i> <span class="nav-label">Logout</span></a>
                 </li>
-            
-            
+
+
         </ul>
     </nav>
 
     <aside class="app-sidebar main-sidebar sidebar-dark-primary elevation-4">
         <a href="/dashboard/main/" class="brand-link">
             <img src="/static/img/NDOH_LOGO.png" alt="NDOH Crest" class="brand-image">
-            <span class="brand-text">NDOH Regulatory Bodies System</span>
+            <span class="brand-text">PNG Regulatory Bodies<br>Online Platform</span>
         </a>
         <div class="sidebar">
             <nav class="mt-2">
                 <ul class="nav nav-pills nav-sidebar flex-column" data-widget="treeview" role="menu">
                     <li class="nav-item">
-                        <a href="/dashboard/main/" class="nav-link">
+                        <a href="/dashboard/main/" class="nav-link ">
                             <i class="nav-icon fas fa-house"></i>
                             <p>Home</p>
                         </a>
                     </li>
-                    
+
+                        <li class="nav-header">Registration</li>
+                        <li class="nav-item">
+                            <a href="/dashboard/fee-structure/" class="nav-link ">
+                                <i class="nav-icon fas fa-money-bill"></i>
+                                <p>Fee Structure</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="/dashboard/search/"
+                               class="nav-link ">
+                                <i class="nav-icon fas fa-search"></i>
+                                <p>Search Registration Help</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+
+                            <a href="/workforce/register/medical-board/" class="nav-link">
+                                <i class="nav-icon fas fa-notes-medical"></i>
+                                <p>Online Registration</p>
+                            </a>
+
+                        </li>
+                        <li class="nav-header">Support</li>
+                        <li class="nav-item">
+                            <a href="/notifications/enquiries/"
+                               class="nav-link ">
+                                <i class="nav-icon fas fa-comments"></i>
+                                <p>Messages &amp; Enquiries</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="/dashboard/complaints/submit/"
+                               class="nav-link ">
+                                <i class="nav-icon fas fa-triangle-exclamation"></i>
+                                <p>Submit Complaint</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="/notifications/helpdesk/"
+                               class="nav-link ">
+                                <i class="nav-icon fas fa-robot"></i>
+                                <p>AI Helpdesk</p>
+                            </a>
+                        </li>
+
                     <li class="nav-item">
-                        <a href="/dashboard/fee-structure/" class="nav-link">
-                            <i class="nav-icon fas fa-money-bill"></i>
-                            <p>Fee Structure & Guidelines</p>
+                        <a href="/notifications/helpdesk/" class="sidebar-support-card">
+                            <i class="fas fa-headset"></i>
+                            <span>
+                                <span class="support-title">Need Help?</span>
+                                <span class="support-subtitle">Contact Support</span>
+                            </span>
                         </a>
                     </li>
-                    <li class="nav-item">
-                        <a href="/dashboard/search/"
-                           class="nav-link ">
-                            <i class="nav-icon fas fa-search"></i>
-                            <p>Search Registration Help</p>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="/nursing/forms/" class="nav-link">
-                            <i class="nav-icon fas fa-user-plus"></i>
-                            <p>Online Registration</p>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="/notifications/enquiries/"
-                           class="nav-link ">
-                            <i class="nav-icon fas fa-comments"></i>
-                            <p>Messages & Enquiries</p>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="/notifications/helpdesk/"
-                           class="nav-link ">
-                            <i class="nav-icon fas fa-robot"></i>
-                            <p>AI Helpdesk</p>
-                        </a>
-                    </li>
-                    
                 </ul>
             </nav>
         </div>
     </aside>
-    
 
-    <div class="content-wrapper">
-        <section class="content-header">
+
+    <div class="app-main content-wrapper">
+        <section class="content-header ndoh-platform-header ndoh-header-collapsible is-collapsed ndoh-medical-board-header" id="platformWelcomeHeader">
+            <button type="button" class="ndoh-platform-header-toggle" data-platform-header-toggle aria-controls="platformWelcomeHeader" aria-expanded="false">
+                <i class="fas fa-chevron-down"></i>
+                <span class="show-label">Show Header</span>
+                <span class="hide-label">Hide Header</span>
+            </button>
             <div class="container-fluid">
                 <div class="row mb-2">
-                    <div class="col-sm-6">
-                        <h1 class="m-0">The National Department Of Health Regulatory Bodies Nursing Council &amp; The Medical Board Online Workforce System
-</h1>
+                    <div class="col-sm-9">
+                        <h1 class="m-0">Welcome, Doctor User To Your Medical Board Online Platform Dashboard</h1>
                     </div>
                 </div>
             </div>
@@ -1579,37 +2140,111 @@
 
         <section class="content">
             <div class="container-fluid">
-                
+
                 <div class="page-toolbar">
                     <button type="button" class="btn btn-outline-secondary page-back-button" onclick="window.history.length > 1 ? window.history.back() : window.location.href='/dashboard/main/'">
                         <i class="fas fa-arrow-left mr-1"></i> Back
                     </button>
                     <div class="page-toolbar-spacer"></div>
-                    
+
                     <a href="/accounts/profile/" class="btn btn-outline-primary">
                         <i class="fas fa-user-circle mr-1"></i> My Profile
                     </a>
-                    
+
                 </div>
-                
-                
-                
-<div class="row">
-    <div class="col-md-12">
-        <div class="card card-danger card-outline">
-            <div class="card-header">
-                <h3 class="card-title">Welcome, DOCTOR_USER</h3>
+
+
+
+
+<div class="practitioner-shell practitioner-medical">
+
+
+
+
+
+
+<div class="alert alert-info">
+    <strong>No professional record is linked to this account yet.</strong>
+    Continue through the correct online form so the registrar can review and approve your record.
+
+        <div class="mt-2">
+            <a href="/workforce/register/doctor/" class="btn btn-sm btn-primary">Start correct form</a>
+        </div>
+
+</div>
+
+
+    <div class="practitioner-hero mb-3">
+        <div class="practitioner-kicker">Medical Board Account Setup</div>
+        <h2>Complete record linkage before registration, practising certificate, CME, and receipt services open</h2>
+        <div class="d-flex flex-wrap align-items-center mt-2">
+            <span class="practitioner-status-badge practitioner-status-warning mr-2">Not linked</span>
+            <span class="text-muted">Account: Doctor User</span>
+        </div>
+    </div>
+    <div class="practitioner-summary-grid mb-3">
+        <div class="practitioner-tile"><strong>Not linked</strong><span>Record status</span><small>Registrar approval is required before the professional dashboard opens.</small></div>
+        <div class="practitioner-tile"><strong>TEST-DOC-001</strong><span>Registration / licence number</span><small>Stored on this user account.</small></div>
+        <div class="practitioner-tile"><strong>0</strong><span>Possible matches</span><small>Operational Medical Board records that need review.</small></div>
+        <div class="practitioner-tile"><strong>doctor.user@ndoh.gov.pg</strong><span>Account email</span><small>Used by staff when checking supporting evidence.</small></div>
+    </div>
+    <div class="practitioner-action-grid mb-3">
+
+        <a class="practitioner-action" href="/workforce/register/doctor/"><i class="fas fa-file-medical"></i><span><strong>Continue Doctor Form</strong><span>Medical registration, scope/specialty details, documents, and payment evidence.</span></span></a>
+
+        <a class="practitioner-action" href="/public/medical-board/register/search/"><i class="fas fa-search"></i><span><strong>Search Public Register</strong><span>Check the public-safe Medical Board register before requesting a correction.</span></span></a>
+
+        <a class="practitioner-action" href="/notifications/enquiries/new/"><i class="fas fa-envelope"></i><span><strong>Request Record Link</strong><span>Ask the Medical Board registrar to review existing registration details.</span></span></a>
+
+        <a class="practitioner-action" href="/accounts/profile/"><i class="fas fa-user-cog"></i><span><strong>Update Profile</strong><span>Confirm contact details, registration number, and licence number.</span></span></a>
+
+    </div>
+    <div class="row">
+        <div class="col-lg-5 mb-3">
+            <div class="practitioner-panel h-100">
+                <h3>Linkage Checklist</h3>
+                <ul class="list-unstyled mb-0">
+
+                    <li class="d-flex align-items-center justify-content-between border-bottom py-2">
+                        <span>Account created</span>
+                        <span class="practitioner-check practitioner-check-complete">Ready</span>
+                    </li>
+
+                    <li class="d-flex align-items-center justify-content-between border-bottom py-2">
+                        <span>Registration or licence number supplied</span>
+                        <span class="practitioner-check practitioner-check-complete">Ready</span>
+                    </li>
+
+                    <li class="d-flex align-items-center justify-content-between border-bottom py-2">
+                        <span>Possible existing match found</span>
+                        <span class="practitioner-check practitioner-check-review">Review</span>
+                    </li>
+
+                    <li class="d-flex align-items-center justify-content-between border-bottom py-2">
+                        <span>Professional record linked</span>
+                        <span class="practitioner-check practitioner-check-review">Review</span>
+                    </li>
+
+                </ul>
             </div>
-            <div class="card-body">
-                
-                <div class="alert alert-danger">
-                    <p>No professional record found. Please contact support to register as a Medical Doctor.</p>
+        </div>
+        <div class="col-lg-7 mb-3">
+            <div class="practitioner-panel h-100">
+                <h3>Possible Existing Matches</h3>
+                <div class="table-responsive">
+                    <table class="table table-striped practitioner-table mb-0">
+                        <thead><tr><th>Name</th><th>Registration</th><th>Source</th><th>Status</th></tr></thead>
+                        <tbody>
+
+                            <tr><td colspan="4" class="text-center text-muted py-4">No possible professional record match was found for this account.</td></tr>
+
+                        </tbody>
+                    </table>
                 </div>
-                
             </div>
         </div>
     </div>
-</div>
+
 
 
 
@@ -1621,8 +2256,8 @@
     </div>
     <div class="card-body">
         <div class="row">
-            
-            
+
+
             <div class="col-lg-6 mb-3">
                 <div class="border rounded h-100 p-3 bg-white">
                     <div class="d-flex justify-content-between align-items-start mb-2">
@@ -1630,34 +2265,34 @@
                             <div class="text-muted small">GENERAL-01</div>
                             <h6 class="mb-1">Use the Correct Form Code</h6>
                         </div>
-                        
+
                         <a
                             href="/nursing/forms/"
                             class="btn btn-sm btn-outline-primary"
                         >
                             Open
                         </a>
-                        
+
                     </div>
                     <p class="text-muted mb-2">Select the exact PNGNCRF form code before submitting so your application follows the right review pathway.</p>
-                    
-                    
+
+
                     <div class="small text-uppercase text-muted mb-2">Required Fields</div>
                     <ul class="mb-0 pl-3">
-                        
+
                         <li>Correct applicant pathway</li>
-                        
+
                         <li>Matching form code</li>
-                        
+
                         <li>Supporting documents</li>
-                        
+
                         <li>Signature or declaration</li>
-                        
+
                     </ul>
-                    
+
                 </div>
             </div>
-            
+
             <div class="col-lg-6 mb-3">
                 <div class="border rounded h-100 p-3 bg-white">
                     <div class="d-flex justify-content-between align-items-start mb-2">
@@ -1665,7 +2300,7 @@
                             <div class="text-muted small">GENERAL-02</div>
                             <h6 class="mb-1">Keep Receipt and Supporting Documents Ready</h6>
                         </div>
-                        
+
                         <button
                             type="button"
                             class="btn btn-sm btn-outline-secondary"
@@ -1675,33 +2310,33 @@
                         >
                             View Guide
                         </button>
-                        
+
                     </div>
                     <p class="text-muted mb-2">Upload payment evidence, passport or ID documents, qualifications, and employer references where required.</p>
-                    
+
                     <div class="collapse" id="guideline-general-02">
                         <div class="alert alert-light border small">
                             Keep the receipt number, amount paid, payment date, ID/passport copy, qualification evidence, and any employer or institution letters ready before submitting. This guidance stays on the current dashboard and does not redirect you to the fee page.
                         </div>
                     </div>
-                    
-                    
+
+
                     <div class="small text-uppercase text-muted mb-2">Required Fields</div>
                     <ul class="mb-0 pl-3">
-                        
+
                         <li>Official receipt number</li>
-                        
+
                         <li>Receipt image</li>
-                        
+
                         <li>ID or passport</li>
-                        
+
                         <li>Certificates or references</li>
-                        
+
                     </ul>
-                    
+
                 </div>
             </div>
-            
+
             <div class="col-lg-6 mb-3">
                 <div class="border rounded h-100 p-3 bg-white">
                     <div class="d-flex justify-content-between align-items-start mb-2">
@@ -1709,45 +2344,46 @@
                             <div class="text-muted small">PROFILE</div>
                             <h6 class="mb-1">Keep Your Record Current</h6>
                         </div>
-                        
+
                         <a
                             href="/workforce/register/doctor/"
                             class="btn btn-sm btn-outline-primary"
                         >
                             Open
                         </a>
-                        
+
                     </div>
                     <p class="text-muted mb-2">Ensure your personal details, registration details, and payment records stay current in the registry.</p>
-                    
-                    
+
+
                     <div class="small text-uppercase text-muted mb-2">Required Fields</div>
                     <ul class="mb-0 pl-3">
-                        
+
                         <li>Professional information</li>
-                        
+
                         <li>Current contact details</li>
-                        
+
                         <li>Application references</li>
-                        
+
                         <li>Receipt records</li>
-                        
+
                     </ul>
-                    
+
                 </div>
             </div>
-            
+
         </div>
     </div>
 </div>
 
 
+</div>
 
             </div>
         </section>
     </div>
 
-<footer class="main-footer text-sm ndoh-official-footer">
+<footer class="app-footer main-footer text-sm ndoh-official-footer">
         <strong>National Department of Health</strong> Regulatory Bodies Online Workforce System
         <span class="mx-2 text-muted">|</span>
         <span>AOPI Building Centre, Waigani Drive, Tower One</span>
@@ -1769,7 +2405,7 @@
         </div>
         <button type="button" class="helpdesk-close" id="helpdesk-close" aria-label="Close helpdesk">&times;</button>
     </div>
-    <div class="helpdesk-chat-panel" id="helpdesk-widget-messages">
+    <div class="helpdesk-chat-panel" id="helpdesk-widget-messages" aria-live="polite" aria-relevant="additions text">
         <div class="helpdesk-message assistant">
             <strong>How can I help?</strong>
             <p>Ask about registration forms, required documents, payments, renewals, missing data alerts, or application status.</p>
@@ -1778,6 +2414,9 @@
     <form class="helpdesk-form" id="helpdesk-widget-form">
         <div class="input-group">
             <input type="text" class="form-control" id="helpdesk-widget-question" placeholder="Ask a registration question..." autocomplete="off">
+            <button type="button" class="btn btn-outline-secondary" id="helpdesk-widget-voice" title="Voice input"><i class="fas fa-microphone"></i></button>
+            <button type="button" class="btn btn-outline-secondary" id="helpdesk-widget-read" title="Read last answer"><i class="fas fa-volume-up"></i></button>
+            <button type="button" class="btn btn-outline-secondary" id="helpdesk-widget-voice-reply" title="Toggle voice reply" aria-pressed="false"><i class="fas fa-comment-dots"></i></button>
             <button type="submit" class="btn btn-primary"><i class="fas fa-paper-plane"></i></button>
         </div>
     </form>
@@ -1915,11 +2554,18 @@ window.ndohGetCsrfToken = function () {
     if (cookieMatch && cookieMatch[1]) {
         return decodeURIComponent(cookieMatch[1]);
     }
-    const templateToken = '3dbOlCrHHE2CJDVduTetgFOyy0kG5sGmU1pQerg09huZCwi5vZcTRR3eqZkAyUGF';
+    const templateToken = 'yEWrsNTPsOveYH6PdMFsWiWf6p1a0tJdfhNnKpZY6hdPzkv3wVoL4NCzEADqKMnw';
     return templateToken && templateToken !== 'NOTPROVIDED' ? templateToken : '';
 };
 
 window.ndohAskHelpdesk = function (question, endpoint) {
+    const assistantMode = endpoint && endpoint.indexOf('staff-ai') !== -1 ? 'staff' : 'public';
+    const storageKey = assistantMode === 'staff' ? 'ndohStaffAiSessionId' : 'ndohPublicAiSessionId';
+    let assistantSessionId = localStorage.getItem(storageKey);
+    if (!assistantSessionId) {
+        assistantSessionId = assistantMode + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem(storageKey, assistantSessionId);
+    }
     return fetch(endpoint || "/notifications/helpdesk/api/", {
         method: 'POST',
         credentials: 'same-origin',
@@ -1927,12 +2573,17 @@ window.ndohAskHelpdesk = function (question, endpoint) {
             'Content-Type': 'application/json',
             'X-CSRFToken': window.ndohGetCsrfToken()
         },
-        body: JSON.stringify({ question: question })
+        body: JSON.stringify({ question: question, session_id: assistantSessionId })
     }).then(function (response) {
         if (!response.ok) {
             throw new Error('Helpdesk request failed.');
         }
         return response.json();
+    }).then(function (data) {
+        if (data.session_id) {
+            localStorage.setItem(storageKey, data.session_id);
+        }
+        return data;
     });
 };
 
@@ -1954,12 +2605,25 @@ window.ndohAppendHelpdeskAnswer = function (container, data) {
     const suggestions = (data.suggestions || []).length
         ? '<div class="small text-muted mt-2">Related: ' + data.suggestions.map(window.ndohEscapeHtml).join(', ') + '</div>'
         : '';
+    const sources = (data.sources || []).length
+        ? '<div class="small text-muted mt-2"><strong>Sources:</strong> ' + data.sources.map(function (source) {
+            const label = window.ndohEscapeHtml(source.label || 'Source');
+            const detail = source.detail ? ' - ' + window.ndohEscapeHtml(source.detail) : '';
+            return source.url ? '<a href="' + window.ndohEscapeHtml(source.url) + '">' + label + '</a>' + detail : label + detail;
+        }).join('; ') + '</div>'
+        : '';
+    window.ndohLastAssistantText = [
+        data.title || 'Helpdesk',
+        data.answer || '',
+        (data.bullets || []).join('. ')
+    ].join('. ');
     const node = document.createElement('div');
     node.className = 'helpdesk-message assistant';
     node.innerHTML = '<strong>' + window.ndohEscapeHtml(data.title || 'Helpdesk') + '</strong>'
         + '<p>' + window.ndohEscapeHtml(data.answer || 'Please create an enquiry for more help.') + '</p>'
         + (bullets ? '<ul class="mb-2">' + bullets + '</ul>' : '')
         + (links ? '<div class="helpdesk-links">' + links + '</div>' : '')
+        + sources
         + suggestions;
     container.appendChild(node);
     container.scrollTop = container.scrollHeight;
@@ -1972,8 +2636,144 @@ document.addEventListener('DOMContentLoaded', function () {
     const helpdeskForm = document.getElementById('helpdesk-widget-form');
     const helpdeskInput = document.getElementById('helpdesk-widget-question');
     const helpdeskMessages = document.getElementById('helpdesk-widget-messages');
+    const helpdeskVoice = document.getElementById('helpdesk-widget-voice');
+    const helpdeskRead = document.getElementById('helpdesk-widget-read');
+    const helpdeskVoiceReply = document.getElementById('helpdesk-widget-voice-reply');
     const loadingClose = document.getElementById('app-loading-close');
     const loadingBack = document.getElementById('app-loading-back');
+    const sidebarToggle = document.querySelector('[data-lte-toggle="sidebar"]');
+    const appSidebar = document.querySelector('.app-sidebar, .main-sidebar');
+    const platformHeader = document.getElementById('platformWelcomeHeader');
+    const platformHeaderToggle = document.querySelector('[data-platform-header-toggle]');
+    const notificationDropdown = document.getElementById('notificationDropdown');
+    const notificationMenu = notificationDropdown ? document.querySelector('[aria-labelledby="notificationDropdown"]') : null;
+    let notificationReadRequestSent = false;
+    const assistantMode = helpdeskWidget ? helpdeskWidget.getAttribute('data-assistant-mode') : 'public';
+    const voiceReplyStorageKey = assistantMode === 'staff' ? 'ndohStaffAiVoiceReply' : 'ndohPublicAiVoiceReply';
+    let voiceReplyEnabled = localStorage.getItem(voiceReplyStorageKey) === '1';
+
+    function updateNotificationBadge(count) {
+        const unreadCount = Number(count) || 0;
+        let badge = document.querySelector('[data-notification-badge]');
+        if (unreadCount > 0) {
+            if (!badge && notificationDropdown) {
+                badge = document.createElement('span');
+                badge.className = 'badge badge-warning navbar-badge';
+                badge.setAttribute('data-notification-badge', '');
+                notificationDropdown.appendChild(badge);
+            }
+            if (badge) {
+                badge.textContent = unreadCount;
+            }
+            document.querySelectorAll('[data-notification-unread-label]').forEach(function (label) {
+                label.textContent = unreadCount + ' unread';
+            });
+        } else {
+            document.querySelectorAll('[data-notification-badge]').forEach(function (existingBadge) {
+                existingBadge.remove();
+            });
+            document.querySelectorAll('[data-notification-unread-label]').forEach(function (label) {
+                label.remove();
+            });
+        }
+        document.querySelectorAll('[data-notification-item].is-unread').forEach(function (item) {
+            item.classList.remove('is-unread');
+        });
+    }
+
+    function markNotificationsRead() {
+        if (!notificationDropdown || notificationReadRequestSent) {
+            return;
+        }
+        const markReadUrl = notificationDropdown.getAttribute('data-mark-read-url');
+        if (!markReadUrl) {
+            return;
+        }
+        notificationReadRequestSent = true;
+        fetch(markReadUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'X-CSRFToken': window.ndohGetCsrfToken(),
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        }).then(function (response) {
+            return response.json();
+        }).then(function (data) {
+            updateNotificationBadge(data.count);
+        }).catch(function () {
+            notificationReadRequestSent = false;
+        });
+    }
+
+    if (notificationDropdown) {
+        notificationDropdown.addEventListener('click', function () {
+            const wasOpen = notificationMenu && notificationMenu.classList.contains('show');
+            window.setTimeout(function () {
+                if (!wasOpen && notificationMenu && !notificationMenu.classList.contains('show')) {
+                    notificationMenu.classList.add('show');
+                    notificationDropdown.setAttribute('aria-expanded', 'true');
+                }
+            }, 0);
+            markNotificationsRead();
+        });
+        notificationDropdown.addEventListener('shown.bs.dropdown', markNotificationsRead);
+        document.addEventListener('click', function (event) {
+            if (!notificationMenu || !notificationMenu.classList.contains('show')) {
+                return;
+            }
+            if (notificationDropdown.contains(event.target) || notificationMenu.contains(event.target)) {
+                return;
+            }
+            notificationMenu.classList.remove('show');
+            notificationDropdown.setAttribute('aria-expanded', 'false');
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && notificationMenu && notificationMenu.classList.contains('show')) {
+                notificationMenu.classList.remove('show');
+                notificationDropdown.setAttribute('aria-expanded', 'false');
+                notificationDropdown.focus();
+            }
+        });
+    }
+
+    function syncSidebarLayoutState() {
+        if (!document.body.classList.contains('app-shell')) {
+            return;
+        }
+        const collapsed = document.body.classList.contains('sidebar-collapse')
+            || document.body.classList.contains('sidebar-closed')
+            || (appSidebar && appSidebar.classList.contains('collapsed'));
+        document.body.classList.toggle('ndoh-sidebar-collapsed', collapsed);
+    }
+
+    if (sidebarToggle) {
+        sidebarToggle.addEventListener('click', function () {
+            window.setTimeout(syncSidebarLayoutState, 0);
+            window.setTimeout(syncSidebarLayoutState, 220);
+        });
+    }
+
+    if (document.body.classList.contains('app-shell')) {
+        const sidebarObserver = new MutationObserver(syncSidebarLayoutState);
+        sidebarObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        if (appSidebar) {
+            sidebarObserver.observe(appSidebar, { attributes: true, attributeFilter: ['class'] });
+        }
+        syncSidebarLayoutState();
+    }
+
+    if (platformHeader && platformHeaderToggle) {
+        platformHeaderToggle.addEventListener('click', function () {
+            const isOpen = platformHeader.classList.toggle('is-open');
+            platformHeaderToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            const icon = platformHeaderToggle.querySelector('i');
+            if (icon) {
+                icon.classList.toggle('fa-chevron-up', isOpen);
+                icon.classList.toggle('fa-chevron-down', !isOpen);
+            }
+        });
+    }
 
     if (loadingClose) {
         loadingClose.addEventListener('click', function () {
@@ -1992,10 +2792,32 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    function submitHelpdeskQuestion(question) {
+    function updateHelpdeskVoiceReplyButton() {
+        if (!helpdeskVoiceReply) {
+            return;
+        }
+        helpdeskVoiceReply.setAttribute('aria-pressed', voiceReplyEnabled ? 'true' : 'false');
+        helpdeskVoiceReply.classList.toggle('btn-secondary', voiceReplyEnabled);
+        helpdeskVoiceReply.classList.toggle('btn-outline-secondary', !voiceReplyEnabled);
+        helpdeskVoiceReply.title = voiceReplyEnabled ? 'Voice reply is on' : 'Voice reply is off';
+    }
+
+    function ndohSpeakAssistantText(text) {
+        if (!text || !('speechSynthesis' in window)) {
+            return;
+        }
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'en';
+        utterance.rate = 0.95;
+        window.speechSynthesis.speak(utterance);
+    }
+
+    function submitHelpdeskQuestion(question, options) {
         if (!question || !helpdeskMessages) {
             return;
         }
+        const speakReply = Boolean(options && options.speakReply) || voiceReplyEnabled;
         window.ndohAppendHelpdeskMessage(helpdeskMessages, question, 'user');
         const waitingNode = document.createElement('div');
         waitingNode.className = 'helpdesk-message assistant';
@@ -2006,6 +2828,9 @@ document.addEventListener('DOMContentLoaded', function () {
         window.ndohAskHelpdesk(question, assistantEndpoint).then(function (data) {
             waitingNode.remove();
             window.ndohAppendHelpdeskAnswer(helpdeskMessages, data);
+            if (speakReply) {
+                ndohSpeakAssistantText(window.ndohLastAssistantText || data.answer || '');
+            }
         }).catch(function () {
             waitingNode.remove();
             window.ndohAppendHelpdeskMessage(helpdeskMessages, 'Sorry, I could not answer that right now. Please create an enquiry for the registrar.', 'assistant');
@@ -2051,12 +2876,62 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
+    if (helpdeskRead) {
+        helpdeskRead.addEventListener('click', function () {
+            ndohSpeakAssistantText(window.ndohLastAssistantText || 'No assistant answer is available yet.');
+        });
+    }
+
+    if (helpdeskVoiceReply) {
+        if (!('speechSynthesis' in window)) {
+            helpdeskVoiceReply.disabled = true;
+            helpdeskVoiceReply.title = 'Voice replies are not supported by this browser';
+        } else {
+            updateHelpdeskVoiceReplyButton();
+            helpdeskVoiceReply.addEventListener('click', function () {
+                voiceReplyEnabled = !voiceReplyEnabled;
+                localStorage.setItem(voiceReplyStorageKey, voiceReplyEnabled ? '1' : '0');
+                updateHelpdeskVoiceReplyButton();
+            });
+        }
+    }
+
+    if (helpdeskVoice) {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+            helpdeskVoice.disabled = true;
+            helpdeskVoice.title = 'Voice input is not supported by this browser';
+        } else {
+            helpdeskVoice.addEventListener('click', function () {
+                const recognition = new SpeechRecognition();
+                recognition.lang = 'en';
+                recognition.interimResults = false;
+                recognition.maxAlternatives = 1;
+                recognition.onresult = function (event) {
+                    const transcript = event.results && event.results[0] && event.results[0][0]
+                        ? event.results[0][0].transcript
+                        : '';
+                    if (transcript) {
+                        if (helpdeskInput) {
+                            helpdeskInput.value = transcript;
+                        }
+                        submitHelpdeskQuestion(transcript, { speakReply: true });
+                    }
+                };
+                recognition.start();
+            });
+        }
+    }
+
     if (helpdeskLauncher && helpdeskLauncher.getAttribute('data-draggable-assistant') === '1') {
         const savedPosition = localStorage.getItem('ndohAssistantPosition');
         let dragged = false;
         let pointerActive = false;
         let offsetX = 0;
         let offsetY = 0;
+        let startX = 0;
+        let startY = 0;
+        const dragThreshold = 8;
 
         function clamp(value, min, max) {
             return Math.max(min, Math.min(max, value));
@@ -2094,6 +2969,8 @@ document.addEventListener('DOMContentLoaded', function () {
         helpdeskLauncher.addEventListener('pointerdown', function (event) {
             pointerActive = true;
             dragged = false;
+            startX = event.clientX;
+            startY = event.clientY;
             const rect = helpdeskLauncher.getBoundingClientRect();
             offsetX = event.clientX - rect.left;
             offsetY = event.clientY - rect.top;
@@ -2102,6 +2979,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
         helpdeskLauncher.addEventListener('pointermove', function (event) {
             if (!pointerActive) {
+                return;
+            }
+            const movedX = Math.abs(event.clientX - startX);
+            const movedY = Math.abs(event.clientY - startY);
+            if (!dragged && movedX < dragThreshold && movedY < dragThreshold) {
                 return;
             }
             dragged = true;
@@ -2148,6 +3030,32 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
+    function hardenResponsiveContent() {
+        document.querySelectorAll('table').forEach(function (table) {
+            if (table.closest('.table-responsive') || table.closest('.dataTables_wrapper')) {
+                return;
+            }
+            const parent = table.parentElement;
+            if (!parent) {
+                return;
+            }
+            const wrapper = document.createElement('div');
+            wrapper.className = 'table-responsive ndoh-responsive-table';
+            parent.insertBefore(wrapper, table);
+            wrapper.appendChild(table);
+        });
+
+        document.querySelectorAll('canvas').forEach(function (canvas) {
+            const parent = canvas.parentElement;
+            if (parent && !parent.classList.contains('ndoh-chart-shell')) {
+                parent.classList.add('ndoh-chart-shell');
+            }
+            canvas.style.maxWidth = '100%';
+        });
+    }
+
+    hardenResponsiveContent();
+
     function initializeDataTables(attempt) {
         attempt = attempt || 1;
         if (!(window.jQuery && jQuery.fn && jQuery.fn.DataTable)) {
@@ -2161,6 +3069,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
         jQuery('.datatable').each(function () {
             const $table = jQuery(this);
+            if ($table.attr('data-server-side') === '1') {
+                return;
+            }
             if ($table.attr('data-ndoh-datatables-ready') === '1') {
                 return;
             }
@@ -2180,7 +3091,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 pageLength: 25,
                 order: [],
                 responsive: true,
-                autoWidth: false
+                autoWidth: false,
+                scrollX: true
             });
             $table.attr('data-ndoh-datatables-ready', '1');
         });
@@ -2270,14 +3182,45 @@ document.addEventListener('DOMContentLoaded', function () {
         resetTimer();
     }
 
-    document.querySelectorAll('[data-staff-toast]').forEach(function (element) {
-        if (window.bootstrap && window.bootstrap.Toast) {
-            const toast = new window.bootstrap.Toast(element, { delay: 8000 });
-            toast.show();
+    (function initializeNotificationToasts() {
+        const storageKey = 'ndohSeenNotificationToasts';
+        let seenKeys = [];
+        try {
+            seenKeys = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        } catch (error) {
+            seenKeys = [];
         }
-    });
+        const seen = new Set(Array.isArray(seenKeys) ? seenKeys : []);
+
+        function persistSeenKeys() {
+            try {
+                localStorage.setItem(storageKey, JSON.stringify(Array.from(seen).slice(-250)));
+            } catch (error) {
+                return;
+            }
+        }
+
+        document.querySelectorAll('[data-staff-toast]').forEach(function (element) {
+            if (!window.bootstrap || !window.bootstrap.Toast) {
+                return;
+            }
+            const toastKey = element.getAttribute('data-toast-key') || element.textContent.trim().slice(0, 180);
+            if (seen.has(toastKey)) {
+                element.remove();
+                return;
+            }
+            seen.add(toastKey);
+            persistSeenKeys();
+            const toast = new window.bootstrap.Toast(element, { delay: 8000 });
+            element.addEventListener('hidden.bs.toast', function () {
+                element.remove();
+            }, { once: true });
+            toast.show();
+        });
+    })();
 });
 </script>
+<script src="/static/js/page-section-navigation.js?v=20260515-section-nav-sections-1"></script>
 
 </body>
 </html>

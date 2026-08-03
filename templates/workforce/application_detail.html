@@ -10,15 +10,40 @@
         <div class="card-body">
             <div class="row">
                 <div class="col-md-8">
-                    {% if object.documents %}
-                        {% if object.documents.name|slice:"-4:" == ".pdf" %}
-                            <iframe src="{{ object.documents.url }}" width="100%" height="700" frameborder="0"></iframe>
-                        {% else %}
-                            <img src="{{ object.documents.url }}" class="img-fluid" alt="Document">
-                        {% endif %}
-                    {% else %}
-                        <p class="text-muted">No document uploaded.</p>
-                    {% endif %}
+                    <div class="row">
+                        <div class="col-lg-6">
+                            <h5>Signed Paper NC2</h5>
+                            {% if object.paper_application %}
+                                {% if object.paper_application.name|slice:"-4:" == ".pdf" %}
+                                <iframe src="{{ object.paper_application.url }}" width="100%" height="650" title="Signed paper NC2 application"></iframe>
+                                {% else %}
+                                <a href="{{ object.paper_application.url }}" target="_blank" rel="noopener">
+                                    <img src="{{ object.paper_application.url }}" class="img-fluid border rounded" alt="Signed paper NC2 application">
+                                </a>
+                                {% endif %}
+                                <a href="{{ object.paper_application.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary mt-2">Open Original</a>
+                            {% else %}
+                                <div class="alert alert-warning">No signed paper NC2 is attached.</div>
+                            {% endif %}
+                        </div>
+                        <div class="col-lg-6">
+                            <h5>Electronic NC2 Entry</h5>
+                            <div class="table-responsive" style="max-height: 650px; overflow-y: auto;">
+                                <table class="table table-sm table-striped">
+                                    <tbody>
+                                    {% for key, value in object.payload.items %}
+                                        <tr>
+                                            <th>{{ key|cut:"_"|title }}</th>
+                                            <td>{{ value|default:"-" }}</td>
+                                        </tr>
+                                    {% empty %}
+                                        <tr><td class="text-muted">No electronic response payload is available.</td></tr>
+                                    {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <div class="col-md-4">
                     <h5>Application Status</h5>
@@ -30,12 +55,38 @@
                     <p><strong>Approved:</strong> {{ object.approved_date|default:"-" }}</p>
                     <p><strong>Expiry:</strong> {{ object.expiry_date|default:"-" }}</p>
                     <p><strong>Reviewed By:</strong> {{ object.reviewed_by|default:"-" }}</p>
+                    {% if object.form_code == "NC2" %}
+                    <p><strong>ATP Number:</strong> <span class="badge badge-primary">{{ object.atp_number|default:"Not generated" }}</span></p>
+                    <p><strong>Applicant E-signature:</strong> {{ object.applicant_e_signature|default:"-" }}</p>
+                    <p><strong>Applicant Signed At:</strong> {{ object.applicant_attested_at|date:"d M Y H:i"|default:"-" }}</p>
+                    <p><strong>Reviewer E-signature:</strong> {{ object.reviewer_e_signature|default:"-" }}</p>
+                    <p><strong>Reviewer Signed At:</strong> {{ object.reviewer_attested_at|date:"d M Y H:i"|default:"-" }}</p>
+                    <div class="text-center border rounded p-2 mb-3">
+                        <img src="{% url 'application_verification_qr' object.verification_token %}" alt="NC2 verification QR code" width="150" height="150">
+                        <div class="small text-muted">Scan to verify this NC2 submission and ATP reference.</div>
+                    </div>
+                    {% endif %}
                     <p><strong>Notes:</strong> {{ object.reviewer_notes|default:"No notes" }}</p>
                     {% if is_nursing_application and can_edit_application %}
                         <hr>
                         {% if object.status != "approved" %}
                             <form method="post" action="{% url 'approve_application' object.pk %}" class="mb-2">
                                 {% csrf_token %}
+                                {% if object.form_code == "NC2" %}
+                                <div class="form-check text-left mb-2">
+                                    <input class="form-check-input" type="checkbox" name="reviewer_attestation" id="reviewer-attestation-{{ object.pk }}" required>
+                                    <label class="form-check-label small" for="reviewer-attestation-{{ object.pk }}">
+                                        I have compared the signed paper NC2 with the electronic entry and attest that the evidence is complete and accurate.
+                                    </label>
+                                </div>
+                                <div class="form-group text-left">
+                                    <label class="small font-weight-bold" for="reviewer-e-signature-{{ object.pk }}">Reviewer E-signature</label>
+                                    <input class="form-control form-control-sm" type="text" name="reviewer_e_signature"
+                                           id="reviewer-e-signature-{{ object.pk }}" autocomplete="name"
+                                           placeholder="Type reviewer's full legal name" required>
+                                    <small class="form-text text-muted">Your authenticated account and signing time will also be recorded.</small>
+                                </div>
+                                {% endif %}
                                 <button type="submit" class="btn btn-success btn-block">Approve Through Workflow</button>
                             </form>
                             <form method="post" action="{% url 'reject_application' object.pk %}" class="mb-2">
@@ -127,6 +178,9 @@
                                     <td>{{ item.document_requirement.label }}</td>
                                     <td><span class="badge badge-secondary">{{ item.status|title }}</span></td>
                                     <td>
+                                        {% if item.document_requirement.document_type_code == "signed_nc2_application" and object.paper_application %}
+                                            <a href="{{ object.paper_application.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">Open Paper NC2</a>
+                                        {% endif %}
                                         {% if can_edit_application %}
                                             <form method="post" action="{% url 'application_review_checklist_item' object.pk item.pk %}" class="d-inline">
                                                 {% csrf_token %}

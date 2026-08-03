@@ -202,8 +202,11 @@ def retrieve_assistant_sources(*, question, scope="public", public=False):
         ):
             sources.append({
                 "label": f"FAQ: {faq.question}",
-                "detail": faq.answer[:180],
-                "url": _reverse_or_blank("public_faqs"),
+                "detail": (
+                    f"{faq.answer[:150]} Source: {faq.authoritative_source_label}"
+                    if faq.authoritative_source_label else faq.answer[:180]
+                ),
+                "url": faq.authoritative_source_url or _reverse_or_blank("public_faqs"),
             })
 
     guideline_query = Q()

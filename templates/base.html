@@ -586,6 +586,69 @@
             text-transform: uppercase;
         }
 
+        .nav-sidebar .ndoh-sidebar-group {
+            width: 100%;
+        }
+
+        .nav-sidebar .ndoh-sidebar-group-toggle {
+            width: calc(100% - 12px);
+            margin: 5px 6px;
+            padding: 10px 12px;
+            color: rgba(255, 255, 255, 0.82);
+            background: rgba(255, 255, 255, 0.04);
+            border: 0;
+            border-radius: 8px;
+            text-align: left;
+        }
+
+        .nav-sidebar .ndoh-sidebar-group-toggle:hover,
+        .nav-sidebar .ndoh-sidebar-group-toggle:focus,
+        .nav-sidebar .ndoh-sidebar-group.menu-open > .ndoh-sidebar-group-toggle {
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.12);
+        }
+
+        .nav-sidebar .ndoh-sidebar-group-toggle p {
+            display: flex;
+            align-items: center;
+            width: calc(100% - 2rem);
+            margin: 0;
+            font-size: 0.76rem;
+            font-weight: 900;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+
+        .nav-sidebar .ndoh-sidebar-group-toggle .right {
+            margin-left: auto;
+            transition: transform 0.2s ease;
+        }
+
+        .nav-sidebar .ndoh-sidebar-group.menu-open > .ndoh-sidebar-group-toggle .right {
+            transform: rotate(-90deg);
+        }
+
+        .nav-sidebar .ndoh-sidebar-group > .nav-treeview {
+            display: none;
+            padding: 2px 0 6px 10px;
+        }
+
+        .nav-sidebar .ndoh-sidebar-group.menu-open > .nav-treeview {
+            display: block;
+        }
+
+        .nav-sidebar .ndoh-sidebar-group > .nav-treeview > .nav-item > .nav-link {
+            width: calc(100% - 12px);
+            margin-left: 6px;
+            padding-left: 14px;
+            font-size: 0.92rem;
+        }
+
+        .nav-sidebar .ndoh-sidebar-group > .nav-treeview > .nav-item > .nav-link .nav-icon {
+            width: 1.4rem;
+            font-size: 0.92rem;
+        }
+
         .sidebar-support-card {
             display: flex;
             align-items: center;
@@ -1712,7 +1775,7 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="{% static 'css/government-enterprise.css' %}?v=20260708-dashboard-links-1">
+    <link rel="stylesheet" href="{% static 'css/government-enterprise.css' %}?v=20260730-nc2-checkboxes-1">
 </head>
 <body class="hold-transition layout-fixed sidebar-expand-lg {% if request.user.is_authenticated and '/accounts/login' not in request.path and '/accounts/register' not in request.path and request.path != '/' and request.path != '/home/' and '/register/' not in request.path %}app-shell{% else %}public-body{% endif %}">
 {% include 'includes/page_section_navigation.html' %}
@@ -1964,6 +2027,13 @@
                                class="nav-link {% if '/dashboard/nursing-council/' in request.path and '/dashboard/nursing-council/board/' not in request.path %}active{% endif %}">
                                 <i class="nav-icon fas fa-user-nurse"></i>
                                 <p>Nursing Council</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'nursing_council_portal' %}#active-nursing-workforce-table"
+                               class="nav-link">
+                                <i class="nav-icon fas fa-chart-bar"></i>
+                                <p>NC Workforce Statistics</p>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -3568,6 +3638,105 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     initializeDataTables();
+
+    (function initializeSidebarDropdownGroups() {
+        const sidebarMenu = document.querySelector('.main-sidebar .nav-sidebar');
+        if (!sidebarMenu || sidebarMenu.dataset.ndohDropdownsReady === '1') {
+            return;
+        }
+        sidebarMenu.dataset.ndohDropdownsReady = '1';
+
+        const iconByHeading = {
+            'dashboard': 'fa-gauge-high',
+            'registries': 'fa-folder-tree',
+            'entities': 'fa-building',
+            'data & reports': 'fa-chart-pie',
+            'workspaces': 'fa-briefcase',
+            'administration': 'fa-user-gear',
+            'support': 'fa-circle-question',
+            'registration': 'fa-id-card',
+            'board governance': 'fa-landmark'
+        };
+        const headers = Array.from(sidebarMenu.children).filter(function (item) {
+            return item.classList.contains('nav-header');
+        });
+
+        headers.forEach(function (header, groupIndex) {
+            const heading = header.textContent.trim();
+            const headingKey = heading.toLowerCase();
+            const groupId = 'sidebar-group-' + groupIndex + '-' + headingKey.replace(/[^a-z0-9]+/g, '-');
+            const group = document.createElement('li');
+            const toggle = document.createElement('button');
+            const tree = document.createElement('ul');
+
+            group.className = 'nav-item ndoh-sidebar-group';
+            group.dataset.sidebarGroup = headingKey;
+            toggle.type = 'button';
+            toggle.className = 'nav-link ndoh-sidebar-group-toggle';
+            toggle.setAttribute('aria-controls', groupId);
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.innerHTML =
+                '<i class="nav-icon fas ' + (iconByHeading[headingKey] || 'fa-folder') + '"></i>' +
+                '<p>' + heading + '<i class="right fas fa-angle-left" aria-hidden="true"></i></p>';
+            tree.id = groupId;
+            tree.className = 'nav nav-treeview';
+            tree.setAttribute('aria-label', heading);
+
+            sidebarMenu.insertBefore(group, header);
+            group.appendChild(toggle);
+            group.appendChild(tree);
+
+            let sibling = header.nextElementSibling;
+            while (sibling && !sibling.classList.contains('nav-header')) {
+                const nextSibling = sibling.nextElementSibling;
+                tree.appendChild(sibling);
+                sibling = nextSibling;
+            }
+            header.remove();
+
+            const hasActiveLink = Boolean(tree.querySelector('.nav-link.active'));
+            let storedOpen = false;
+            try {
+                storedOpen = localStorage.getItem('ndohSidebarGroup:' + headingKey) === 'open';
+            } catch (error) {
+                storedOpen = false;
+            }
+            if (hasActiveLink || storedOpen) {
+                group.classList.add('menu-open');
+                toggle.setAttribute('aria-expanded', 'true');
+            }
+
+            toggle.addEventListener('click', function () {
+                const willOpen = !group.classList.contains('menu-open');
+                sidebarMenu.querySelectorAll('.ndoh-sidebar-group.menu-open').forEach(function (otherGroup) {
+                    if (otherGroup === group) {
+                        return;
+                    }
+                    otherGroup.classList.remove('menu-open');
+                    const otherToggle = otherGroup.querySelector(':scope > .ndoh-sidebar-group-toggle');
+                    if (otherToggle) {
+                        otherToggle.setAttribute('aria-expanded', 'false');
+                    }
+                    try {
+                        localStorage.removeItem('ndohSidebarGroup:' + otherGroup.dataset.sidebarGroup);
+                    } catch (error) {
+                        return;
+                    }
+                });
+                group.classList.toggle('menu-open', willOpen);
+                toggle.setAttribute('aria-expanded', String(willOpen));
+                try {
+                    if (willOpen) {
+                        localStorage.setItem('ndohSidebarGroup:' + headingKey, 'open');
+                    } else {
+                        localStorage.removeItem('ndohSidebarGroup:' + headingKey);
+                    }
+                } catch (error) {
+                    return;
+                }
+            });
+        });
+    })();
 
     document.querySelectorAll('form[method="post"], form[method="POST"]').forEach(function (form) {
         form.addEventListener('submit', function () {

@@ -15,6 +15,8 @@ from .views import (
     ApplicationUpdateView,
     admin_dashboard,
     approve_application,
+    application_verification,
+    application_verification_qr,
     approve_deceased_notification_view,
     complete_supervisor_assignment_view,
     create_supervisor_assignment_view,
@@ -52,6 +54,8 @@ urlpatterns = [
     path('register/graduand/', PublicRegistrationView.as_view(), name='public_graduand_register'),
     path('register/student/', PublicRegistrationView.as_view(), name='public_student_register'),
     path('register/nurse-aide/', PublicRegistrationView.as_view(), name='public_nurse_aide_register'),
+    path('verify/nc2/<uuid:token>/', application_verification, name='application_verification'),
+    path('verify/nc2/<uuid:token>/qr.png', application_verification_qr, name='application_verification_qr'),
 
     # Professional details
     path('professional/<int:pk>/', ProfessionalDetailView.as_view(), name='professional_detail'),

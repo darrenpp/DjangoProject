@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}NC2 Submission Verification{% endblock %}
+{% block title_label %}NC2 Submission Verification{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card card-outline card-primary shadow-sm">
+            <div class="card-header">
+                <h3 class="card-title mb-0">PNG Nursing Council Full-Licence Submission</h3>
+            </div>
+            <div class="card-body">
+                <div class="row align-items-center">
+                    <div class="col-md-8">
+                        <dl class="row mb-0">
+                            <dt class="col-sm-5">ATP number</dt>
+                            <dd class="col-sm-7"><strong>{{ application.atp_number }}</strong></dd>
+                            <dt class="col-sm-5">Form</dt>
+                            <dd class="col-sm-7">{{ application.form_code }} — {{ application.form_title }}</dd>
+                            <dt class="col-sm-5">Applicant</dt>
+                            <dd class="col-sm-7">{{ professional|default:"Applicant record" }}</dd>
+                            <dt class="col-sm-5">Submitted</dt>
+                            <dd class="col-sm-7">{{ application.submitted_date|date:"d M Y" }}</dd>
+                            <dt class="col-sm-5">Electronic attestation</dt>
+                            <dd class="col-sm-7">{{ application.applicant_attested_at|date:"d M Y H:i" }}</dd>
+                            <dt class="col-sm-5">Signed paper attached</dt>
+                            <dd class="col-sm-7">{% if application.paper_application %}Yes{% else %}No{% endif %}</dd>
+                            <dt class="col-sm-5">Review status</dt>
+                            <dd class="col-sm-7">{{ application.get_status_display }}</dd>
+                            {% if application.reviewed_by %}
+                            <dt class="col-sm-5">Accepted by</dt>
+                            <dd class="col-sm-7">{{ application.reviewed_by }}</dd>
+                            {% endif %}
+                        </dl>
+                    </div>
+                    <div class="col-md-4 text-center">
+                        <img src="{% url 'application_verification_qr' application.verification_token %}" alt="Verification QR code" class="img-fluid" style="max-width: 220px;">
+                    </div>
+                </div>
+                <div class="alert alert-info mt-4 mb-0">
+                    This QR verifies the platform submission record and authenticated attestations. It does not reproduce or replace the handwritten signature on the attached paper NC2.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -230,6 +230,14 @@ def infer_applicant_type(*values):
 
 
 def infer_target_model(category="", qualification="", registration_no=""):
+    category_text = normalize_text(category).lower()
+    if "nurse aide" in category_text or "n/aide" in category_text or "nurse-aide" in category_text:
+        return "nurseaide"
+    if "midw" in category_text:
+        return "midwife"
+    if "nurse" in category_text or category_text in {"nursing", "general nursing"}:
+        return "nursingprofessional"
+
     text = " ".join(
         normalize_text(value).lower()
         for value in [category, qualification, registration_no]
@@ -290,6 +298,7 @@ class NDataWorkbookImporter:
         initiated_by=None,
         sync_live_profiles=True,
         deduplicate_rows=True,
+        deduplicate_cycle_identities=False,
         blank_row_limit=200,
         sheet_names=None,
     ):
@@ -297,6 +306,7 @@ class NDataWorkbookImporter:
         self.initiated_by = initiated_by
         self.sync_live_profiles = sync_live_profiles
         self.deduplicate_rows = deduplicate_rows
+        self.deduplicate_cycle_identities = deduplicate_cycle_identities
         self.blank_row_limit = blank_row_limit
         self.sheet_names = unique_preserve_order(
             normalize_text(sheet_name)
@@ -328,6 +338,7 @@ class NDataWorkbookImporter:
             "sheets_skipped": 0,
         }
         self._practice_record_keys = set()
+        self._practice_cycle_identity_keys = set()
 
     def import_workbook(self):
         if not self.workbook_path.exists():
@@ -500,7 +511,25 @@ class NDataWorkbookImporter:
             normalize_text(kwargs.get("category")).lower(),
         )
 
+    def _practice_cycle_identity_key(self, record_type, kwargs):
+        registration_no = normalize_registration_no(kwargs.get("registration_no"))
+        practitioner_number = normalize_identifier(kwargs.get("practitioner_number"))
+        full_name = normalize_name(kwargs.get("full_name"))
+        dob = kwargs.get("date_of_birth") or ""
+        identity = registration_no or practitioner_number or f"{full_name}|{dob}"
+        return (
+            record_type,
+            kwargs.get("record_year"),
+            identity,
+        )
+
     def _create_practice_record(self, sheet, source_row, record_type, **kwargs):
+        if self.deduplicate_cycle_identities and record_type == "practicing_license":
+            cycle_key = self._practice_cycle_identity_key(record_type, kwargs)
+            if cycle_key in self._practice_cycle_identity_keys:
+                self.summary["duplicate_rows_skipped"] += 1
+                return None
+            self._practice_cycle_identity_keys.add(cycle_key)
         if self.deduplicate_rows:
             dedupe_key = self._practice_record_dedupe_key(record_type, kwargs)
             if dedupe_key in self._practice_record_keys:

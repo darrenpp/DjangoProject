@@ -5,7 +5,7 @@
 
 {% block content %}
 <div class="row">
-    <div class="col-lg-8">
+    <div class="col-12">
         <div class="card card-outline card-primary">
             <div class="card-header">
                 <h3 class="card-title mb-0">Upload PDF or Image for OCR</h3>
@@ -14,7 +14,11 @@
                 {% if forbidden %}
                 <div class="alert alert-danger mb-0">You do not have permission to process repository OCR documents.</div>
                 {% else %}
-                <p class="text-muted">You can process a standalone scan or link OCR output directly to a repository document version so the extracted text becomes searchable.</p>
+                <div class="alert alert-info">
+                    <h5><i class="fas fa-brain mr-2"></i>AI-assisted document understanding</h5>
+                    <p class="mb-1">The local LAN pipeline rotates, crops, deskews, reduces shadows, improves contrast, classifies the form, and maps printed or handwritten text into structured fields.</p>
+                    <p class="mb-0">Low-confidence fields require officer review. The system learns only from corrections marked <strong>Reviewed and Corrected</strong> and explicitly approved by a registrar for the versioned training dataset.</p>
+                </div>
                 <form method="post" enctype="multipart/form-data">
                     {% csrf_token %}
                     <div class="form-group">
@@ -37,36 +41,131 @@
         </div>
     </div>
     {% if not forbidden %}
-    <div class="col-lg-4">
+    <div class="col-12">
         <div class="card card-outline card-secondary">
             <div class="card-header">
-                <h3 class="card-title mb-0">Recent OCR Records</h3>
+                <h3 class="card-title mb-0">Structured OCR Review Queue</h3>
             </div>
-            <div class="card-body p-0">
-                <div class="list-group list-group-flush">
-                    {% for ocr_document in recent_ocr_documents %}
-                    <a class="list-group-item list-group-item-action" href="{% url 'ocr_detail' ocr_document.pk %}">
-                        <div class="d-flex justify-content-between align-items-start">
-                            <div class="mr-2">
-                                <div class="font-weight-bold text-truncate">{{ ocr_document.file.name }}</div>
-                                <div class="small text-muted">
-                                    {{ ocr_document.processed_at|date:"d M Y H:i" }}
-                                    {% if ocr_document.document_version %}
-                                    | Linked repository version
-                                    {% else %}
-                                    | Standalone OCR
-                                    {% endif %}
-                                </div>
-                            </div>
-                            <span class="badge {% if ocr_document.processing_status == 'completed' %}badge-success{% elif ocr_document.processing_status == 'failed' %}badge-danger{% else %}badge-warning{% endif %}">
-                                {{ ocr_document.get_processing_status_display }}
-                            </span>
-                        </div>
-                    </a>
+            <div class="card-body">
+                <form method="get" class="row">
+                    <div class="form-group col-lg-3 col-md-6">
+                        <label for="ocr-q">Search</label>
+                        <input id="ocr-q" class="form-control" type="search" name="q" value="{{ filters.q }}" placeholder="Name, registration, practitioner or text">
+                    </div>
+                    <div class="form-group col-lg-2 col-md-6">
+                        <label for="ocr-form-type">Form Type</label>
+                        <select id="ocr-form-type" class="form-control" name="form_type">
+                            <option value="">All forms</option>
+                            {% for value, label in form_type_choices %}
+                            <option value="{{ value }}" {% if filters.form_type == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group col-lg-2 col-md-6">
+                        <label for="ocr-import-ready">Import Readiness</label>
+                        <select id="ocr-import-ready" class="form-control" name="import_ready">
+                            <option value="">All readiness states</option>
+                            {% for value, label in import_ready_choices %}
+                            <option value="{{ value }}" {% if filters.import_ready == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group col-lg-2 col-md-6">
+                        <label for="ocr-body">Regulatory Body</label>
+                        <select id="ocr-body" class="form-control" name="regulatory_body">
+                            <option value="">All bodies</option>
+                            {% for value, label in regulatory_body_choices %}
+                            <option value="{{ value }}" {% if filters.regulatory_body == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group col-lg-2 col-md-6">
+                        <label for="ocr-review">Review Status</label>
+                        <select id="ocr-review" class="form-control" name="review_status">
+                            <option value="">All review states</option>
+                            {% for value, label in review_status_choices %}
+                            <option value="{{ value }}" {% if filters.review_status == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group col-lg-2 col-md-6">
+                        <label for="ocr-processing">OCR Status</label>
+                        <select id="ocr-processing" class="form-control" name="processing_status">
+                            <option value="">All OCR states</option>
+                            {% for value, label in processing_status_choices %}
+                            <option value="{{ value }}" {% if filters.processing_status == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group col-lg-1 col-md-6">
+                        <label for="ocr-sort">Sort</label>
+                        <select id="ocr-sort" class="form-control" name="sort">
+                            <option value="newest" {% if filters.sort == 'newest' %}selected{% endif %}>Newest</option>
+                            <option value="oldest" {% if filters.sort == 'oldest' %}selected{% endif %}>Oldest</option>
+                            <option value="applicant" {% if filters.sort == 'applicant' %}selected{% endif %}>Name</option>
+                            <option value="form_type" {% if filters.sort == 'form_type' %}selected{% endif %}>Form</option>
+                            <option value="confidence" {% if filters.sort == 'confidence' %}selected{% endif %}>Confidence</option>
+                            <option value="registration" {% if filters.sort == 'registration' %}selected{% endif %}>Registration</option>
+                        </select>
+                    </div>
+                    <div class="col-12 mb-3">
+                        <button class="btn btn-primary" type="submit"><i class="fas fa-filter mr-1"></i> Apply Filters</button>
+                        <a class="btn btn-outline-secondary" href="{% url 'ocr_import' %}">Clear</a>
+                    </div>
+                </form>
+
+                <div class="table-responsive">
+                    <table class="table table-hover table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th>Processed</th>
+                                <th>Form</th>
+                                <th>Body</th>
+                                <th>Applicant</th>
+                                <th>Registration / Practitioner</th>
+                                <th>Confidence</th>
+                                <th>Review</th>
+                                <th>Import readiness</th>
+                                <th>OCR</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                    {% for ocr_document in ocr_documents %}
+                            <tr>
+                                <td>{{ ocr_document.processed_at|date:"d M Y H:i" }}</td>
+                                <td><span class="badge badge-info">{{ ocr_document.form_type }}</span></td>
+                                <td>{{ ocr_document.get_regulatory_body_display }}</td>
+                                <td>{{ ocr_document.applicant_name|default:"Not detected" }}</td>
+                                <td>
+                                    {{ ocr_document.registration_number|default:"-" }}
+                                    {% if ocr_document.practitioner_number %}<div class="small text-muted">{{ ocr_document.practitioner_number }}</div>{% endif %}
+                                </td>
+                                <td>{{ ocr_document.confidence_percent }}%</td>
+                                <td>{{ ocr_document.get_review_status_display }}</td>
+                                <td>
+                                    <span class="badge {% if ocr_document.import_ready %}badge-success{% else %}badge-warning{% endif %}">
+                                        {% if ocr_document.import_ready %}Ready{% else %}Human review required{% endif %}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="badge {% if ocr_document.processing_status == 'completed' %}badge-success{% elif ocr_document.processing_status == 'failed' %}badge-danger{% else %}badge-warning{% endif %}">
+                                        {{ ocr_document.get_processing_status_display }}
+                                    </span>
+                                </td>
+                                <td><a class="btn btn-sm btn-outline-primary" href="{% url 'ocr_detail' ocr_document.pk %}">Review</a></td>
+                            </tr>
                     {% empty %}
-                    <div class="list-group-item text-muted">No OCR records have been processed yet.</div>
+                            <tr><td colspan="10" class="text-center text-muted py-4">No OCR records match these filters.</td></tr>
                     {% endfor %}
+                        </tbody>
+                    </table>
                 </div>
+                {% if ocr_documents.has_other_pages %}
+                <nav class="mt-3" aria-label="OCR result pages">
+                    <span class="text-muted">Page {{ ocr_documents.number }} of {{ ocr_documents.paginator.num_pages }}</span>
+                </nav>
+                {% endif %}
             </div>
         </div>
     </div>

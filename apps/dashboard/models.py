@@ -505,6 +505,26 @@ class AssistantFeedback(models.Model):
     reviewed_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='reviewed_assistant_feedback')
     reviewed_at = models.DateTimeField(null=True, blank=True)
     reviewer_notes = models.TextField(blank=True)
+    redacted_question = models.TextField(
+        blank=True,
+        help_text='Privacy-reviewed version of the staff question.',
+    )
+    approved_answer = models.TextField(
+        blank=True,
+        help_text='Expert-approved answer that may be published to the Staff AI knowledge library.',
+    )
+    authoritative_source_label = models.CharField(max_length=255, blank=True)
+    authoritative_source_url = models.URLField(max_length=500, blank=True)
+    published_faq = models.ForeignKey(
+        'FAQEntry',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='assistant_feedback_sources',
+    )
+    knowledge_published_at = models.DateTimeField(null=True, blank=True)
+    index_rebuilt_at = models.DateTimeField(null=True, blank=True)
+    index_rebuild_error = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -517,21 +537,54 @@ class AssistantFeedback(models.Model):
         ]
 
     @property
+    def original_question(self):
+        return (
+            self.assistant_message.conversation.messages
+            .filter(role='user', created_at__lte=self.assistant_message.created_at)
+            .order_by('-created_at', '-pk')
+            .values_list('content', flat=True)
+            .first()
+            or self.assistant_message.conversation.last_question
+            or ''
+        )
+
+    @property
     def eligible_for_model_evaluation(self):
         """Only reviewed, redacted feedback can inform future human-led evaluation."""
-        return self.review_status == 'approved' and bool(self.redacted_feedback.strip())
+        return (
+            self.review_status == 'approved'
+            and bool(self.redacted_question.strip())
+            and bool(self.approved_answer.strip())
+            and bool(self.authoritative_source_label.strip())
+        )
 
     def clean(self):
         from django.core.exceptions import ValidationError
 
-        if self.review_status == 'approved' and not self.redacted_feedback.strip():
+        if self.review_status == 'approved' and not all((
+            self.redacted_feedback.strip(),
+            self.redacted_question.strip(),
+            self.approved_answer.strip(),
+            self.authoritative_source_label.strip(),
+        )):
             raise ValidationError({
-                'redacted_feedback': 'Approved feedback must contain a reviewed, redacted summary.',
+                'redacted_feedback': (
+                    'Approval requires redacted feedback and question, an expert-approved '
+                    'answer, and an authoritative source.'
+                ),
             })
 
     def save(self, *args, **kwargs):
-        if self.review_status == 'approved' and not self.redacted_feedback.strip():
-            raise ValueError('Approved assistant feedback must be redacted before it can be retained as review-ready evidence.')
+        if self.review_status == 'approved' and not all((
+            self.redacted_feedback.strip(),
+            self.redacted_question.strip(),
+            self.approved_answer.strip(),
+            self.authoritative_source_label.strip(),
+        )):
+            raise ValueError(
+                'Approved assistant feedback requires privacy redaction, an expert answer, '
+                'and an authoritative source.'
+            )
         if self.review_status == 'approved' and not self.reviewed_at:
             self.reviewed_at = timezone.now()
         if self.review_status != 'approved':
@@ -1046,6 +1099,8 @@ class FAQEntry(models.Model):
     question = models.CharField(max_length=255)
     answer = models.TextField()
     keywords = models.CharField(max_length=255, blank=True)
+    authoritative_source_label = models.CharField(max_length=255, blank=True)
+    authoritative_source_url = models.URLField(max_length=500, blank=True)
     display_order = models.PositiveIntegerField(default=0)
     is_published = models.BooleanField(default=True)
     created_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')

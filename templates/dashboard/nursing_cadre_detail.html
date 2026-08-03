@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}{{ cadre }} Active Workforce{% endblock %}
+{% block title_label %}Nursing Council Workforce{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex flex-wrap justify-content-between align-items-start mb-3">
+        <div>
+            <h1 class="h3 mb-1">{{ cadre }}</h1>
+            <p class="text-muted mb-0">
+                {{ total_people }} distinct active {{ cadre }} practitioner{{ total_people|pluralize }}
+                {% if year %}in the {{ year }} Authority-to-Practice cycle{% endif %}.
+            </p>
+        </div>
+        <a href="{% url 'nursing_council_portal' %}#active-nursing-workforce-table" class="btn btn-outline-secondary">
+            <i class="fas fa-arrow-left mr-1"></i> Back to workforce statistics
+        </a>
+    </div>
+
+    <div class="alert alert-light border small">
+        <strong>Source:</strong> {{ source_label }}. This staff-only view is deduplicated by governed practitioner identifiers and remains restricted to Nursing Council ATP records.
+    </div>
+
+    <div class="card">
+        <div class="card-header bg-success text-white">
+            <h2 class="card-title mb-0"><i class="fas fa-users mr-2"></i>Active individual records</h2>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-striped table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Registration No.</th>
+                            <th>Practitioner No.</th>
+                            <th>Province</th>
+                            <th>Facility / workplace</th>
+                            <th>Data quality</th>
+                            <th class="text-right">Record</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in page_obj %}
+                        <tr>
+                            <td class="font-weight-bold">{{ row.name }}</td>
+                            <td>{{ row.registration_no|default:"-" }}</td>
+                            <td>{{ row.practitioner_no|default:"-" }}</td>
+                            <td>{{ row.province|default:"-" }}</td>
+                            <td>{{ row.facility|default:"-" }}</td>
+                            <td>{{ row.record_quality|default:"-" }}</td>
+                            <td class="text-right">
+                                {% if row.detail_url %}<a href="{{ row.detail_url }}" class="btn btn-sm btn-outline-primary">View details</a>{% else %}<span class="text-muted">Imported ATP</span>{% endif %}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="7" class="text-center text-muted py-4">No active individual records matched this cadre and ATP year.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% if page_obj.paginator.num_pages > 1 %}
+        <div class="card-footer d-flex justify-content-between align-items-center">
+            <span class="text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            <div>
+                {% if page_obj.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?cadre={{ cadre|urlencode }}{% if year %}&amp;year={{ year }}{% endif %}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+                {% if page_obj.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?cadre={{ cadre|urlencode }}{% if year %}&amp;year={{ year }}{% endif %}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

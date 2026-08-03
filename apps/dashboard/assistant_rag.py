@@ -198,6 +198,7 @@ def _doc_from_parts(*, source_type, pk, label, detail, text, scope, audience="st
 
 def collect_knowledge_documents():
     from apps.dashboard.models import FAQEntry, RegistrationGuideline
+    from apps.notifications.helpdesk import HELPDESK_KNOWLEDGE
     from apps.workforce.models import (
         ApplicationPathway,
         DynamicFormDefinition,
@@ -212,6 +213,18 @@ def collect_knowledge_documents():
         if document and len(documents) < max_documents:
             documents.append(document)
 
+    for index, item in enumerate(HELPDESK_KNOWLEDGE, start=1):
+        add(_doc_from_parts(
+            source_type="helpdesk_knowledge",
+            pk=index,
+            label=f"Help: {item.title}",
+            detail=item.answer,
+            text=f"{item.title}. {item.answer}. {' '.join(item.keywords)}",
+            scope="shared",
+            audience="public",
+            url_name="helpdesk",
+        ))
+
     for faq in (
         FAQEntry.objects
         .select_related("category")
@@ -223,8 +236,15 @@ def collect_knowledge_documents():
             source_type="faq",
             pk=faq.pk,
             label=f"FAQ: {faq.question}",
-            detail=faq.answer,
-            text=f"{category.name}. {category.description}. {faq.question}. {faq.answer}. {faq.keywords}",
+            detail=(
+                f"{faq.answer} Authoritative source: {faq.authoritative_source_label} "
+                f"{faq.authoritative_source_url}"
+            ).strip(),
+            text=(
+                f"{category.name}. {category.description}. {faq.question}. {faq.answer}. "
+                f"{faq.keywords}. Authoritative source: {faq.authoritative_source_label} "
+                f"{faq.authoritative_source_url}"
+            ),
             scope=category.office_scope or "shared",
             audience=category.audience or "public",
             url_name="public_faqs",

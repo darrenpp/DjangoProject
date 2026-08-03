@@ -2228,6 +2228,7 @@ const nursingWorkbookImportOptions = {
 };
 
 let activeNursingWorkbookImport = nursingWorkbookImportOptions.atp;
+let nursingImportRequestedOnLoad = false;
 
 function openNursingImportDialog(importType) {
     const option = nursingWorkbookImportOptions[importType] || nursingWorkbookImportOptions.atp;
@@ -2239,6 +2240,12 @@ function openNursingImportDialog(importType) {
     const fileLabel = document.getElementById('nursingWorkbookInputLabel');
     const sheetInput = document.getElementById('nursingSheetNameInput');
     const submitButton = document.getElementById('nursingWorkbookImportSubmit');
+    // Bootstrap appends its backdrop directly to <body>. Keep the modal there
+    // as well so dashboard layout stacking contexts cannot place the backdrop
+    // above the form and block every control.
+    if (modalElement && modalElement.parentElement !== document.body) {
+        document.body.appendChild(modalElement);
+    }
     if (form) {
         form.reset();
     }
@@ -2269,6 +2276,28 @@ function openNursingImportDialog(importType) {
 
 function openAtpImportDialog() {
     openNursingImportDialog('atp');
+}
+
+function closeStaleNursingImportDialog() {
+    const modalElement = document.getElementById('nursingWorkbookImportModal');
+    if (!modalElement) {
+        return;
+    }
+    if (window.bootstrap && window.bootstrap.Modal) {
+        const modal = window.bootstrap.Modal.getInstance(modalElement);
+        if (modal) {
+            modal.hide();
+        }
+    }
+    modalElement.classList.remove('show');
+    modalElement.style.display = 'none';
+    modalElement.setAttribute('aria-hidden', 'true');
+    modalElement.removeAttribute('aria-modal');
+    document.body.classList.remove('modal-open');
+    document.body.style.removeProperty('padding-right');
+    document.querySelectorAll('.modal-backdrop').forEach(function (backdrop) {
+        backdrop.remove();
+    });
 }
 
 function submitNursingWorkbookImport(event) {
@@ -2323,11 +2352,28 @@ document.addEventListener('DOMContentLoaded', function () {
     if (nursingWorkbookImportForm) {
         nursingWorkbookImportForm.addEventListener('submit', submitNursingWorkbookImport);
     }
-    const requestedImportType = new URLSearchParams(window.location.search).get('import');
+    const currentUrl = new URL(window.location.href);
+    const requestedImportType = currentUrl.searchParams.get('import');
     if (requestedImportType && nursingWorkbookImportOptions[requestedImportType]) {
+        nursingImportRequestedOnLoad = true;
+        currentUrl.searchParams.delete('import');
+        window.history.replaceState(
+            window.history.state,
+            document.title,
+            currentUrl.pathname + currentUrl.search + currentUrl.hash
+        );
         window.setTimeout(function () {
             openNursingImportDialog(requestedImportType);
         }, 300);
+    } else {
+        closeStaleNursingImportDialog();
+    }
+});
+
+window.addEventListener('pageshow', function () {
+    const requestedImportType = new URLSearchParams(window.location.search).get('import');
+    if (!requestedImportType && !nursingImportRequestedOnLoad) {
+        closeStaleNursingImportDialog();
     }
 });
 
