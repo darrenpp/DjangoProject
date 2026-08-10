@@ -26,6 +26,11 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 from apps.dashboard.registry_archive import active_import_record_queryset
 from apps.workforce.models import PracticingLicenseRecord
 from apps.workforce.services.data_quality import quality_approved_import_records
+from apps.workforce.services.reference_normalization import (
+    canonical_cadre_label,
+    canonical_facility_label,
+    canonical_institution_label,
+)
 
 
 WORKBOOK_PATH = (
@@ -138,11 +143,12 @@ def _fact_row(record):
         f"ATP-PLATFORM-{record.pk}", "Authority to Practice", "ATP / Renewal", 3, 2026,
         record.issued_date.isoformat() if record.issued_date else "",
         full_name, full_name.upper(), person_key, "High - governed identifier" if registration_link else "Low - name only",
-        record.date_of_birth, _clean(record.gender), _age(record.date_of_birth), cadre,
+        record.date_of_birth, _clean(record.gender), _age(record.date_of_birth), canonical_cadre_label(cadre),
         "Midwifery" if cadre == "Midwife" else "Nursing",
         _clean(record.category), _clean(record.qualification_name),
         _clean(record.registration_no), _clean(record.practitioner_number), registration_link,
-        _clean(record.institution_name), _clean(record.workplace_address), _clean(record.province),
+        canonical_institution_label(record.institution_name, scope="nursing"),
+        canonical_facility_label(record.workplace_address), _clean(record.province),
         _organization_type(record.workplace_address),
         "Overseas" if applicant_type == "overseas" else "National" if applicant_type == "national" else "Unknown",
         "" if applicant_type == "overseas" else "Papua New Guinea",
@@ -157,8 +163,9 @@ def _platform_row(record, batch_id):
         record.pk, record.get_record_type_display(), record.get_target_model_display(), record.record_year,
         _clean(record.full_name), _clean(record.first_name), _clean(record.last_name), _clean(record.gender),
         record.date_of_birth, _clean(record.registration_no), _clean(record.practitioner_number),
-        _clean(record.applicant_type), _clean(record.qualification_name), cadre,
-        _clean(record.institution_name), _clean(record.workplace_address), _clean(record.province),
+        _clean(record.applicant_type), _clean(record.qualification_name), canonical_cadre_label(cadre),
+        canonical_institution_label(record.institution_name, scope="nursing"),
+        canonical_facility_label(record.workplace_address), _clean(record.province),
         record.issued_date, record.batch.source_file_name, record.source_sheet_name, record.source_row,
         batch_id, "Quality approved", _key(record.registration_no) or _key(record.practitioner_number),
     ]
@@ -192,6 +199,20 @@ def _replace_sheet_rows(worksheet, headers, rows, table_name):
 
 def _fact_dicts(rows):
     return [dict(zip(FACT_HEADERS, row)) for row in rows]
+
+
+def _canonicalize_fact_row(row):
+    """Keep retained workbook history on the same label rules as new ATP rows."""
+    values = list(row[:len(FACT_HEADERS)])
+    values.extend([""] * (len(FACT_HEADERS) - len(values)))
+    indexes = {header: index for index, header in enumerate(FACT_HEADERS)}
+    values[indexes["Cadre"]] = canonical_cadre_label(values[indexes["Cadre"]])
+    values[indexes["Institution"]] = canonical_institution_label(
+        values[indexes["Institution"]],
+        scope="nursing",
+    )
+    values[indexes["Facility"]] = canonical_facility_label(values[indexes["Facility"]])
+    return values
 
 
 def _update_year_stage(workbook, facts):
@@ -315,7 +336,7 @@ def main():
     fact_sheet = workbook["Fact_Lifecycle"]
     source_rows = list(fact_sheet.iter_rows(min_row=2, values_only=True))
     retained_rows = [
-        list(row[:len(FACT_HEADERS)])
+        _canonicalize_fact_row(row)
         for row in source_rows
         if not (row[1] == "Authority to Practice" and row[4] == 2026)
     ]

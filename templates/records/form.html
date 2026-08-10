@@ -10,16 +10,42 @@
         <h3 class="card-title mb-0">{% if is_create %}New{% else %}Edit{% endif %} Record</h3>
     </div>
     <div class="card-body">
-        <form method="post" enctype="multipart/form-data">
+        <form method="post" enctype="multipart/form-data" class="ndoh-guided-form" data-guided-form data-autosave-key="record-{{ model_slug }}-{{ object.pk|default:'new' }}">
             {% csrf_token %}
-            <p class="small text-muted"><i class="far fa-calendar-alt mr-1"></i>Select date fields using the calendar icon, or type DD-MM-YYYY.</p>
+            <p class="small text-muted"><i class="far fa-calendar-alt mr-1"></i>Select date fields using the calendar icon, or type DD-MM-YYYY. Fields marked <span class="text-danger">*</span> are required.</p>
+            <div class="ndoh-form-progress mb-4" aria-label="Form progress"></div>
+            {% if not is_create %}
+            <div class="alert alert-info py-2 small">
+                Leave file fields empty to keep the existing attachment. Use the <strong>supporting documents</strong> field to add multiple scanned ID, receipt, certificate, or other PDF/image pages.
+            </div>
+            {% endif %}
+            {% if captured_atp_receipt %}
+            <div class="card border-success mb-3">
+                <div class="card-header bg-success text-white py-2">
+                    <strong><i class="fas fa-receipt mr-1"></i>Captured ATP payment details</strong>
+                </div>
+                <div class="card-body py-3 small">
+                    <div class="row">
+                        <div class="col-md-3"><strong>Official receipt</strong><br>{{ captured_atp_receipt.official_receipt_no|default:captured_atp_receipt.receipt_number }}</div>
+                        <div class="col-md-3"><strong>ATP reference</strong><br>{{ captured_atp_receipt.atp_number|default:"-" }}</div>
+                        <div class="col-md-2"><strong>Amount</strong><br>PGK {{ captured_atp_receipt.amount }}</div>
+                        <div class="col-md-2"><strong>Payment date</strong><br>{{ captured_atp_receipt.receipt_date|date:"d M Y"|default:"-" }}</div>
+                        <div class="col-md-2"><strong>Evidence</strong><br>{% if captured_atp_receipt.receipt_image %}<a href="{{ captured_atp_receipt.receipt_image.url }}" target="_blank" rel="noopener">View receipt</a>{% else %}-{% endif %}</div>
+                    </div>
+                    <p class="mb-0 mt-2 text-muted">These details come from the saved ATP receipt tracker. The matching record fields are prefilled where they were blank.</p>
+                </div>
+            </div>
+            {% endif %}
             <div class="form-row">
                 {% for field in form %}
                     <div class="form-group col-md-6">
-                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                            <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-label="required">*</span>{% endif %}</label>
                         {{ field }}
                         {% if field.help_text %}
                             <small class="form-text text-muted">{{ field.help_text }}</small>
+                        {% endif %}
+                        {% if model_slug == "practicinglicenserecord" and field.name == "record_type" %}
+                            <small class="form-text text-muted">Use <strong>Full-Licence Approved</strong> once the full licence is granted, then <strong>Practicing License</strong> once the Authority to Practice (ATP) is issued. Saving updates the lifecycle status shown on the record.</small>
                         {% endif %}
                         {% if field.errors %}
                             <div class="invalid-feedback d-block">{{ field.errors|join:", " }}</div>
@@ -27,8 +53,17 @@
                     </div>
                 {% endfor %}
             </div>
+            <div class="ndoh-form-actions">
+            <button type="button" class="btn btn-outline-secondary ndoh-step-previous"><i class="fas fa-arrow-left mr-1"></i> Previous</button>
+            <button type="button" class="btn btn-outline-primary ndoh-step-next">Next <i class="fas fa-arrow-right ml-1"></i></button>
             <button class="btn btn-primary" type="submit">Save</button>
             <a href="{% url 'record_list' model_slug %}" class="btn btn-secondary">Cancel</a>
+            {% if not is_create %}
+            <a href="{% url 'main_dashboard' %}" class="btn btn-outline-primary" title="Unsaved edits on this page will not be saved.">
+                <i class="fas fa-house mr-1"></i> Home Dashboard
+            </a>
+            {% endif %}
+            </div>
         </form>
     </div>
 </div>

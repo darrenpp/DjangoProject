@@ -24,6 +24,11 @@ from apps.dashboard.models import (
     NursingStandardsFieldMap,
 )
 from apps.workforce.models import DataImportBatch
+from apps.workforce.services.reference_normalization import (
+    canonical_cadre_label,
+    canonical_facility_label,
+    canonical_institution_label,
+)
 
 
 DEFAULT_NURSING_ANALYTICS_WORKBOOK = Path(
@@ -285,6 +290,9 @@ def import_lifecycle_facts(workbook, snapshot):
         record_id = normalize_text(row.get("record_id")) or f"FACT-{index:06d}"
         source_sheet = normalize_text(row.get("source_sheet"))
         source_row = parse_optional_int(row.get("source_row"))
+        cadre = canonical_cadre_label(row.get("cadre"))
+        institution = canonical_institution_label(row.get("institution"), scope="nursing")
+        facility = canonical_facility_label(row.get("facility"))
         objects.append(NursingLifecycleFact(
             snapshot=snapshot,
             record_id=record_id[:80],
@@ -300,15 +308,15 @@ def import_lifecycle_facts(workbook, snapshot):
             dob=parse_date(row.get("dob")),
             sex=normalize_text(row.get("sex"))[:40],
             age=parse_optional_int(row.get("age")),
-            cadre=normalize_text(row.get("cadre"))[:150],
+            cadre=cadre[:150],
             cadre_group=normalize_text(row.get("cadre_group"))[:120],
             profession_speciality_raw=normalize_text(row.get("profession_speciality_raw"))[:255],
             formal_qualification=normalize_text(row.get("formal_qualification"))[:255],
             registration_no=normalize_text(row.get("registration_no"))[:100],
             practitioner_no=normalize_text(row.get("practitioner_no"))[:100],
             registration_link_key=normalize_text(row.get("registration_link_key"))[:120],
-            institution=normalize_text(row.get("institution"))[:255],
-            facility=normalize_text(row.get("facility"))[:255],
+            institution=institution[:255],
+            facility=facility[:255],
             province=normalize_text(row.get("province"))[:120],
             organization_type=normalize_text(row.get("organization_type"))[:160],
             nationality_group=normalize_text(row.get("nationality_group"))[:100],
@@ -349,8 +357,8 @@ def import_practitioner_index(workbook, snapshot):
             first_year=parse_optional_int(row.get("first_year")),
             latest_year=parse_optional_int(row.get("latest_year")),
             latest_atp_year=parse_optional_int(row.get("latest_atp_year")),
-            latest_cadre=normalize_text(row.get("latest_cadre"))[:150],
-            latest_facility=normalize_text(row.get("latest_facility"))[:255],
+            latest_cadre=canonical_cadre_label(row.get("latest_cadre"))[:150],
+            latest_facility=canonical_facility_label(row.get("latest_facility"))[:255],
             latest_province=normalize_text(row.get("latest_province"))[:120],
             registration_nos=normalize_text(row.get("registration_nos")),
             practitioner_nos=normalize_text(row.get("practitioner_nos")),
@@ -389,19 +397,39 @@ def import_stage_year_metrics(workbook, snapshot):
 
 def import_cadre_stage_metrics(workbook, snapshot):
     _header, rows = sheet_rows(workbook, "Cadre_Stage")
+    grouped = {}
+    for row in rows:
+        cadre = canonical_cadre_label(row.get("cadre"))
+        if not cadre:
+            continue
+        key = (cadre[:150], normalize_text(row.get("cadre_group"))[:120])
+        metric = grouped.setdefault(key, {
+            "provisional_licence_count": 0,
+            "full_licence_count": 0,
+            "authority_to_practice_count": 0,
+            "grand_total": 0,
+            "rows": [],
+        })
+        for field in (
+            "provisional_licence_count",
+            "full_licence_count",
+            "authority_to_practice_count",
+            "grand_total",
+        ):
+            metric[field] += parse_int(row.get(field.replace("_count", "")))
+        metric["rows"].append(row_payload(row))
     objects = [
         NursingCadreStageMetric(
             snapshot=snapshot,
-            cadre=normalize_text(row.get("cadre"))[:150],
-            cadre_group=normalize_text(row.get("cadre_group"))[:120],
-            provisional_licence_count=parse_int(row.get("provisional_licence")),
-            full_licence_count=parse_int(row.get("full_licence")),
-            authority_to_practice_count=parse_int(row.get("authority_to_practice")),
-            grand_total=parse_int(row.get("grand_total")),
-            raw_payload=row_payload(row),
+            cadre=cadre,
+            cadre_group=cadre_group,
+            provisional_licence_count=metric["provisional_licence_count"],
+            full_licence_count=metric["full_licence_count"],
+            authority_to_practice_count=metric["authority_to_practice_count"],
+            grand_total=metric["grand_total"],
+            raw_payload={"rows": metric["rows"], "reference_labels_normalized": True},
         )
-        for row in rows
-        if normalize_text(row.get("cadre"))
+        for (cadre, cadre_group), metric in grouped.items()
     ]
     bulk_create(NursingCadreStageMetric, objects)
     return len(objects)
@@ -417,9 +445,9 @@ def year_columns(header, excluded):
 def import_facility_cadre_year_metrics(workbook, snapshot):
     header, rows = sheet_rows(workbook, "Facility_Cadre_Year")
     year_keys = year_columns(header, {"facility", "province", "organization_type", "cadre"})
-    objects = []
+    grouped = {}
     for row in rows:
-        facility = normalize_text(row.get("facility"))
+        facility = canonical_facility_label(row.get("facility"))
         if not facility:
             continue
         for key in year_keys:
@@ -427,20 +455,31 @@ def import_facility_cadre_year_metrics(workbook, snapshot):
             if not count:
                 continue
             year = parse_optional_int(key)
-            objects.append(NursingFacilityCadreYearMetric(
-                snapshot=snapshot,
-                facility=facility[:255],
-                province=normalize_text(row.get("province"))[:120],
-                organization_type=normalize_text(row.get("organization_type"))[:160],
-                cadre=normalize_text(row.get("cadre"))[:150],
-                year=year,
-                year_label=key.title(),
-                count=count,
-                raw_payload=row_payload(row),
-            ))
-            if len(objects) >= BULK_CREATE_SIZE:
-                bulk_create(NursingFacilityCadreYearMetric, objects)
-                objects = []
+            metric_key = (
+                facility[:255],
+                normalize_text(row.get("province"))[:120],
+                normalize_text(row.get("organization_type"))[:160],
+                canonical_cadre_label(row.get("cadre"))[:150],
+                year,
+                key.title(),
+            )
+            metric = grouped.setdefault(metric_key, {"count": 0, "rows": []})
+            metric["count"] += count
+            metric["rows"].append(row_payload(row))
+    objects = [
+        NursingFacilityCadreYearMetric(
+            snapshot=snapshot,
+            facility=facility,
+            province=province,
+            organization_type=organization_type,
+            cadre=cadre,
+            year=year,
+            year_label=year_label,
+            count=metric["count"],
+            raw_payload={"rows": metric["rows"], "reference_labels_normalized": True},
+        )
+        for (facility, province, organization_type, cadre, year, year_label), metric in grouped.items()
+    ]
     bulk_create(NursingFacilityCadreYearMetric, objects)
     return sum(1 for row in rows if normalize_text(row.get("facility")))
 
@@ -448,9 +487,9 @@ def import_facility_cadre_year_metrics(workbook, snapshot):
 def import_institution_cadre_year_metrics(workbook, snapshot):
     header, rows = sheet_rows(workbook, "Institution_Cadre_Year")
     year_keys = year_columns(header, {"institution", "lifecycle_stage", "cadre"})
-    objects = []
+    grouped = {}
     for row in rows:
-        institution = normalize_text(row.get("institution"))
+        institution = canonical_institution_label(row.get("institution"), scope="nursing")
         if not institution:
             continue
         for key in year_keys:
@@ -458,19 +497,29 @@ def import_institution_cadre_year_metrics(workbook, snapshot):
             if not count:
                 continue
             year = parse_optional_int(key)
-            objects.append(NursingInstitutionCadreYearMetric(
-                snapshot=snapshot,
-                institution=institution[:255],
-                lifecycle_stage=normalize_text(row.get("lifecycle_stage"))[:80],
-                cadre=normalize_text(row.get("cadre"))[:150],
-                year=year,
-                year_label=key.title(),
-                count=count,
-                raw_payload=row_payload(row),
-            ))
-            if len(objects) >= BULK_CREATE_SIZE:
-                bulk_create(NursingInstitutionCadreYearMetric, objects)
-                objects = []
+            metric_key = (
+                institution[:255],
+                normalize_text(row.get("lifecycle_stage"))[:80],
+                canonical_cadre_label(row.get("cadre"))[:150],
+                year,
+                key.title(),
+            )
+            metric = grouped.setdefault(metric_key, {"count": 0, "rows": []})
+            metric["count"] += count
+            metric["rows"].append(row_payload(row))
+    objects = [
+        NursingInstitutionCadreYearMetric(
+            snapshot=snapshot,
+            institution=institution,
+            lifecycle_stage=lifecycle_stage,
+            cadre=cadre,
+            year=year,
+            year_label=year_label,
+            count=metric["count"],
+            raw_payload={"rows": metric["rows"], "reference_labels_normalized": True},
+        )
+        for (institution, lifecycle_stage, cadre, year, year_label), metric in grouped.items()
+    ]
     bulk_create(NursingInstitutionCadreYearMetric, objects)
     return sum(1 for row in rows if normalize_text(row.get("institution")))
 
@@ -589,7 +638,7 @@ def import_aliases(workbook, snapshot):
         NursingInstitutionAlias(
             snapshot=snapshot,
             raw_name=name[:255],
-            normalized_name=normalize_name_key(name)[:255],
+            normalized_name=normalize_name_key(canonical_institution_label(name, scope="nursing"))[:255],
             raw_payload={"source": "analytics_workbook"},
         )
         for name in sorted(institution_names)
@@ -613,7 +662,7 @@ def import_aliases(workbook, snapshot):
         NursingFacilityAlias(
             snapshot=snapshot,
             raw_name=name[:255],
-            normalized_name=normalize_name_key(name)[:255],
+            normalized_name=normalize_name_key(canonical_facility_label(name))[:255],
             province=province[:120],
             organization_type=organization_type[:160],
             raw_payload=payload,

@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 
 from django.db.models import Count, Max, Q, Sum
 
@@ -156,6 +157,17 @@ def metric_payload(snapshot=None):
         .annotate(total=Sum("count"))
         .order_by("-total", "facility")[:12]
     )
+    facility_name_counts = Counter(row["facility"] for row in facility_rows)
+    facility_context_counts = Counter((row["facility"], row["province"]) for row in facility_rows)
+    for row in facility_rows:
+        label = row["facility"]
+        if facility_name_counts[label] > 1:
+            context = row["province"] or row["organization_type"] or "Context not captured"
+            if facility_context_counts[(label, row["province"])] > 1 and row["organization_type"]:
+                context = f"{context} — {row['organization_type']}"
+            row["display_label"] = f"{label} ({context})"
+        else:
+            row["display_label"] = label
     institution_rows = list(
         snapshot.institution_cadre_year_metrics
         .values("institution")
@@ -222,7 +234,7 @@ def metric_payload(snapshot=None):
                 "needs_review": [row["needs_review_count"] for row in quality_rows],
             },
             "facility": {
-                "labels": [row["facility"] for row in facility_rows],
+                "labels": [row["display_label"] for row in facility_rows],
                 "values": [row["total"] for row in facility_rows],
             },
             "institution": {

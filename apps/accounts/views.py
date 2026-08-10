@@ -1,11 +1,12 @@
 # apps/accounts/views.py
 from django.conf import settings
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_required, user_passes_test
 from django.views.decorators.http import require_POST
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import NoReverseMatch, reverse, reverse_lazy
 from django.contrib.auth import login, authenticate, logout, update_session_auth_hash
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.views import (
     PasswordResetCompleteView,
     PasswordResetConfirmView,
@@ -18,6 +19,8 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.core.mail import send_mail
 from datetime import date
+from datetime import timedelta
+import secrets
 from urllib.parse import urlencode
 from rest_framework import permissions, generics
 from rest_framework.response import Response
@@ -31,9 +34,11 @@ from .forms import (
     StyledPasswordChangeForm,
     StyledPasswordResetForm,
     StyledSetPasswordForm,
+    LocalPasswordResetCompleteForm,
+    LocalPasswordResetRequestForm,
     UserProfileUpdateForm,
 )
-from .models import OperationalAccessRequest, User
+from .models import LocalPasswordResetRequest, OperationalAccessRequest, User
 from .professional_linking import link_or_create_professional_record
 from .security import (
     audit_security_event,
@@ -777,28 +782,30 @@ def _public_register(request, signup_scope=''):
             )
 
             if link_outcome.status == 'linked':
-                messages.success(request, "Account created and linked to your existing professional record. Please log in.")
+                messages.success(request, "Account created and linked to your existing professional record. Please sign in to open your scoped workspace.")
             elif link_outcome.professional:
-                messages.success(request, "Account created. Your professional record is waiting for registrar review and approval.")
+                messages.success(request, "Account created. Your professional record is waiting for registrar review and approval. Please sign in to open your scoped workspace.")
             else:
-                messages.warning(request, link_outcome.message or "Account created. Registrar review is required before your professional record can be linked.")
+                messages.warning(request, (link_outcome.message or "Account created. Registrar review is required before your professional record can be linked.") + " Please sign in to open your scoped workspace.")
+
+            # New accounts land in a small workspace that is tailored to the
+            # selected regulatory scope before they continue to a form.  This
+            # avoids dropping a new user into an unrelated dashboard or an
+            # unlabelled registration screen.
+            next_url_name = link_outcome.next_url_name or get_role_based_redirect(user)
+            workspace_url = reverse('scope_workspace')
+            if next_url_name:
+                workspace_url = f"{workspace_url}?{urlencode({'continue': next_url_name})}"
 
             login_url = reverse('login')
             if scope_config:
                 login_query = {
                     'portal': scope_config['login_portal'],
+                    'next': workspace_url,
                 }
-                if link_outcome.next_url_name:
-                    try:
-                        login_query['next'] = reverse(link_outcome.next_url_name)
-                    except NoReverseMatch:
-                        pass
                 login_url = f"{login_url}?{urlencode(login_query)}"
-            elif link_outcome.next_url_name:
-                try:
-                    login_url = f"{login_url}?next={reverse(link_outcome.next_url_name)}"
-                except NoReverseMatch:
-                    pass
+            else:
+                login_url = f"{login_url}?{urlencode({'next': workspace_url})}"
             return redirect(login_url)
         messages.error(request, "Registration was not completed. Please correct the highlighted fields below.")
 
@@ -953,6 +960,165 @@ class UserPasswordResetCompleteView(PasswordResetCompleteView):
         context = super().get_context_data(**kwargs)
         context['system_title'] = 'PNG Regulatory Bodies The Medical Board & Nursing Council'
         return context
+
+
+def local_password_reset_request(request):
+    form = LocalPasswordResetRequestForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        username = form.cleaned_data['username'].strip()
+        email = form.cleaned_data['email'].strip()
+        user = User.objects.filter(username__iexact=username, email__iexact=email, is_active=True).first()
+        if user:
+            recent_cutoff = timezone.now() - timedelta(minutes=30)
+            reset_request = LocalPasswordResetRequest.objects.filter(
+                user=user,
+                status='pending',
+                created_at__gte=recent_cutoff,
+            ).first()
+            if not reset_request:
+                reset_request = LocalPasswordResetRequest.objects.create(
+                    user=user,
+                    requested_ip=request.META.get('REMOTE_ADDR') or None,
+                    requested_user_agent=request.META.get('HTTP_USER_AGENT', '')[:2000],
+                )
+            audit_security_event(
+                'LOCAL_PASSWORD_RESET_REQUESTED',
+                user=user,
+                username=username,
+                request=request,
+                details={'request_uuid': str(reset_request.request_uuid)},
+            )
+        else:
+            audit_security_event(
+                'LOCAL_PASSWORD_RESET_REQUESTED',
+                username=username,
+                request=request,
+                details={'matched': False},
+            )
+        return render(request, 'accounts/local_password_reset_requested.html')
+    return render(request, 'accounts/local_password_reset_request.html', {'form': form})
+
+
+def _can_review_local_password_resets(user):
+    return (
+        getattr(user, 'is_authenticated', False)
+        and getattr(user, 'is_active', False)
+        and (is_system_admin(user) or getattr(user, 'role', '') == 'registrar')
+    )
+
+
+def _visible_local_password_reset_requests(user):
+    queryset = LocalPasswordResetRequest.objects.select_related('user', 'approved_by', 'rejected_by')
+    if is_system_admin(user):
+        return queryset
+    queryset = queryset.exclude(user__role__in=User.STAFF_LOGIN_APPROVAL_ROLES)
+    if is_medical_board_staff(user):
+        return queryset.filter(user__role__in={'doctor', 'chw'})
+    return queryset.exclude(user__role__in={'doctor', 'chw'})
+
+
+@login_required
+@user_passes_test(_can_review_local_password_resets)
+def local_password_reset_review(request):
+    recovery = request.session.pop('local_password_reset_recovery', None)
+    return render(request, 'accounts/local_password_reset_review.html', {
+        'reset_requests': _visible_local_password_reset_requests(request.user).order_by('status', '-created_at')[:100],
+        'recovery': recovery,
+        'pending_count': _visible_local_password_reset_requests(request.user).filter(status='pending').count(),
+    })
+
+
+@login_required
+@user_passes_test(_can_review_local_password_resets)
+@require_POST
+def local_password_reset_decide(request, request_uuid, decision):
+    reset_request = get_object_or_404(_visible_local_password_reset_requests(request.user), request_uuid=request_uuid)
+    if reset_request.status != 'pending':
+        messages.error(request, 'This recovery request has already been decided.')
+        return redirect('local_password_reset_review')
+    if reset_request.user_id == request.user.pk:
+        messages.error(request, 'You cannot approve your own password reset request.')
+        return redirect('local_password_reset_review')
+    if reset_request.user.role in User.STAFF_LOGIN_APPROVAL_ROLES and not is_system_admin(request.user):
+        messages.error(request, 'Only the System Administrator can approve a staff-account password reset.')
+        return redirect('local_password_reset_review')
+
+    if decision == 'reject':
+        reset_request.status = 'rejected'
+        reset_request.rejected_by = request.user
+        reset_request.rejected_at = timezone.now()
+        reset_request.save(update_fields=['status', 'rejected_by', 'rejected_at', 'updated_at'])
+        audit_security_event(
+            'LOCAL_PASSWORD_RESET_REJECTED', user=reset_request.user, request=request,
+            details={'request_uuid': str(reset_request.request_uuid), 'reviewer_id': request.user.pk},
+        )
+        messages.success(request, 'The local password reset request was rejected.')
+        return redirect('local_password_reset_review')
+    if decision != 'approve':
+        raise Http404('Unknown password reset decision.')
+
+    code = f"{secrets.SystemRandom().randint(0, 99999999):08d}"
+    reset_request.status = 'approved'
+    reset_request.code_hash = make_password(code)
+    reset_request.attempts = 0
+    reset_request.approved_by = request.user
+    reset_request.approved_at = timezone.now()
+    reset_request.expires_at = timezone.now() + timedelta(minutes=30)
+    reset_request.save(update_fields=[
+        'status', 'code_hash', 'attempts', 'approved_by', 'approved_at',
+        'expires_at', 'updated_at',
+    ])
+    request.session['local_password_reset_recovery'] = {
+        'username': reset_request.user.username,
+        'reference': str(reset_request.request_uuid),
+        'code': code,
+        'expires_at': reset_request.expires_at.strftime('%d %b %Y %H:%M'),
+        'reset_url': request.build_absolute_uri(
+            reverse('local_password_reset_complete', args=[reset_request.request_uuid])
+        ),
+    }
+    audit_security_event(
+        'LOCAL_PASSWORD_RESET_APPROVED', user=reset_request.user, request=request,
+        details={'request_uuid': str(reset_request.request_uuid), 'reviewer_id': request.user.pk},
+    )
+    return redirect('local_password_reset_review')
+
+
+def local_password_reset_complete(request, request_uuid):
+    reset_request = get_object_or_404(
+        LocalPasswordResetRequest.objects.select_related('user'),
+        request_uuid=request_uuid,
+    )
+    if reset_request.status == 'approved' and reset_request.is_expired:
+        reset_request.status = 'expired'
+        reset_request.save(update_fields=['status', 'updated_at'])
+    form = LocalPasswordResetCompleteForm(reset_request.user, request.POST or None)
+    available = reset_request.status == 'approved' and not reset_request.is_expired and reset_request.attempts < 5
+    if request.method == 'POST' and available and form.is_valid():
+        reset_request.attempts += 1
+        if not check_password(form.cleaned_data['recovery_code'].strip(), reset_request.code_hash):
+            reset_request.save(update_fields=['attempts', 'updated_at'])
+            audit_security_event(
+                'LOCAL_PASSWORD_RESET_FAILED', user=reset_request.user, request=request,
+                details={'request_uuid': str(reset_request.request_uuid), 'reason': 'incorrect_code'},
+            )
+            form.add_error('recovery_code', 'The recovery code is incorrect.')
+        else:
+            form.save()
+            reset_request.status = 'used'
+            reset_request.used_at = timezone.now()
+            reset_request.code_hash = ''
+            reset_request.save(update_fields=['status', 'used_at', 'code_hash', 'attempts', 'updated_at'])
+            audit_security_event(
+                'LOCAL_PASSWORD_RESET_COMPLETED', user=reset_request.user, request=request,
+                details={'request_uuid': str(reset_request.request_uuid)},
+            )
+            return render(request, 'accounts/local_password_reset_complete.html', {'completed': True})
+    return render(request, 'accounts/local_password_reset_complete.html', {
+        'form': form,
+        'reset_request': reset_request,
+        'available': available,
+    })
 
 
 # ====================== PROFILE ======================

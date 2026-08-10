@@ -61,6 +61,9 @@
                             <td>
                                 {% if item.model_slug %}
                                     <a href="{% url item.url item.model_slug item.pk %}" class="btn btn-sm btn-primary">Open</a>
+                                    {% if can_edit_records %}
+                                    <a href="{{ item.edit_url }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                    {% endif %}
                                 {% else %}
                                     <a href="{% url item.url item.pk %}" class="btn btn-sm btn-primary">Open</a>
                                 {% endif %}
@@ -83,10 +86,14 @@
                     <tbody>
                     {% for item in results.applications %}
                         <tr>
-                            <td>{{ item.form_code }}</td>
+                            <td>
+                                <strong>{{ item.form_code }}</strong>
+                                <div class="small text-muted">{{ item.form_title }}</div>
+                            </td>
                             <td>
                                 <strong>{{ item.professional }}</strong>
                                 <div class="small text-muted">{{ item.submitted|date:"d M Y" }}</div>
+                                {% if item.registration %}<div class="small text-muted">{{ item.registration }}</div>{% endif %}
                             </td>
                             <td><span class="badge badge-warning">{{ item.status }}</span></td>
                             <td><a href="{% url item.url item.pk %}" class="btn btn-sm btn-primary">Review</a></td>
@@ -179,6 +186,11 @@
                                 <a href="{{ item.detail_url }}" class="btn btn-sm btn-primary">
                                     <i class="fas fa-eye mr-1"></i> Open
                                 </a>
+                                {% if can_edit_records %}
+                                <a href="{{ item.edit_url }}" class="btn btn-sm btn-outline-primary">
+                                    <i class="fas fa-pen mr-1"></i> Edit
+                                </a>
+                                {% endif %}
                             </td>
                         </tr>
                     {% empty %}

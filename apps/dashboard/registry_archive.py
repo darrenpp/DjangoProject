@@ -18,6 +18,10 @@ from apps.workforce.models import (
     NursingProfessional,
     PracticingLicenseRecord,
 )
+from apps.workforce.services.reference_normalization import (
+    canonical_cadre_label,
+    canonical_facility_label,
+)
 
 DEFAULT_RETIREMENT_AGE = 65
 DEFAULT_LAPSED_YEARS = 2
@@ -198,14 +202,14 @@ def _archive_defaults_for_object(obj, reason, status, age, latest_renewal_year, 
     if isinstance(obj, PracticingLicenseRecord):
         label = obj.full_name
         record_year = obj.record_year
-        cadre = obj.category or obj.qualification_name or obj.get_target_model_display()
-        facility = obj.workplace_address
+        cadre = canonical_cadre_label(obj.category or obj.qualification_name or obj.get_target_model_display())
+        facility = canonical_facility_label(obj.workplace_address)
         province = obj.province
         source_reference = f"{obj.batch_id}:{obj.source_sheet_name}:{obj.source_row}"
     else:
         label = professional_display_name(obj)
         record_year = latest_renewal_year
-        cadre = professional_cadre(obj)
+        cadre = canonical_cadre_label(professional_cadre(obj))
         facility = getattr(obj, "employer", "") or ""
         province = getattr(obj, "province", "") or ""
         source_reference = str(obj.pk)

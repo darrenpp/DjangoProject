@@ -726,3 +726,26 @@ class StyledSetPasswordForm(SetPasswordForm):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
             field.widget.attrs.update({'class': 'form-control'})
+
+
+class LocalPasswordResetRequestForm(forms.Form):
+    username = forms.CharField(max_length=150, label='Username')
+    email = forms.EmailField(label='Registered email address')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs.update({'class': 'form-control', 'autocomplete': 'off'})
+
+
+class LocalPasswordResetCompleteForm(StyledSetPasswordForm):
+    recovery_code = forms.CharField(
+        max_length=12,
+        min_length=6,
+        label='One-time recovery code',
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'autocomplete': 'one-time-code',
+            'inputmode': 'numeric',
+        }),
+    )

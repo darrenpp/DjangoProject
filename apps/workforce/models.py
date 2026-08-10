@@ -1,9 +1,22 @@
 import uuid
+from datetime import date
 
 from django.db import models
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
+from django.core.validators import FileExtensionValidator
+
+from apps.workforce.services.reference_normalization import (
+    canonical_cadre_label,
+    canonical_facility_label,
+    canonical_institution_label,
+    infer_reference_scope,
+)
+
+
+def current_calendar_year():
+    return date.today().year
 
 
 # ====================== LOOKUP MODELS ======================
@@ -309,7 +322,15 @@ class BaseHealthProfessional(models.Model):
     province = models.CharField(max_length=100, blank=True)
     registration_number = models.CharField(max_length=50, unique=True, blank=True, null=True)
     passport_photo = models.ImageField(upload_to='profiles/passports/', blank=True, null=True)
-    id_document_image = models.ImageField(upload_to='profiles/ids/', blank=True, null=True)
+    # An ID can be a scanned image or a multi-page PDF.  This was previously
+    # an ImageField, which rejected valid PDF scans in both registration and
+    # staff editing screens.
+    id_document_image = models.FileField(
+        upload_to='profiles/ids/',
+        blank=True,
+        null=True,
+        validators=[FileExtensionValidator(["pdf", "jpg", "jpeg", "png", "tif", "tiff"])],
+    )
     cadre = models.ForeignKey(Cadre, on_delete=models.PROTECT, null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
@@ -1244,8 +1265,119 @@ class PracticingLicenseRecord(models.Model):
             models.Index(fields=['registration_no', 'record_year']),
         ]
 
+    def save(self, *args, **kwargs):
+        """Keep incoming free-text breakdown labels on the approved aliases.
+
+        Source values remain available in ``raw_payload`` when a correction is
+        made, so data stewards can always trace the import spelling.
+        """
+        source_kind = ""
+        if self.batch_id:
+            try:
+                source_kind = self.batch.source_kind
+            except DataImportBatch.DoesNotExist:
+                source_kind = ""
+        scope = infer_reference_scope(
+            target_model=self.target_model,
+            source_kind=source_kind,
+        )
+        corrected = {
+            "category": canonical_cadre_label(self.category),
+            "institution_name": canonical_institution_label(self.institution_name, scope=scope),
+            "workplace_address": canonical_facility_label(self.workplace_address),
+        }
+        changed = {
+            field: {"source": getattr(self, field), "canonical": value}
+            for field, value in corrected.items()
+            if value != getattr(self, field)
+        }
+        if changed:
+            for field, value in corrected.items():
+                setattr(self, field, value)
+            if isinstance(self.raw_payload, dict):
+                payload = dict(self.raw_payload)
+                notes = dict(payload.get("_reference_label_normalization") or {})
+                notes.update(changed)
+                payload["_reference_label_normalization"] = notes
+                self.raw_payload = payload
+                changed["raw_payload"] = {"source": "", "canonical": "normalization audit"}
+            update_fields = kwargs.get("update_fields")
+            if update_fields:
+                kwargs["update_fields"] = set(update_fields) | set(changed)
+        return super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.full_name} - {self.record_type} - {self.record_year or 'n/a'}"
+
+
+class ATPLicenceCollectionRegister(models.Model):
+    """Digital version of the PNG Nursing Council ATP collection register book.
+
+    This records the handover or collection of an already-issued Authority to
+    Practice.  It is deliberately separate from approval and payment: entering
+    a collection line never grants, renews, or changes a licence.
+    """
+
+    register_year = models.PositiveIntegerField(default=current_calendar_year, db_index=True)
+    entry_number = models.PositiveIntegerField(editable=False)
+    practicing_record = models.OneToOneField(
+        PracticingLicenseRecord,
+        on_delete=models.CASCADE,
+        related_name="atp_collection_register_entry",
+    )
+    receipt = models.ForeignKey(
+        "dashboard.Receipt",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="atp_collection_register_entries",
+    )
+    applicant_name = models.CharField(max_length=255)
+    hospital_clinic_or_institution = models.CharField(max_length=255, blank=True)
+    collected_by = models.CharField(max_length=255)
+    collector_contact_details = models.CharField(max_length=255, blank=True)
+    applicant_signature = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="Name recorded as the applicant/client signature.",
+    )
+    date_collected = models.DateField(default=date.today, db_index=True)
+    pngnc_office_signature = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="Authorised PNG Nursing Council officer name/signature reference.",
+    )
+    collection_evidence = models.FileField(
+        upload_to="atp_collection_register/%Y/%m/",
+        null=True,
+        blank=True,
+        validators=[FileExtensionValidator(["pdf", "jpg", "jpeg", "png", "tif", "tiff"])],
+    )
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="recorded_atp_collections",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-register_year", "-entry_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["register_year", "entry_number"],
+                name="workforce_atp_collection_register_year_entry_unique",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["register_year", "date_collected"]),
+        ]
+
+    def __str__(self):
+        return f"ATP register {self.register_year}-{self.entry_number}: {self.applicant_name}"
 
 
 class IssuedLicenceDocument(models.Model):

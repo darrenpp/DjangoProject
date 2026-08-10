@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% load record_tags %}   <!-- ← Corrected here -->
 
-{% block title %}Records Hub{% endblock %}
-{% block title_label %}{{ records_hub_title|default:"All Records Hub" }}{% endblock %}
+{% block title %}Data Entry &amp; Records{% endblock %}
+{% block title_label %}{{ records_hub_title|default:"Data Entry & Records" }}{% endblock %}
 
 {% block content %}
 {% if nursing_records_panels %}
@@ -144,7 +144,10 @@
 
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <h3 class="card-title mb-0">{{ records_hub_title|default:"All Records Hub" }}</h3>
+        <div>
+            <h3 class="card-title mb-1">{{ records_hub_title|default:"Data Entry & Records" }}</h3>
+            <div class="small text-muted">Choose a register to search, update, or add a new verified record.</div>
+        </div>
         {% if request.user.role == 'admin' and request.user.is_superuser %}
         <a href="{% url 'population_guide' %}" class="btn btn-sm btn-light">Population Guide</a>
         {% endif %}

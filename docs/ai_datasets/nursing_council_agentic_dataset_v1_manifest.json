@@ -1,0 +1,35 @@
+{
+  "dataset_name": "Nursing Council Agentic Dataset",
+  "dataset_version": "1.0.0",
+  "format": "JSON Lines",
+  "record_count": 1100,
+  "category_counts": {
+    "atp_collection_register": 40,
+    "atp_renewal": 120,
+    "data_quality": 150,
+    "documents_and_evidence": 80,
+    "full_licence_to_atp": 150,
+    "payments_and_receipts": 100,
+    "provisional_to_full_licence": 150,
+    "record_lookup": 100,
+    "reference_normalisation": 50,
+    "reporting": 80,
+    "task_routing": 80
+  },
+  "synthetic": true,
+  "review_status": "draft_unapproved",
+  "fine_tuning_status": "blocked_pending_policy_and_clinical_regulatory_review",
+  "intended_use": [
+    "agent evaluation",
+    "role-scope testing",
+    "RAG quality evaluation",
+    "staff training scenarios"
+  ],
+  "prohibited_use": [
+    "unsupervised live record changes",
+    "unreviewed policy advice",
+    "training with live personal data"
+  ],
+  "dataset_sha256": "92bce8a79fa8f258493eb8fcab12867e20f945fdc74e1ced1a3ba0609ab81f3c",
+  "generated_on": "2026-08-06"
+}

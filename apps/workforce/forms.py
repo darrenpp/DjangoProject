@@ -203,6 +203,33 @@ PUBLIC_PROFILE_REQUIRED_FIELDS = {
 }
 
 DATE_INPUT_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y")
+DOCUMENT_FILE_EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "tif", "tiff"]
+
+
+class MultipleDocumentFileInput(forms.ClearableFileInput):
+    """A single chooser that can submit a batch of scanned document pages."""
+
+    allow_multiple_selected = True
+
+
+class MultipleDocumentFileField(forms.FileField):
+    """Validate every selected supporting document instead of just one file."""
+
+    widget = MultipleDocumentFileInput
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("validators", [FileExtensionValidator(DOCUMENT_FILE_EXTENSIONS)])
+        kwargs.setdefault("widget", MultipleDocumentFileInput(attrs={
+            "accept": ".pdf,image/jpeg,image/png,image/tiff",
+        }))
+        super().__init__(*args, **kwargs)
+
+    def clean(self, data, initial=None):
+        if not data:
+            return []
+        files = data if isinstance(data, (list, tuple)) else [data]
+        clean_file = super().clean
+        return [clean_file(upload, None) for upload in files]
 
 
 def _configure_form_fields(form):
@@ -544,6 +571,12 @@ class SectionedFormMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.add_dynamic_fields()
+        declaration_field = self.fields.get("declaration_acceptance")
+        if declaration_field:
+            declaration_field.label = "Please check this box if you want to proceed."
+            declaration_field.help_text = (
+                "By checking this box, you confirm that the information and documents provided are accurate."
+            )
         for name, field in self.fields.items():
             css_class = "form-control"
             if isinstance(field.widget, forms.CheckboxInput):
@@ -606,6 +639,8 @@ class SectionedFormMixin:
 
     def clean(self):
         cleaned_data = super().clean()
+        if getattr(self, "allow_incomplete_staff_edit", False):
+            return cleaned_data
         self._reject_placeholder_required_values(cleaned_data)
         self._validate_conditional_employment(cleaned_data)
         return cleaned_data
@@ -896,11 +931,24 @@ class CouncilApplicationForm(SectionedFormMixin, forms.Form):
                 is_attached=True,
                 verification_signature=self.cleaned_data.get("verification_signature") or "",
             )
+        for uploaded in self.cleaned_data.get("supporting_documents", []):
+            ProfessionalDocument.objects.create(
+                content_type=ContentType.objects.get_for_model(professional),
+                object_id=professional.pk,
+                document_type=None,
+                document_label="Supporting document",
+                file=uploaded,
+                is_attached=True,
+                verification_signature=self.cleaned_data.get("verification_signature") or "",
+            )
 
     def _save_payment(self, application):
         amount = self.cleaned_data.get("amount")
         if amount in (None, ""):
             return
+        receipt_date = self.cleaned_data.get("receipt_date") or self.cleaned_data.get("payment_date")
+        if receipt_date and not isinstance(receipt_date, datetime):
+            receipt_date = timezone.make_aware(datetime.combine(receipt_date, time.min))
         Receipt.objects.create(
             receipt_number="",
             official_receipt_no=self.cleaned_data.get("official_receipt_number") or None,
@@ -913,7 +961,13 @@ class CouncilApplicationForm(SectionedFormMixin, forms.Form):
             provincial_treasury_office=self.cleaned_data.get("provincial_treasury_office_payment_made") or "",
             atp_number=self.cleaned_data.get("atp_number") or "",
             payment_stamp=getattr(self.cleaned_data.get("stamp"), "name", "") or "",
-            practitioner_number=self.cleaned_data.get("practitioner_number") or "",
+            practitioner_number=(
+                self.cleaned_data.get("practitioner_number")
+                or self.cleaned_data.get("practitioner_no")
+                or ""
+            ),
+            receipt_date=receipt_date,
+            receipt_image=self.cleaned_data.get("receipt_evidence"),
         )
 
 
@@ -924,16 +978,34 @@ class ApplicantMediaRequiredMixin:
             field = self.fields.get(field_name)
             if not field:
                 continue
-            field.required = True
-            field.widget.attrs["aria-required"] = "true"
-            field.widget.attrs["required"] = "required"
+            existing_upload = bool(
+                getattr(getattr(self, "instance", None), "pk", None)
+                and getattr(self.instance, field_name, None)
+            )
+            if existing_upload and isinstance(field, forms.FileField):
+                # A registry edit must retain the attachment unless staff
+                # intentionally replace it.  Browsers otherwise block submit
+                # because a file input with `required` cannot reuse its value.
+                field.required = False
+                field.widget.attrs.pop("required", None)
+                field.widget.attrs["aria-required"] = "false"
+                field.help_text = "Existing file is retained. Choose a replacement only when needed."
+            else:
+                field.required = True
+                field.widget.attrs["aria-required"] = "true"
+                field.widget.attrs["required"] = "required"
+            if field_name == "id_document_image":
+                field.label = "ID document (PDF or image)"
+                field.widget.attrs["accept"] = ".pdf,image/jpeg,image/png,image/tiff"
         _configure_form_fields(self)
 
     def clean(self):
         cleaned_data = super().clean()
-        if "passport_photo" in self.fields and not cleaned_data.get("passport_photo"):
+        has_existing_passport = bool(getattr(getattr(self, "instance", None), "passport_photo", None))
+        has_existing_id = bool(getattr(getattr(self, "instance", None), "id_document_image", None))
+        if "passport_photo" in self.fields and not cleaned_data.get("passport_photo") and not has_existing_passport:
             self.add_error("passport_photo", "Passport photo is required for applicants.")
-        if "id_document_image" in self.fields and not cleaned_data.get("id_document_image"):
+        if "id_document_image" in self.fields and not cleaned_data.get("id_document_image") and not has_existing_id:
             self.add_error("id_document_image", "Valid ID is required for applicants.")
         message = "Enter the correct information. Placeholders such as N/A, unknown, test, dummy, or sample are not accepted."
         for field_name in PUBLIC_PROFILE_REQUIRED_FIELDS:
@@ -945,6 +1017,21 @@ class ApplicantMediaRequiredMixin:
             if field_name in NAME_VALIDATION_FIELDS and _looks_like_invalid_name(value):
                 self.add_error(field_name, "Enter the applicant's real name.")
         return cleaned_data
+
+    def save(self, commit=True):
+        professional = super().save(commit=commit)
+        uploads = self.cleaned_data.get("supporting_documents", [])
+        if commit and professional.pk:
+            for uploaded in uploads:
+                ProfessionalDocument.objects.create(
+                    content_type=ContentType.objects.get_for_model(professional),
+                    object_id=professional.pk,
+                    document_type=None,
+                    document_label="Supporting document",
+                    file=uploaded,
+                    is_attached=True,
+                )
+        return professional
 
 
 class ApplicationForm(forms.ModelForm):
@@ -999,6 +1086,12 @@ class NursingRenewalForm(NursingPublicRegistrationForm):
 
 
 class ChwPublicRegistrationForm(ApplicantMediaRequiredMixin, forms.ModelForm):
+    supporting_documents = MultipleDocumentFileField(
+        required=False,
+        label="Additional supporting documents (optional, multiple files)",
+        help_text="Upload scanned pages, certificates, or other supporting evidence as PDF or image files.",
+    )
+
     class Meta:
         model = CommunityHealthWorker
         fields = [
@@ -1019,6 +1112,11 @@ class ChwPublicRegistrationForm(ApplicantMediaRequiredMixin, forms.ModelForm):
 class MedicalDoctorPublicRegistrationForm(ApplicantMediaRequiredMixin, forms.ModelForm):
     form_code = "MD1"
     form_title = "Medical Board Initial Medical Practitioner Registration"
+    supporting_documents = MultipleDocumentFileField(
+        required=False,
+        label="Additional supporting documents (optional, multiple files)",
+        help_text="Select all scanned pages at once. PDF, JPG, PNG, and TIFF files are accepted.",
+    )
 
     class Meta:
         model = MedicalDoctor
@@ -1123,7 +1221,12 @@ class BaseProfileFieldsForm(CouncilApplicationForm):
     contact_number = forms.CharField(max_length=50, required=False)
     email_address = forms.EmailField(required=False)
     passport_photo = forms.ImageField(required=False)
-    id_document_image = forms.ImageField(required=False)
+    id_document_image = forms.FileField(
+        required=False,
+        label="ID document (PDF or image)",
+        validators=[FileExtensionValidator(DOCUMENT_FILE_EXTENSIONS)],
+        widget=forms.ClearableFileInput(attrs={"accept": ".pdf,image/jpeg,image/png,image/tiff"}),
+    )
     full_address = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}))
     province = forms.CharField(max_length=100, required=False)
     applicant_signature = forms.CharField(max_length=255, required=False)
@@ -1939,6 +2042,7 @@ class MedicalBoardSpecialistApplicationForm(EmploymentFieldsForm):
     form_sections = [
         ("Applicant statement", ["full_name", "full_address", "practitioner_stream"]),
         ("Specialist category", ["specialty", "other_specialty", "qualifications_summary", "qualification_certificates"]),
+        ("Supporting documents", ["id_document_image", "supporting_documents"]),
         ("Declaration before Commissioner of Oaths", ["assessment_date", "applicant_signature", "commissioner_of_oaths"]),
     ]
 
@@ -1960,6 +2064,11 @@ class MedicalBoardSpecialistApplicationForm(EmploymentFieldsForm):
     )
     commissioner_of_oaths = forms.CharField(max_length=255, required=False, label="Commissioner of Oaths")
     qualification_certificates = forms.FileField(required=False)
+    supporting_documents = MultipleDocumentFileField(
+        required=False,
+        label="Additional supporting documents (optional, multiple files)",
+        help_text="Select every scanned page at once. PDF and image files are accepted.",
+    )
 
 
 class MedicalBoardRenewalRegistrationForm(EmploymentFieldsForm):
@@ -1976,7 +2085,8 @@ class MedicalBoardRenewalRegistrationForm(EmploymentFieldsForm):
         ("Part E: Post-Graduate Qualification 1", ["postgrad_qualification_type_1", "postgrad_program_title_1", "postgrad_date_started_1", "postgrad_date_completed_1", "postgrad_institution_1", "postgrad_country_1"]),
         ("Part E: Post-Graduate Qualification 2", ["postgrad_qualification_type_2", "postgrad_program_title_2", "postgrad_date_started_2", "postgrad_date_completed_2", "postgrad_institution_2", "postgrad_country_2"]),
         ("Part E: Post-Graduate Qualification 3", ["postgrad_qualification_type_3", "postgrad_program_title_3", "postgrad_date_started_3", "postgrad_date_completed_3", "postgrad_institution_3", "postgrad_country_3"]),
-        ("Signature and Medical Board office use", ["applicant_signature", "assessment_date", "official_receipt_number", "amount", "receipt_date"]),
+        ("Supporting documents", ["id_document_image", "certificate_transcript_attached", "supporting_documents"]),
+        ("Signature and Medical Board office use", ["applicant_signature", "assessment_date", "official_receipt_number", "amount", "receipt_date", "atp_number", "receipt_evidence"]),
     ]
 
     first_name = forms.CharField(max_length=100, required=False)
@@ -2021,6 +2131,18 @@ class MedicalBoardRenewalRegistrationForm(EmploymentFieldsForm):
     official_receipt_number = forms.CharField(max_length=100, required=False)
     amount = forms.DecimalField(max_digits=10, decimal_places=2, required=False)
     receipt_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
+    atp_number = forms.CharField(max_length=100, required=False, label="ATP number / reference")
+    receipt_evidence = forms.FileField(
+        required=False,
+        label="ATP receipt evidence (PDF or image)",
+        validators=[FileExtensionValidator(DOCUMENT_FILE_EXTENSIONS)],
+        widget=forms.ClearableFileInput(attrs={"accept": ".pdf,image/jpeg,image/png,image/tiff"}),
+    )
+    supporting_documents = MultipleDocumentFileField(
+        required=False,
+        label="Additional supporting documents (optional, multiple files)",
+        help_text="Select every scanned page at once. PDF and image files are accepted.",
+    )
 
     postgrad_qualification_type_1 = forms.ChoiceField(choices=[("", "---------")] + MEDICAL_BOARD_POSTGRAD_CHOICES, required=False)
     postgrad_program_title_1 = forms.CharField(max_length=255, required=False)
@@ -2065,13 +2187,34 @@ class MedicalBoardChwRegistrationForm(QualificationFieldsForm):
     form_sections = [
         ("Part A: CHW Details", ["full_name", "registration_no", "community_id", "date_of_birth", "gender", "contact_number", "email_address"]),
         ("Part B: Training Details", ["training_level", "institution_attended", "program_completed", "date_of_completion", "qualification_certificates"]),
+        ("Supporting documents", ["id_document_image", "certificate_transcript_attached", "supporting_documents"]),
         ("Part C: Address and Declaration", ["full_address", "province", "applicant_signature", "assessment_date"]),
+        (
+            "Part D: Payment Details",
+            [
+                "official_receipt_number", "amount", "payment_date",
+                "provincial_treasury_office_payment_made",
+            ],
+        ),
     ]
 
     registration_no = forms.CharField(max_length=100, required=False)
     community_id = forms.CharField(max_length=50, required=False, label="Practitioner / CHW ID")
     training_level = forms.CharField(max_length=100, required=False)
     qualification_certificates = forms.FileField(required=False)
+    official_receipt_number = forms.CharField(max_length=100, required=False)
+    amount = forms.DecimalField(max_digits=10, decimal_places=2, required=False, label="Amount (PGK)")
+    payment_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
+    provincial_treasury_office_payment_made = forms.CharField(
+        max_length=255,
+        required=False,
+        label="Provincial Treasury Office where payment was made",
+    )
+    supporting_documents = MultipleDocumentFileField(
+        required=False,
+        label="Additional supporting documents (optional, multiple files)",
+        help_text="Select every scanned page at once. PDF and image files are accepted.",
+    )
 
 
 class MedicalBoardFacilityApplicationForm(SectionedFormMixin, forms.Form):

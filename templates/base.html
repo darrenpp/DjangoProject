@@ -441,6 +441,7 @@
             font-weight: 800;
             letter-spacing: 0.01em;
             padding: 0.38em 0.68em;
+            -webkit-text-fill-color: currentColor !important;
             text-shadow: none;
             vertical-align: baseline;
         }
@@ -1540,8 +1541,32 @@
         [class*="badge-"] {
             border: 1px solid transparent;
             color: #ffffff !important;
+            -webkit-text-fill-color: currentColor !important;
             opacity: 1 !important;
             text-shadow: none !important;
+        }
+
+        /*
+         * Some older page styles set ``-webkit-text-fill-color`` on a parent.
+         * Unlike ``color``, that property can remain inherited inside a badge
+         * and make white status text appear dark.  Keep every visible status
+         * component tied to its own computed foreground colour.
+         */
+        .badge > *,
+        .status-label > *,
+        [class*="badge-"] > *,
+        [class*="status-"] > *,
+        .btn > *,
+        .alert > * {
+            color: inherit !important;
+            -webkit-text-fill-color: currentColor !important;
+            opacity: 1 !important;
+        }
+
+        .status-label,
+        [class*="status-"] {
+            -webkit-text-fill-color: currentColor !important;
+            opacity: 1 !important;
         }
 
         .badge-success,
@@ -1776,8 +1801,21 @@
         }
     </style>
     <link rel="stylesheet" href="{% static 'css/government-enterprise.css' %}?v=20260730-nc2-checkboxes-1">
+    <link rel="stylesheet" href="{% static 'css/platform-identity.css' %}?v=20260806-platform-identity-15">
+    <style>
+        .ndoh-form-progress { display: flex; gap: .5rem; flex-wrap: wrap; }
+        .ndoh-form-progress button { border: 0; background: transparent; color: var(--ndoh-muted); font-size: .85rem; padding: .35rem .5rem; }
+        .ndoh-form-progress button::before { content: attr(data-step); display: inline-grid; place-items: center; width: 1.55rem; height: 1.55rem; margin-right: .35rem; border-radius: 50%; background: #dfe6e3; color: var(--ndoh-navy); font-weight: 700; }
+        .ndoh-form-progress button.active { color: var(--ndoh-navy-deep); font-weight: 700; }
+        .ndoh-form-progress button.active::before, .ndoh-form-progress button.complete::before { background: var(--ndoh-green); color: #fff; }
+        .ndoh-form-step[hidden] { display: none !important; }
+        .ndoh-form-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+        .ndoh-form-step .form-control:focus, .ndoh-guided-form .form-control:focus { border-color: var(--ndoh-green); box-shadow: 0 0 0 .2rem rgba(47,95,83,.15); }
+        .ndoh-autosave-note { color: var(--ndoh-muted); font-size: .8rem; margin-left: auto; }
+        @media (max-width: 576px) { .ndoh-autosave-note { width: 100%; margin-left: 0; } }
+    </style>
 </head>
-<body class="hold-transition layout-fixed sidebar-expand-lg {% if request.user.is_authenticated and '/accounts/login' not in request.path and '/accounts/register' not in request.path and request.path != '/' and request.path != '/home/' and '/register/' not in request.path %}app-shell{% else %}public-body{% endif %}">
+<body class="platform-theme {% if dashboard_platform_header_variant == 'nursing' %}agency-nursing{% elif dashboard_platform_header_variant == 'medical' %}agency-medical{% else %}agency-platform{% endif %} hold-transition layout-fixed sidebar-expand-lg {% if request.user.is_authenticated and '/accounts/login' not in request.path and '/accounts/register' not in request.path and request.path != '/' and request.path != '/home/' and '/register/' not in request.path %}app-shell{% else %}public-body{% endif %}">
 {% include 'includes/page_section_navigation.html' %}
 <div class="app-wrapper">
     {% if request.user.is_authenticated and '/accounts/login' not in request.path and '/accounts/register' not in request.path and request.path != '/' and request.path != '/home/' and '/register/' not in request.path %}
@@ -1894,6 +1932,14 @@
                             <p>Home</p>
                         </a>
                     </li>
+                    {% if request.user.is_authenticated %}
+                    <li class="nav-item">
+                        <a href="{% url 'scope_workspace' %}" class="nav-link {% if request.resolver_match.url_name == 'scope_workspace' %}active{% endif %}">
+                            <i class="nav-icon fas fa-compass"></i>
+                            <p>My Workspace</p>
+                        </a>
+                    </li>
+                    {% endif %}
                     {% if is_board_portal_context and can_access_nursing_board_portal %}
                         <li class="nav-header">Board Governance</li>
                         <li class="nav-item">
@@ -1998,8 +2044,8 @@
                         <li class="nav-item">
                             <a href="{% url 'records_home' %}"
                                class="nav-link {% if '/records/' in request.path %}active{% endif %}">
-                                <i class="nav-icon fas fa-database"></i>
-                                <p>Records Hub</p>
+                                <i class="nav-icon fas fa-keyboard"></i>
+                                <p>Data Entry &amp; Records</p>
                             </a>
                         </li>
                         {% endif %}
@@ -2037,6 +2083,13 @@
                             </a>
                         </li>
                         <li class="nav-item">
+                            <a href="{% url 'atp_collection_register' %}"
+                               class="nav-link {% if request.resolver_match.url_name == 'atp_collection_register' or request.resolver_match.url_name == 'atp_collection_register_edit' %}active{% endif %}">
+                                <i class="nav-icon fas fa-book-open"></i>
+                                <p>ATP Collection Register</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
                             <a href="{% url 'facilities_directory' %}?scope=nursing"
                                class="nav-link {% if request.resolver_match.url_name == 'facilities_directory' and request.GET.scope == 'nursing' %}active{% endif %}">
                                 <i class="nav-icon fas fa-hospital"></i>
@@ -2059,6 +2112,13 @@
                                class="nav-link {% if '/dashboard/medical-board/' in request.path %}active{% endif %}">
                                 <i class="nav-icon fas fa-stethoscope"></i>
                                 <p>Medical Board</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'medical_board_register' %}"
+                               class="nav-link medical-board-forms-nav {% if '/workforce/register/medical-board/' in request.path %}active{% endif %}">
+                                <i class="nav-icon fas fa-file-medical"></i>
+                                <p>Medical Board Forms</p>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -2090,6 +2150,13 @@
                                class="nav-link {% if '/dashboard/reports/financial/' in request.path %}active{% endif %}">
                                 <i class="nav-icon fas fa-chart-pie"></i>
                                 <p>Reports</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'generated_report_list' %}"
+                               class="nav-link {% if '/dashboard/reports/my/' in request.path %}active{% endif %}">
+                                <i class="nav-icon fas fa-folder-open"></i>
+                                <p>My Reports</p>
                             </a>
                         </li>
                         {% endif %}
@@ -2188,7 +2255,7 @@
                             </a>
                         </li>
 
-                        {% if can_access_nursing_council or can_access_medical_board or can_access_document_repository %}
+                        {% if can_access_nursing_council or can_access_medical_board or can_access_medical_board_portal or can_access_document_repository %}
                         <li class="nav-header">Workspaces</li>
                         {% if can_access_nursing_council %}
                         <li class="nav-item">
@@ -2198,9 +2265,9 @@
                             </a>
                         </li>
                         {% endif %}
-                        {% if can_access_medical_board %}
+                        {% if can_access_medical_board or can_access_medical_board_portal %}
                         <li class="nav-item">
-                            <a href="{% url 'medical_board_register' %}" class="nav-link {% if '/workforce/medical-board/' in request.path %}active{% endif %}">
+                            <a href="{% url 'medical_board_register' %}" class="nav-link {% if '/workforce/register/medical-board/' in request.path %}active{% endif %}">
                                 <i class="nav-icon fas fa-notes-medical"></i>
                                 <p>Medical Board Forms</p>
                             </a>
@@ -2284,6 +2351,15 @@
                                 <p>AI Staff Assistant</p>
                             </a>
                         </li>
+                        {% if request.user.role == 'admin' or request.user.role == 'registrar' %}
+                        <li class="nav-item">
+                            <a href="{% url 'local_password_reset_review' %}"
+                               class="nav-link {% if '/accounts/local-password-reset/review/' in request.path %}active{% endif %}">
+                                <i class="nav-icon fas fa-key"></i>
+                                <p>Local Password Resets</p>
+                            </a>
+                        </li>
+                        {% endif %}
                         <li class="nav-item">
                             <a href="{% url 'enquiry_inbox' %}"
                                class="nav-link {% if '/notifications/enquiries/' in request.path %}active{% endif %}">
@@ -2320,9 +2396,9 @@
                         </li>
                         <li class="nav-item">
                             {% if can_access_medical_board and not can_access_nursing_council %}
-                            <a href="{% url 'medical_board_register' %}" class="nav-link">
+                            <a href="{% url 'medical_board_register' %}" class="nav-link {% if '/workforce/register/medical-board/' in request.path %}active{% endif %}">
                                 <i class="nav-icon fas fa-notes-medical"></i>
-                                <p>Online Registration</p>
+                                <p>Medical Board Forms</p>
                             </a>
                             {% else %}
                             <a href="{% url 'nursing_forms_portal' %}" class="nav-link">
@@ -2394,8 +2470,18 @@
                     <button type="button" class="btn btn-outline-secondary page-back-button" onclick="window.history.length > 1 ? window.history.back() : window.location.href='{% url 'main_dashboard' %}'">
                         <i class="fas fa-arrow-left mr-1"></i> Back
                     </button>
+                    {% if request.resolver_match.url_name == 'record_update' %}
+                    <a href="{% url 'main_dashboard' %}" class="btn btn-outline-primary ml-2" title="Return to the dashboard for your approved role and office. Unsaved edits on this page will not be saved.">
+                        <i class="fas fa-house mr-1"></i> Home Dashboard
+                    </a>
+                    {% endif %}
                     <div class="page-toolbar-spacer"></div>
                     {% if request.user.is_authenticated %}
+                    {% if staff_page_guide %}
+                    <button type="button" class="btn btn-outline-secondary mr-2" id="staff-page-guide-open">
+                        <i class="fas fa-circle-question mr-1"></i> Page Guide
+                    </button>
+                    {% endif %}
                     <a href="{% url 'user_profile' %}" class="btn btn-outline-primary">
                         <i class="fas fa-user-circle mr-1"></i> My Profile
                     </a>
@@ -2458,9 +2544,71 @@
         <div class="float-right d-none d-lg-inline">
             <a href="{{ official_ndoh_contact.website }}" target="_blank" rel="noopener">Official NDOH website</a>
         </div>
-    </footer>
+</footer>
 </div>
 {% block body_overlays %}{% endblock %}
+{% if staff_page_guide %}
+<div class="modal fade page-guide-modal page-guide-modal--{{ dashboard_platform_header_variant|default:'regulatory' }}" id="staff-page-guide-modal" tabindex="-1" aria-labelledby="staff-page-guide-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content page-guide-shell">
+            <div class="modal-header page-guide-hero">
+                <div class="page-guide-brand-lockup">
+                    <div class="page-guide-crest-wrap">
+                        <img src="{% static 'img/NDOH_LOGO.png' %}" alt="Papua New Guinea National Department of Health crest" class="page-guide-crest">
+                    </div>
+                    <div class="page-guide-agency-mark">
+                        {% if dashboard_platform_header_variant == 'nursing' %}
+                            <i class="fas fa-user-nurse" aria-hidden="true"></i>
+                            <span><strong>PNG Nursing Council</strong><small>Regulatory Operations</small></span>
+                        {% elif dashboard_platform_header_variant == 'medical' %}
+                            <i class="fas fa-stethoscope" aria-hidden="true"></i>
+                            <span><strong>PNG Medical Board</strong><small>Regulatory Operations</small></span>
+                        {% else %}
+                            <i class="fas fa-landmark" aria-hidden="true"></i>
+                            <span><strong>PNG Regulatory Bodies</strong><small>National Department of Health</small></span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="page-guide-hero-copy">
+                    <div class="page-guide-kicker"><i class="fas fa-compass mr-1" aria-hidden="true"></i>First visit guide</div>
+                    <h5 class="modal-title" id="staff-page-guide-title">{{ staff_page_guide.title }}</h5>
+                    <p>Clear steps, key terms, and safe actions for your approved office scope.</p>
+                </div>
+                <img src="{% static 'img/National_emblem_of_Papua_New_Guinea_(variant).svg.png' %}" alt="Papua New Guinea national emblem" class="page-guide-emblem">
+                <button type="button" class="close page-guide-close" data-bs-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body page-guide-body">
+                <div class="page-guide-intro">
+                    <span class="page-guide-intro-icon"><i class="fas fa-circle-info" aria-hidden="true"></i></span>
+                    <p>{{ staff_page_guide.purpose }}</p>
+                </div>
+                <h6 class="page-guide-section-title"><i class="fas fa-list-ol" aria-hidden="true"></i>How to use this page</h6>
+                <ol class="page-guide-steps">
+                    {% for step in staff_page_guide.steps %}
+                    <li>{{ step }}</li>
+                    {% endfor %}
+                </ol>
+                {% if staff_page_guide.terms %}
+                <h6 class="page-guide-section-title"><i class="fas fa-book-open" aria-hidden="true"></i>Key terms</h6>
+                {% for term in staff_page_guide.terms %}
+                <div class="page-guide-term-card">
+                    <span class="page-guide-term-icon"><i class="fas fa-lightbulb" aria-hidden="true"></i></span>
+                    <div>
+                        <strong>{{ term.label }}</strong>
+                        <div>{{ term.description }}</div>
+                    </div>
+                </div>
+                {% endfor %}
+                {% endif %}
+            </div>
+            <div class="modal-footer page-guide-footer">
+                <span><i class="fas fa-circle-question mr-1" aria-hidden="true"></i>Use <strong>Page Guide</strong> in the toolbar to open this again.</span>
+                <button type="button" class="btn btn-primary page-guide-confirm" data-bs-dismiss="modal"><i class="fas fa-check mr-1"></i>Got it</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% if show_board_ai_assistant %}
 <div class="helpdesk-widget staff-ai-widget board-ai-widget" id="helpdesk-widget" aria-hidden="true" data-assistant-mode="board" data-assistant-endpoint="{% url 'board_nursing_ai_chat' %}">
     <div class="helpdesk-header">
@@ -2631,6 +2779,47 @@
 <script>window.axios || window.ndohLoadScript(window.ndohAssets.axiosJs, function(){ return !!window.axios; }, 'ndoh-axios-cdn-js');</script>
 <script src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
 <script>window.Chart || window.ndohLoadScript(window.ndohAssets.chartJs, function(){ return !!window.Chart; }, 'ndoh-chart-cdn-js');</script>
+<script src="{% static 'vendor/react/react.production.min.js' %}?v=18.3.1"></script>
+<script src="{% static 'vendor/react/react-dom.production.min.js' %}?v=18.3.1"></script>
+<script src="{% static 'js/react-islands.js' %}?v=20260806-react-islands-2"></script>
+{% if staff_page_guide %}
+<script>
+(function () {
+    const modalElement = document.getElementById('staff-page-guide-modal');
+    const openButton = document.getElementById('staff-page-guide-open');
+    if (!modalElement || !window.bootstrap || !window.bootstrap.Modal) {
+        return;
+    }
+    const guideKey = 'ndoh-page-guide-{{ request.user.pk }}-{{ staff_page_guide.key|escapejs }}';
+    const guideModal = new window.bootstrap.Modal(modalElement);
+    const hasSeenGuide = function () {
+        try {
+            return window.localStorage.getItem(guideKey) === 'seen';
+        } catch (error) {
+            return false;
+        }
+    };
+    const rememberGuide = function () {
+        try {
+            window.localStorage.setItem(guideKey, 'seen');
+        } catch (error) {
+            // The guide remains usable if the browser blocks local storage.
+        }
+    };
+    if (openButton) {
+        openButton.addEventListener('click', function () {
+            guideModal.show();
+        });
+    }
+    if (!hasSeenGuide()) {
+        window.setTimeout(function () {
+            rememberGuide();
+            guideModal.show();
+        }, 350);
+    }
+}());
+</script>
+{% endif %}
 <script>
 window.showAppLoading = function (title, text, meta) {
     const overlay = document.getElementById('app-loading-overlay');
@@ -2819,6 +3008,173 @@ window.ndohAskHelpdesk = function (question, endpoint, options) {
     });
 };
 
+/*
+ * Device-local AI voice controller.  Browsers do not expose a reliable gender
+ * field for installed voices, so familiar female voice names are prioritised
+ * as the default and the user can always choose the exact available voice.
+ * No assistant content is sent to a speech provider by this controller.
+ */
+window.ndohAssistantVoice = (function () {
+    const storageKey = 'ndohAssistantPreferredVoiceUri';
+    const femaleVoiceHints = [
+        'zira', 'jenny', 'aria', 'sonia', 'natasha', 'hazel', 'susan',
+        'linda', 'heera', 'priya', 'samantha', 'karen', 'moira', 'tessa',
+        'fiona', 'victoria', 'ava', 'allison', 'serena', 'female'
+    ];
+
+    function supported() {
+        return Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+    }
+
+    function savedVoiceUri() {
+        try {
+            return window.localStorage.getItem(storageKey) || '';
+        } catch (error) {
+            return '';
+        }
+    }
+
+    function saveVoiceUri(uri) {
+        try {
+            if (uri) {
+                window.localStorage.setItem(storageKey, uri);
+            } else {
+                window.localStorage.removeItem(storageKey);
+            }
+        } catch (error) {
+            // Speech remains available even when browser storage is blocked.
+        }
+    }
+
+    function isPreferredFemaleVoice(voice) {
+        const name = String((voice && voice.name) || '').toLowerCase();
+        return femaleVoiceHints.some(function (hint) {
+            return name.indexOf(hint) !== -1;
+        });
+    }
+
+    function voiceScore(voice) {
+        const language = String((voice && voice.lang) || '').toLowerCase();
+        const name = String((voice && voice.name) || '').toLowerCase();
+        let score = 0;
+        if (isPreferredFemaleVoice(voice)) {
+            score += 100;
+        }
+        if (language.indexOf('en') === 0) {
+            score += 20;
+        }
+        if (name.indexOf('natural') !== -1 || name.indexOf('neural') !== -1 || name.indexOf('online') !== -1) {
+            score += 8;
+        }
+        if (voice && voice.localService) {
+            score += 3;
+        }
+        if (voice && voice.default) {
+            score += 1;
+        }
+        return score;
+    }
+
+    function getVoices() {
+        if (!supported()) {
+            return [];
+        }
+        return window.speechSynthesis.getVoices().slice().sort(function (left, right) {
+            const difference = voiceScore(right) - voiceScore(left);
+            if (difference) {
+                return difference;
+            }
+            return String(left.name || '').localeCompare(String(right.name || ''));
+        });
+    }
+
+    function preferredVoice() {
+        const voices = getVoices();
+        const chosenUri = savedVoiceUri();
+        const selected = voices.find(function (voice) {
+            return voice.voiceURI === chosenUri;
+        });
+        return selected || voices[0] || null;
+    }
+
+    function serialisedVoices() {
+        return getVoices().map(function (voice) {
+            return {
+                uri: voice.voiceURI,
+                name: voice.name,
+                language: voice.lang,
+                preferred: isPreferredFemaleVoice(voice),
+                label: (isPreferredFemaleVoice(voice) ? 'Recommended female voice — ' : '')
+                    + voice.name + (voice.lang ? ' (' + voice.lang + ')' : '')
+            };
+        });
+    }
+
+    function speak(text, options) {
+        if (!text || !supported()) {
+            return null;
+        }
+        const config = options || {};
+        window.speechSynthesis.cancel();
+        const utterance = new window.SpeechSynthesisUtterance(String(text));
+        const voice = preferredVoice();
+        if (voice) {
+            utterance.voice = voice;
+            utterance.lang = voice.lang || 'en';
+        } else {
+            utterance.lang = 'en';
+        }
+        utterance.rate = typeof config.rate === 'number' ? config.rate : 1.02;
+        utterance.pitch = typeof config.pitch === 'number' ? config.pitch : 1.04;
+        utterance.volume = typeof config.volume === 'number' ? config.volume : 1;
+        if (typeof config.onStart === 'function') {
+            utterance.onstart = config.onStart;
+        }
+        if (typeof config.onEnd === 'function') {
+            utterance.onend = config.onEnd;
+            utterance.onerror = config.onEnd;
+        }
+        window.speechSynthesis.speak(utterance);
+        return utterance;
+    }
+
+    function onVoicesChanged(callback) {
+        if (!supported() || typeof callback !== 'function') {
+            return function () {};
+        }
+        const handler = function () { callback(serialisedVoices()); };
+        if (window.speechSynthesis.addEventListener) {
+            window.speechSynthesis.addEventListener('voiceschanged', handler);
+            return function () {
+                window.speechSynthesis.removeEventListener('voiceschanged', handler);
+            };
+        }
+        return function () {};
+    }
+
+    return {
+        isSupported: supported,
+        getVoices: serialisedVoices,
+        getPreferredVoice: function () {
+            const voice = preferredVoice();
+            return voice ? {
+                uri: voice.voiceURI,
+                name: voice.name,
+                language: voice.lang,
+                preferred: isPreferredFemaleVoice(voice)
+            } : null;
+        },
+        setPreferredVoice: saveVoiceUri,
+        speak: speak,
+        stop: function () {
+            if (supported()) {
+                window.speechSynthesis.cancel();
+            }
+        },
+        onVoicesChanged: onVoicesChanged,
+    };
+}());
+
 window.ndohVoiceRecognitionErrorMessage = function (errorCode) {
     const messages = {
         'not-allowed': 'Microphone access is blocked. Use the microphone control in the browser address bar to allow access, then try again.',
@@ -2996,7 +3352,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const voiceReplyStorageKey = assistantMode === 'staff'
         ? 'ndohStaffAiVoiceReply'
         : (assistantMode === 'board' ? 'ndohBoardAiVoiceReply' : 'ndohPublicAiVoiceReply');
-    let voiceReplyEnabled = localStorage.getItem(voiceReplyStorageKey) === '1';
+    const storedWidgetVoiceReplyPreference = localStorage.getItem(voiceReplyStorageKey);
+    let voiceReplyEnabled = storedWidgetVoiceReplyPreference === null
+        ? assistantMode === 'staff'
+        : storedWidgetVoiceReplyPreference === '1';
     let activeAssistantUtterance = null;
     let activeHelpdeskRecognition = null;
     let helpdeskVoiceStopRequested = false;
@@ -3196,22 +3555,23 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function ndohSpeakAssistantText(text) {
         stopHelpdeskSpeech();
-        if (!text || !('speechSynthesis' in window)) {
+        if (!text || !window.ndohAssistantVoice || !window.ndohAssistantVoice.isSupported()) {
             return;
         }
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'en';
-        utterance.rate = 0.95;
-        activeAssistantUtterance = utterance;
-        utterance.onend = function () {
+        const clearActiveSpeech = function () {
             if (activeAssistantUtterance === utterance) {
                 activeAssistantUtterance = null;
                 updateHelpdeskSpeechControls();
             }
         };
-        utterance.onerror = utterance.onend;
+        const utterance = window.ndohAssistantVoice.speak(text, {
+            onEnd: clearActiveSpeech,
+        });
+        if (!utterance) {
+            return;
+        }
+        activeAssistantUtterance = utterance;
         updateHelpdeskSpeechControls();
-        window.speechSynthesis.speak(utterance);
     }
 
     function submitHelpdeskQuestion(question, options) {
@@ -3854,6 +4214,134 @@ document.addEventListener('DOMContentLoaded', function () {
                 element.remove();
             }, { once: true });
             toast.show();
+        });
+    })();
+
+    (function initializeGuidedForms() {
+        const sectionForField = function (name) {
+            if (/(document|file|image|photo|attachment|certificate|receipt)/i.test(name)) return 'Documents and evidence';
+            if (/(qualification|institution|training|competency|education)/i.test(name)) return 'Qualifications and competency';
+            if (/(employ|facility|workplace|position|posting|supervisor)/i.test(name)) return 'Employment and workplace';
+            if (/(declaration|acceptance|confirm)/i.test(name)) return 'Review and confirmation';
+            return 'Applicant and record details';
+        };
+
+        document.querySelectorAll('form[data-guided-form]').forEach(function (form) {
+            let steps = Array.from(form.querySelectorAll('.ndoh-form-step'));
+            if (!steps.length) {
+                const row = form.querySelector('.form-row');
+                if (row) {
+                    const groups = new Map();
+                    Array.from(row.querySelectorAll(':scope > .form-group')).forEach(function (fieldGroup) {
+                        const control = fieldGroup.querySelector('[name]');
+                        const title = sectionForField(control ? control.name : '');
+                        if (!groups.has(title)) {
+                            const section = document.createElement('section');
+                            section.className = 'border rounded p-3 mb-3 bg-white ndoh-form-step';
+                            section.dataset.stepTitle = title;
+                            section.innerHTML = '<h4 class="h5 mb-3"></h4><div class="form-row"></div>';
+                            section.querySelector('h4').textContent = title;
+                            groups.set(title, section);
+                            row.parentNode.insertBefore(section, row);
+                        }
+                        groups.get(title).querySelector('.form-row').appendChild(fieldGroup);
+                    });
+                    row.remove();
+                    steps = Array.from(groups.values());
+                }
+            }
+            if (steps.length < 2) return;
+
+            const progress = form.querySelector('.ndoh-form-progress');
+            const previous = form.querySelector('.ndoh-step-previous');
+            const next = form.querySelector('.ndoh-step-next');
+            const submit = form.querySelector('[type="submit"]');
+            let current = 0;
+            const progressButtons = [];
+
+            if (progress) {
+                steps.forEach(function (step, index) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.dataset.step = String(index + 1);
+                    button.textContent = step.dataset.stepTitle || ('Step ' + (index + 1));
+                    button.addEventListener('click', function () { show(index); });
+                    progress.appendChild(button);
+                    progressButtons.push(button);
+                });
+            }
+            const show = function (index) {
+                current = Math.max(0, Math.min(index, steps.length - 1));
+                steps.forEach(function (step, stepIndex) { step.hidden = stepIndex !== current; });
+                progressButtons.forEach(function (button, buttonIndex) {
+                    button.classList.toggle('active', buttonIndex === current);
+                    button.classList.toggle('complete', buttonIndex < current);
+                    button.setAttribute('aria-current', buttonIndex === current ? 'step' : 'false');
+                });
+                if (previous) previous.hidden = current === 0;
+                if (next) next.hidden = current === steps.length - 1;
+                if (submit) submit.hidden = current !== steps.length - 1;
+                const heading = steps[current].querySelector('h1,h2,h3,h4,h5');
+                if (heading) heading.focus({ preventScroll: true });
+                window.scrollTo({ top: Math.max(0, form.getBoundingClientRect().top + window.scrollY - 90), behavior: 'smooth' });
+            };
+            if (previous) previous.addEventListener('click', function () { show(current - 1); });
+            if (next) next.addEventListener('click', function () {
+                const invalid = steps[current].querySelector(':invalid');
+                if (invalid) { invalid.reportValidity(); return; }
+                show(current + 1);
+            });
+
+            const key = form.dataset.autosaveKey ? 'ndohDraft:' + form.dataset.autosaveKey : '';
+            let hasUnsavedChanges = false;
+            const draftFields = function () {
+                return Array.from(form.querySelectorAll('input, select, textarea')).filter(function (input) {
+                    return input.name && input.type !== 'file' && input.type !== 'password' && input.type !== 'hidden';
+                });
+            };
+            const saveDraft = function () {
+                if (!key) return;
+                const draft = {};
+                draftFields().forEach(function (input) {
+                    if (input.type === 'checkbox' || input.type === 'radio') draft[input.name] = input.checked;
+                    else draft[input.name] = input.value;
+                });
+                try { sessionStorage.setItem(key, JSON.stringify(draft)); } catch (error) { return; }
+            };
+            if (key) {
+                try {
+                    const draft = JSON.parse(sessionStorage.getItem(key) || '{}');
+                    draftFields().forEach(function (input) {
+                        if (!(input.name in draft) || input.value) return;
+                        if (input.type === 'checkbox' || input.type === 'radio') input.checked = Boolean(draft[input.name]);
+                        else input.value = draft[input.name];
+                    });
+                } catch (error) { /* storage may be unavailable */ }
+                form.addEventListener('input', function () { hasUnsavedChanges = true; saveDraft(); });
+                form.addEventListener('change', function () { hasUnsavedChanges = true; saveDraft(); });
+                const saveDraftButton = document.createElement('button');
+                saveDraftButton.type = 'button';
+                saveDraftButton.className = 'btn btn-outline-secondary';
+                saveDraftButton.innerHTML = '<i class="fas fa-floppy-disk mr-1"></i> Save draft';
+                saveDraftButton.addEventListener('click', function () {
+                    saveDraft();
+                    saveDraftButton.innerHTML = '<i class="fas fa-check mr-1"></i> Draft saved';
+                    window.setTimeout(function () { saveDraftButton.innerHTML = '<i class="fas fa-floppy-disk mr-1"></i> Save draft'; }, 1800);
+                });
+                const note = document.createElement('span');
+                note.className = 'ndoh-autosave-note';
+                note.textContent = 'Draft is kept only in this browser session.';
+                const actions = form.querySelector('.ndoh-form-actions');
+                actions?.appendChild(saveDraftButton);
+                actions?.appendChild(note);
+            }
+            form.addEventListener('submit', function () { hasUnsavedChanges = false; if (key) sessionStorage.removeItem(key); });
+            window.addEventListener('beforeunload', function (event) {
+                if (!hasUnsavedChanges) return;
+                event.preventDefault();
+                event.returnValue = '';
+            });
+            show(0);
         });
     })();
 });

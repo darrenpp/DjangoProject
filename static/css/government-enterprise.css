@@ -1338,8 +1338,7 @@ body.modal-open .page-section-navigator {
 
 /* Self-service declarations retain a visible native check mark when selected. */
 .ndoh-declaration-check {
-    display: grid;
-    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+    display: flex;
     align-items: start;
     gap: 0.65rem;
     width: 100%;
@@ -1351,6 +1350,18 @@ body.modal-open .page-section-navigator {
     background: #f8fafc;
     border: 1px solid #cbd5e1;
     border-radius: 0.5rem;
+}
+
+.ndoh-declaration-label {
+    display: block !important;
+    flex: 1 1 240px;
+    min-width: 0;
+    color: #0f2538 !important;
+    font-weight: 700;
+    line-height: 1.45;
+    overflow-wrap: normal !important;
+    word-break: normal !important;
+    white-space: normal !important;
 }
 
 .ndoh-declaration-check .form-check-input {

@@ -7,9 +7,10 @@ from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from urllib.parse import parse_qs, urlparse
 from django.utils import timezone
 
-from apps.accounts.models import OperationalAccessRequest, SecurityAuditEvent, UserMFAChallenge
+from apps.accounts.models import LocalPasswordResetRequest, OperationalAccessRequest, SecurityAuditEvent, UserMFAChallenge
 from apps.dashboard.access import (
     can_manage_regulatory_operations,
     is_data_quality_reviewer,
@@ -553,7 +554,9 @@ class PublicRegistrationTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse('login'), response['Location'])
-        self.assertIn(reverse('public_graduand_register'), response['Location'])
+        login_next_url = parse_qs(urlparse(response['Location']).query)['next'][0]
+        self.assertIn(reverse('scope_workspace'), login_next_url)
+        self.assertIn('continue=public_graduand_register', login_next_url)
         user = get_user_model().objects.get(username='lina.toma')
         self.assertEqual(user.professional_record_status, 'pending_review')
         self.assertIsInstance(user.professional_record, HealthStudent)
@@ -828,6 +831,100 @@ class PasswordResetTests(TestCase):
 
         self.assertRedirects(response, reverse('password_reset_done'))
         self.assertEqual(len(mail.outbox), 0)
+
+
+class LocalPasswordResetTests(TestCase):
+    def setUp(self):
+        self.user_model = get_user_model()
+        self.applicant = self.user_model.objects.create_user(
+            username='local.reset.user',
+            email='local.reset@gov.pg',
+            password='OriginalPass123!',
+            role='nurse',
+        )
+        self.system_admin = self.user_model.objects.create_superuser(
+            username='local.reset.admin',
+            email='admin@gov.pg',
+            password='AdminPass123!',
+            role='admin',
+            department='System Administration',
+        )
+        self.registrar = self.user_model.objects.create_user(
+            username='local.reset.registrar',
+            email='registrar@gov.pg',
+            password='RegistrarPass123!',
+            role='registrar',
+            department='Nursing Council',
+        )
+
+    def test_request_does_not_disclose_unknown_account(self):
+        response = self.client.post(reverse('local_password_reset_request'), {
+            'username': 'missing',
+            'email': 'missing@gov.pg',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'If the supplied details match')
+        self.assertEqual(LocalPasswordResetRequest.objects.count(), 0)
+
+    def test_approved_one_time_code_resets_password_and_cannot_be_reused(self):
+        self.client.post(reverse('local_password_reset_request'), {
+            'username': self.applicant.username,
+            'email': self.applicant.email,
+        })
+        reset_request = LocalPasswordResetRequest.objects.get(user=self.applicant)
+        self.client.force_login(self.system_admin)
+        response = self.client.post(reverse(
+            'local_password_reset_decide',
+            args=[reset_request.request_uuid, 'approve'],
+        ))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse('local_password_reset_review'))
+        recovery = self.client.session['local_password_reset_recovery']
+        self.client.logout()
+
+        response = self.client.post(reverse(
+            'local_password_reset_complete', args=[reset_request.request_uuid]
+        ), {
+            'recovery_code': recovery['code'],
+            'new_password1': 'NewLocalPassword456!',
+            'new_password2': 'NewLocalPassword456!',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Password Updated')
+        self.applicant.refresh_from_db()
+        reset_request.refresh_from_db()
+        self.assertTrue(self.applicant.check_password('NewLocalPassword456!'))
+        self.assertEqual(reset_request.status, 'used')
+        self.assertEqual(reset_request.code_hash, '')
+
+        reuse = self.client.post(reverse(
+            'local_password_reset_complete', args=[reset_request.request_uuid]
+        ), {
+            'recovery_code': recovery['code'],
+            'new_password1': 'AnotherPassword789!',
+            'new_password2': 'AnotherPassword789!',
+        })
+        self.assertContains(reuse, 'has already been used')
+        self.applicant.refresh_from_db()
+        self.assertFalse(self.applicant.check_password('AnotherPassword789!'))
+
+    def test_registrar_cannot_approve_staff_account_reset(self):
+        staff_user = self.user_model.objects.create_user(
+            username='staff.needs.reset',
+            email='staff.reset@gov.pg',
+            password='StaffPass123!',
+            role='reviewer',
+            department='Nursing Council',
+        )
+        reset_request = LocalPasswordResetRequest.objects.create(user=staff_user)
+        self.client.force_login(self.registrar)
+        response = self.client.post(reverse(
+            'local_password_reset_decide',
+            args=[reset_request.request_uuid, 'approve'],
+        ))
+        self.assertEqual(response.status_code, 404)
+        reset_request.refresh_from_db()
+        self.assertEqual(reset_request.status, 'pending')
 
 
 class ProfileRoleAccessTests(TestCase):

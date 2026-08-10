@@ -235,8 +235,9 @@
     }
   </style>
   <link rel="stylesheet" href="{% static 'css/government-enterprise.css' %}?v=20260623-font-contrast-4">
+  <link rel="stylesheet" href="{% static 'css/platform-identity.css' %}?v=20260804-platform-identity-8">
 </head>
-<body class="auth-page {{ auth_agency_class|default:'auth-general' }}">
+<body class="platform-theme agency-platform auth-page {{ auth_agency_class|default:'auth-general' }}">
 {% include 'includes/page_section_navigation.html' %}
 <div class="auth-shell">
   <div class="auth-card">
@@ -300,6 +301,7 @@
         </div>
         <div class="d-flex justify-content-end mb-3">
           <a href="{% url 'password_reset' %}" class="field-note">Forgotten password?</a>
+          <a href="{% url 'local_password_reset_request' %}" class="field-note ml-2">Local LAN reset</a>
         </div>
         <button type="submit" class="btn btn-primary btn-block">Sign In</button>
       </form>

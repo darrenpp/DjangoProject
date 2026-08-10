@@ -3,6 +3,7 @@ from uuid import uuid4
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.db import models
+from django.core.validators import FileExtensionValidator
 from django.utils import timezone
 
 
@@ -593,6 +594,156 @@ class AssistantFeedback(models.Model):
 
     def __str__(self):
         return f"{self.get_rating_display()} feedback for assistant message {self.assistant_message_id}"
+
+
+class AIAssistantActionRequest(models.Model):
+    """A reviewable action proposed by the Staff AI, never an executed change.
+
+    The assistant may prepare a licence-update, task-routing, or report draft,
+    but the platform keeps it in this queue until an authorised staff member
+    reviews it.  In particular, approving a licence draft only authorises a
+    staff member to open the established record workflow; it cannot update a
+    licence record by itself.
+    """
+
+    ACTION_TYPE_CHOICES = [
+        ("licence_update", "Licence Update Draft"),
+        ("task_routing", "Task Routing Draft"),
+        ("report_draft", "Report Draft"),
+    ]
+    STATUS_DRAFT = "draft"
+    STATUS_SUBMITTED = "submitted"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_COMPLETED = "completed"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_SUBMITTED, "Submitted for review"),
+        (STATUS_APPROVED, "Approved for staff action"),
+        (STATUS_REJECTED, "Rejected"),
+        (STATUS_COMPLETED, "Completed through staff workflow"),
+    ]
+
+    action_type = models.CharField(max_length=30, choices=ACTION_TYPE_CHOICES, db_index=True)
+    scope = models.CharField(max_length=30, choices=AssistantConversation.SCOPE_CHOICES, db_index=True)
+    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default=STATUS_SUBMITTED, db_index=True)
+    title = models.CharField(max_length=255)
+    summary = models.TextField(blank=True)
+    action_payload = models.JSONField(default=dict, blank=True)
+    requested_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="requested_ai_action_requests",
+    )
+    source_message = models.ForeignKey(
+        AssistantMessage,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="action_requests",
+    )
+    practicing_record = models.ForeignKey(
+        "workforce.PracticingLicenseRecord",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_action_requests",
+    )
+    reviewed_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_ai_action_requests",
+    )
+    reviewer_notes = models.TextField(blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["status", "-created_at"]
+        indexes = [
+            models.Index(fields=["scope", "status", "created_at"]),
+            models.Index(fields=["action_type", "status"]),
+            models.Index(fields=["requested_by", "created_at"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.status == self.STATUS_COMPLETED and not self.completed_at:
+            self.completed_at = timezone.now()
+        if self.status != self.STATUS_COMPLETED:
+            self.completed_at = None
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.get_action_type_display()} #{self.pk or 'new'} - {self.get_status_display()}"
+
+
+class GeneratedReportArtifact(models.Model):
+    """A governed report file retained for the authorised user workspace.
+
+    Report generation is intentionally separate from record and licence updates.
+    This model gives an approved report a durable, permission-scoped location
+    instead of relying on a one-time browser download.
+    """
+
+    REPORT_KEY_CHOICES = [
+        ('monthly_analytics', 'Monthly Analytics'),
+        ('yearly_analytics', 'Yearly Analytics'),
+        ('financial_forecast', 'Financial Forecast'),
+        ('registered_nurses', 'Registered Nurses'),
+        ('minister_brief', 'Minister Brief'),
+        ('registrar_secretary_brief', 'Registrar / Secretary Brief'),
+        ('workforce_summary', 'Workforce Summary'),
+        ('expiry_report', 'Licence Expiry Report'),
+        ('cpd_summary', 'CPD Summary'),
+    ]
+    SCOPE_CHOICES = [
+        ('all', 'All Regulatory Offices'),
+        ('nursing', 'Nursing Council'),
+        ('medical', 'Medical Board'),
+    ]
+
+    report_key = models.CharField(max_length=80, choices=REPORT_KEY_CHOICES, db_index=True)
+    scope = models.CharField(max_length=20, choices=SCOPE_CHOICES, default='all', db_index=True)
+    title = models.CharField(max_length=255)
+    filename = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=150)
+    file = models.FileField(upload_to='generated_reports/%Y/%m/')
+    generated_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='generated_report_artifacts',
+    )
+    action_request = models.ForeignKey(
+        AIAssistantActionRequest,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='generated_reports',
+    )
+    generated_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-generated_at']
+        indexes = [
+            models.Index(fields=['scope', 'generated_at'], name='dashboard_g_scope_5cfbaf_idx'),
+            models.Index(fields=['generated_by', 'generated_at'], name='dashboard_g_generat_9470af_idx'),
+            models.Index(fields=['action_request', 'generated_at'], name='dashboard_g_action__e57996_idx'),
+        ]
+
+    @property
+    def is_previewable(self):
+        return self.content_type in {'application/pdf', 'text/plain', 'text/csv'}
+
+    def __str__(self):
+        return f"{self.title} - {self.generated_at:%d %b %Y}"
 
 
 class AssistantMemory(models.Model):
@@ -1368,7 +1519,15 @@ class Receipt(models.Model):
     official_receipt_no = models.CharField(max_length=50, unique=True, blank=True, null=True)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     description = models.TextField(blank=True)
-    receipt_image = models.ImageField(upload_to='receipts/', blank=True, null=True)
+    # Treasury receipts are commonly scanned as PDF documents, not only
+    # images.  Keep the legacy field name so existing receipt links continue
+    # to work while accepting both formats.
+    receipt_image = models.FileField(
+        upload_to='receipts/',
+        blank=True,
+        null=True,
+        validators=[FileExtensionValidator(["pdf", "jpg", "jpeg", "png", "tif", "tiff"])],
+    )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     transaction_date = models.DateTimeField(auto_now_add=True)
     receipt_date = models.DateTimeField(null=True, blank=True)

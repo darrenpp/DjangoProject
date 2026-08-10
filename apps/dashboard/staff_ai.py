@@ -27,6 +27,13 @@ from apps.dashboard.access import (
 )
 from apps.dashboard.ai_provider import ai_provider_status, maybe_generate_live_staff_response
 from apps.dashboard.regulatory_ai_agents import build_regulatory_ai_tool_contract
+from apps.dashboard.staff_ai_operations import (
+    data_quality_agent_response,
+    licence_update_draft,
+    report_draft,
+    scoped_practicing_record_for_user,
+    task_routing_draft,
+)
 from apps.dashboard.staff_ai_record_tools import search_staff_registry_records_for_user
 from apps.dashboard.models import Receipt
 from apps.dashboard.nursing_lapsed_renewal import lapsed_renewal_assistant_summary, lapsed_renewal_review_context
@@ -61,6 +68,11 @@ from apps.workforce.services.data_quality import quality_approved_import_records
 
 STAFF_AI_CACHE_TIMEOUT = 120
 ACTION_ROWS = [
+    {
+        "label": "AI Action Review Queue",
+        "url_name": "staff_ai_action_request_queue",
+        "description": "Review assistant-prepared licence, task, and report drafts. Approval enables staff follow-up only; it never changes a live record automatically.",
+    },
     {
         "label": "Financial Forecast",
         "url_name": "financial_forecast_dashboard",
@@ -114,6 +126,7 @@ GUIDE_ROWS = [
     "Use the screening queue first. Every pending application should be checked for a linked practitioner record, receipt, supporting documents, and any missing-data review.",
     "Run the missing-data audit after imports or bulk updates so the queue reflects the latest state of the registry.",
     "Use monthly and yearly reports after imports and audits so management sees refreshed statistics rather than stale totals.",
+    "Ask the assistant to prepare a licence-update, task-routing, or report draft when appropriate. Submit it to the AI Action Review Queue; an authorised staff member must approve it before the separate official workflow is completed.",
     "Applicants do not have access to this assistant. They should continue using the public AI helpdesk and enquiry tools only.",
 ]
 CHAT_SUGGESTIONS = [
@@ -130,6 +143,8 @@ FOCUSED_CHAT_SUGGESTIONS = {
         "How many nurses under 35 are working in rural facilities? Include sources.",
         "Find the Nursing Council ATP record for registration RN-12345.",
         "What Nursing Council data-quality reviews should I clear before reporting?",
+        "Prepare a licence update draft for RN-12345 to ATP.",
+        "Prepare a monthly analytics report draft.",
     ],
     "medical": [
         "For Medical Board, list the checks before approving a doctor or CHW application, with sources.",
@@ -138,6 +153,8 @@ FOCUSED_CHAT_SUGGESTIONS = {
         "Find the Medical Board record for registration MB-12345.",
         "What Medical Board data-quality reviews should I clear before reporting?",
         "Which Medical Board report should I generate for management?",
+        "Route a task for data quality review.",
+        "Prepare a monthly analytics report draft.",
     ],
     "all": [
         "For Nursing Council, list the checks before approving an ATP renewal, with sources.",
@@ -868,9 +885,17 @@ SENSITIVE_RECORD_REQUEST_TOKENS = (
 # identifier.  This keeps broad operational questions out of the live-record
 # path and avoids turning the assistant into an unrestricted people search.
 STAFF_AI_RECORD_IDENTIFIER_RE = re.compile(
-    r"\b(?:[a-z]{1,8}[-/][a-z0-9]{2,}(?:[-/][a-z0-9]+)*|[a-z]{2,8}\d{3,}[a-z0-9-]*)\b",
+    r"\b(?:[a-z]{1,8}\s+\d{2,}(?:[-/][a-z0-9]+)*|[a-z]{1,8}[-/][a-z0-9]{2,}(?:[-/][a-z0-9]+)*|[a-z]{2,8}\d{3,}[a-z0-9-]*)\b",
     re.IGNORECASE,
 )
+STAFF_AI_NON_IDENTIFIER_PREFIXES = {
+    # These everyday words can look like the space-separated registration
+    # pattern (for example, "under 35", "next 10 years", or "in 2026").
+    # They must never start a live registry lookup.
+    "about", "after", "age", "aged", "around", "before", "for", "from",
+    "in", "last", "less", "more", "next", "over", "past", "since",
+    "under", "within", "year", "years",
+}
 STAFF_AI_RECORD_LOOKUP_ACTION_RE = re.compile(
     r"\b(?:look\s*up|lookup|search(?:\s+for)?|find|show|open|get|retrieve|fetch|bring\s+up|pull\s+up)\b",
     re.IGNORECASE,
@@ -950,7 +975,8 @@ def _compact_record_lookup_text(value, max_length=160):
 def _record_lookup_identifier(question_lower):
     for match in STAFF_AI_RECORD_IDENTIFIER_RE.finditer(question_lower or ""):
         identifier = _compact_record_lookup_text(match.group(0), max_length=100)
-        if identifier:
+        prefix = identifier.split(maxsplit=1)[0].lower()
+        if identifier and prefix not in STAFF_AI_NON_IDENTIFIER_PREFIXES:
             return identifier
     return ""
 
@@ -1230,6 +1256,65 @@ def _staff_record_lookup_answer(user, lookup, scope):
 
 def _question_requests_sensitive_record_data(question_lower):
     return any(token in question_lower for token in SENSITIVE_RECORD_REQUEST_TOKENS)
+
+
+def _licence_update_draft_target(question_lower):
+    """Return a requested lifecycle stage only for an explicit draft request."""
+    if not any(token in question_lower for token in ("draft", "prepare", "propose")):
+        return ""
+    if not any(token in question_lower for token in ("licence", "license", "atp", "authority to practice")):
+        return ""
+    if any(token in question_lower for token in (
+        "authority to practice", "authority-to-practice", "to atp", "for atp",
+    )) or re.search(r"\batp\b", question_lower):
+        return "practicing_license"
+    if any(token in question_lower for token in ("full approved", "full licence", "full license")):
+        return "full_approved"
+    if "provisional" in question_lower:
+        return "provisional"
+    if "temporary" in question_lower:
+        return "temporary"
+    return ""
+
+
+def _task_routing_request(question_lower):
+    if not any(token in question_lower for token in ("route task", "route a task", "create task", "prepare task", "task for")):
+        return ""
+    if any(token in question_lower for token in ("duplicate", "deduplicate")):
+        return "duplicate_review"
+    if any(token in question_lower for token in ("data quality", "missing data", "validation", "import")):
+        return "data_quality"
+    if any(token in question_lower for token in ("report", "brief", "analytics")):
+        return "report_review"
+    return "registration_review"
+
+
+def _report_draft_request(question_lower):
+    # Asking which report to use is advice, not a request to create a draft or
+    # generate a file. Keep it on the fast local guidance path.
+    if re.search(r"\b(?:which|what)\s+(?:report|brief)\b", question_lower):
+        return ""
+    if not any(token in question_lower for token in ("draft", "prepare", "generate")):
+        return ""
+    if not any(token in question_lower for token in ("report", "brief", "analytics")):
+        return ""
+    if "financial" in question_lower or "forecast" in question_lower:
+        return "financial_forecast"
+    if "minister" in question_lower:
+        return "minister_brief"
+    if "registrar" in question_lower or "secretary" in question_lower:
+        return "registrar_secretary_brief"
+    if "registered nurse" in question_lower:
+        return "registered_nurses"
+    if "yearly" in question_lower or "annual" in question_lower:
+        return "yearly_analytics"
+    return "monthly_analytics"
+
+
+def _question_requests_data_quality_agent(question_lower):
+    return any(token in question_lower for token in (
+        "data quality", "missing data", "missing fields", "duplicate records", "duplicate review", "validation issues",
+    ))
 
 
 FAST_STAFF_ASSISTANT_PROMPTS = (
@@ -2000,6 +2085,13 @@ def staff_ai_question_needs_knowledge_search(question):
     # trip, and their record data must never be handed to a model.
     if _explicit_staff_record_lookup(question_lower):
         return False
+    if (
+        _licence_update_draft_target(question_lower)
+        or _task_routing_request(question_lower)
+        or _report_draft_request(question_lower)
+        or _question_requests_data_quality_agent(question_lower)
+    ):
+        return False
     if _question_requests_workforce_forecast(question_lower):
         return False
     if _question_requests_nursing_workforce_intelligence(question_lower):
@@ -2243,6 +2335,145 @@ def _build_local_staff_ai_chat_response(user, question, *, conversation=None, br
             "suggestions": _chat_suggestions_for_scope(scope),
             "_skip_live_model": True,
         }, base_sources)
+
+    licence_draft_target = _licence_update_draft_target(question_lower)
+    if licence_draft_target:
+        lookup = _explicit_staff_record_lookup(cleaned)
+        if not lookup:
+            return _with_sources({
+                "title": "Licence Update Draft Needs an Exact Record",
+                "answer": (
+                    "I can prepare a staff-review licence-update draft only when you give one exact registration or practitioner number, "
+                    "or a focused full name within your authorised office. I will not guess which record should change."
+                ),
+                "bullets": [
+                    "Example: Prepare a licence update draft for NC-001 to ATP.",
+                    "The draft will be submitted to the staff approval queue; it cannot change a licence record.",
+                    "After approval, staff still complete the change through the official Records Hub editor and its audit trail.",
+                ],
+                "links": [("Records Hub", "records_home"), ("AI Action Review Queue", "staff_ai_action_request_queue")],
+                "suggestions": [
+                    "Prepare a licence update draft for NC-001 to ATP.",
+                    "Prepare a licence update draft for NC-001 to Full Licence.",
+                ],
+                "_skip_live_model": True,
+            }, base_sources)
+
+        # The requested lifecycle stage describes the proposed change, not a
+        # filter on the record's current stage.  A provisional row must remain
+        # discoverable when staff prepare its later Full Licence or ATP draft.
+        lookup["record_type"] = ""
+        lookup_response = _staff_record_lookup_answer(user, lookup, scope)
+        safe_records = ((lookup_response.get("record_lookup") or {}).get("records") or [])
+        if len(safe_records) != 1:
+            lookup_response["title"] = "Licence Update Draft Requires One Verified Record"
+            lookup_response["answer"] = (
+                "I could not prepare a licence-update draft because the scoped lookup did not return exactly one record. "
+                "Use an exact registration or practitioner number, then verify the official record."
+            )
+            lookup_response["bullets"] = [
+                "No licence draft was created and no record was changed.",
+                "Refine the lookup to one record before submitting an approval request.",
+            ]
+            lookup_response["_skip_live_model"] = True
+            return lookup_response
+
+        record = scoped_practicing_record_for_user(user, safe_records[0].get("id"))
+        action_draft = licence_update_draft(record, licence_draft_target, scope) if record else None
+        if not action_draft:
+            lookup_response["title"] = "Licence Update Draft Not Needed"
+            lookup_response["answer"] = (
+                "The verified record is already at the requested lifecycle stage, or the requested stage is not an authorised licence-update draft."
+            )
+            lookup_response["bullets"] = [
+                "No licence draft was created and no record was changed.",
+                "Open the official record to verify its current lifecycle status and supporting evidence.",
+            ]
+            lookup_response["_skip_live_model"] = True
+            return lookup_response
+
+        record_url = safe_records[0].get("record_url") or reverse("records_home")
+        return {
+            "title": "Licence Update Draft Ready for Staff Review",
+            "answer": (
+                f"I prepared a draft to move record #{action_draft['record_id']} from {action_draft['current_stage']} to "
+                f"{action_draft['proposed_stage']}. It has not changed the record."
+            ),
+            "bullets": [
+                "Submit the draft to the approval queue only after checking the supporting licence or ATP evidence.",
+                "An authorised reviewer can approve or reject the request, but approval never edits the registry automatically.",
+                "After approval, the assigned staff member must use the official record editor; that workflow records the actual licence change in the audit trail.",
+            ],
+            "links": [("Open verified record", record_url), ("AI Action Review Queue", "staff_ai_action_request_queue")],
+            "suggestions": [
+                "Show the data quality review summary.",
+                "Prepare a monthly report draft.",
+            ],
+            "sources": lookup_response.get("sources") or base_sources,
+            "record_lookup": lookup_response.get("record_lookup"),
+            "action_draft": action_draft,
+            "_skip_live_model": True,
+        }
+
+    task_route = _task_routing_request(question_lower)
+    if task_route:
+        action_draft = task_routing_draft(task_route, scope)
+        return _with_sources({
+            "title": "Task Routing Draft Ready for Staff Review",
+            "answer": (
+                f"I prepared a {action_draft['title'].lower()}. Submitting it places a reviewable work item in the Staff AI approval queue; "
+                "it does not assign a person, notify anyone, or change a record."
+            ),
+            "bullets": [
+                action_draft["summary"],
+                "An authorised reviewer must approve the route and assign the follow-up through the appropriate staff workflow.",
+                "Use the official review, Records Hub, or reporting workspace for all completed work.",
+            ],
+            "links": [("AI Action Review Queue", "staff_ai_action_request_queue"), ("Review Centre", "review_centre")],
+            "suggestions": [
+                "Show the data quality review summary.",
+                "Prepare a monthly report draft.",
+            ],
+            "action_draft": action_draft,
+            "_skip_live_model": True,
+        }, base_sources)
+
+    requested_report = _report_draft_request(question_lower)
+    if requested_report:
+        action_draft = report_draft(requested_report, scope)
+        freshness_lines = [
+            (
+                f"{row['scope'].title()}: data version {row['data_version']} "
+                f"({'stale - refresh required' if row['is_stale'] else 'current or no pending refresh flag'})."
+            )
+            for row in action_draft.get("freshness", [])
+        ] or ["No report-freshness record is available yet; verify the source date before release."]
+        return _with_sources({
+            "title": "Report Draft Ready for Staff Review",
+            "answer": (
+                f"I prepared a reviewable {action_draft['report_label'].lower()} request using governed freshness metadata. "
+                "It is not an official report and has not generated or distributed any file."
+            ),
+            "bullets": [
+                *freshness_lines[:4],
+                "Submit the draft to the approval queue, then have an authorised staff member review the metrics and generate the official output from the approved report workflow.",
+            ],
+            "links": [("AI Action Review Queue", "staff_ai_action_request_queue"), ("Reporting dashboard", "financial_forecast_dashboard")],
+            "suggestions": [
+                "Route a task for data quality review.",
+                "Show the data quality review summary.",
+            ],
+            "sources": [{
+                "label": "Report freshness state",
+                "detail": "Governed report data-version and freshness metadata; staff review is required before official distribution.",
+                "url": reverse("financial_forecast_dashboard"),
+            }],
+            "action_draft": action_draft,
+            "_skip_live_model": True,
+        }, base_sources)
+
+    if _question_requests_data_quality_agent(question_lower):
+        return _with_sources(data_quality_agent_response(user), base_sources)
 
     record_lookup = _explicit_staff_record_lookup(cleaned)
     if record_lookup:

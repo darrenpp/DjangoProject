@@ -4,6 +4,7 @@ from tempfile import NamedTemporaryFile
 import pandas as pd
 import qrcode
 
+from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.http import Http404, HttpResponse, JsonResponse
@@ -54,6 +55,7 @@ from .forms import (
     NurseAidePublicRegistrationForm,
     ProfessionalPhotoForm,
     ProfessionalDocumentForm,
+    _payload_value,
 )
 from .models import (
     NursingProfessional, MedicalDoctor, Midwife, CommunityHealthWorker, NurseAide,
@@ -604,6 +606,159 @@ def application_verification_qr(request, token):
 
 # ====================== DETAIL VIEW (FIXED) ======================
 
+def _staff_editable_submission_form_class(application):
+    """Return the original form class only for forms that can be safely corrected."""
+    form_class = PublicRegistrationView.FORM_MAP.get((application.form_code or "").upper())
+    if not form_class or not issubclass(form_class, CouncilApplicationForm):
+        return None
+    return form_class
+
+
+def _staff_submission_edit_form(application, *, data=None, files=None):
+    """Load the original form without forcing staff to complete every field at once."""
+    form_class = _staff_editable_submission_form_class(application)
+    if not form_class:
+        return None
+
+    prototype = form_class()
+    file_field_names = {
+        name for name, field in prototype.fields.items()
+        if isinstance(field, forms.FileField)
+    }
+    initial = dict(application.payload or {})
+    for field_name in file_field_names:
+        initial.pop(field_name, None)
+
+    form = form_class(data=data, files=files, initial=initial)
+    form.allow_incomplete_staff_edit = True
+    for field in form.fields.values():
+        field.required = False
+        field.widget.attrs.pop("required", None)
+        field.widget.attrs["aria-required"] = "false"
+    return form
+
+
+class ApplicationSubmissionUpdateView(LoginRequiredMixin, View):
+    """Allow an authorised registrar to correct the submitted pending form evidence."""
+    template_name = "workforce/application_submission_form.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        if not is_registrar(request.user):
+            raise Http404("Application not found")
+        self.application = get_object_or_404(Application, pk=kwargs["pk"])
+        if not can_access_application_record(request.user, self.application):
+            raise Http404("Application not found")
+        if self.application.status != "pending":
+            raise Http404("Only pending applications can have submitted form data corrected")
+        if not _staff_editable_submission_form_class(self.application):
+            raise Http404("This submitted form cannot be corrected in the platform")
+        return super().dispatch(request, *args, **kwargs)
+
+    def _existing_documents(self):
+        professional = self.application.professional
+        if not professional:
+            return []
+        content_type = ContentType.objects.get_for_model(professional)
+        return ProfessionalDocument.objects.filter(
+            content_type=content_type,
+            object_id=professional.pk,
+        ).order_by("-uploaded_at")[:20]
+
+    def _render(self, request, form):
+        return render(request, self.template_name, {
+            "application": self.application,
+            "form": form,
+            "existing_documents": self._existing_documents(),
+        })
+
+    def get(self, request, *args, **kwargs):
+        return self._render(request, _staff_submission_edit_form(self.application))
+
+    def post(self, request, *args, **kwargs):
+        form = _staff_submission_edit_form(
+            self.application,
+            data=request.POST,
+            files=request.FILES,
+        )
+        if not form.is_valid():
+            return self._render(request, form)
+
+        application = self.application
+        previous_payload = dict(application.payload or {})
+        updated_payload = dict(previous_payload)
+        changed_fields = []
+        attached_files = []
+        professional = application.professional
+
+        for field_name, field in form.fields.items():
+            value = form.cleaned_data.get(field_name)
+            if isinstance(field, forms.FileField):
+                uploads = value if isinstance(value, (list, tuple)) else [value]
+                uploads = [upload for upload in uploads if upload]
+                if not uploads:
+                    continue
+                if field_name == "paper_application":
+                    application.paper_application = uploads[-1]
+                elif professional:
+                    content_type = ContentType.objects.get_for_model(professional)
+                    for upload in uploads:
+                        ProfessionalDocument.objects.create(
+                            content_type=content_type,
+                            object_id=professional.pk,
+                            document_type=None,
+                            document_label=str(field.label or "Submitted form supporting document")[:150],
+                            file=upload,
+                            is_attached=True,
+                        )
+                value = _payload_value(uploads[-1] if len(uploads) == 1 else uploads)
+                attached_files.extend(getattr(upload, "name", "") for upload in uploads)
+            else:
+                value = _payload_value(value)
+
+            if previous_payload.get(field_name) != value:
+                changed_fields.append(field_name)
+            updated_payload[field_name] = value
+
+        with transaction.atomic():
+            application.payload = updated_payload
+            update_fields = ["payload"]
+            if "paper_application" in form.cleaned_data and form.cleaned_data.get("paper_application"):
+                update_fields.append("paper_application")
+            if "applicant_e_signature" in updated_payload:
+                application.applicant_e_signature = updated_payload["applicant_e_signature"] or ""
+                update_fields.append("applicant_e_signature")
+            application.save(update_fields=update_fields)
+            ApplicationFormResponse.objects.update_or_create(
+                application=application,
+                form_code=application.form_code,
+                form_version="2026.1",
+                defaults={"response_json": updated_payload},
+            )
+            checklist_count = 0
+            if is_nursing_council_application(application):
+                checklist_count = len(generate_application_checklist(application))
+                if application.form_code == "NC2" and application.paper_application:
+                    ApplicationChecklistItem.objects.filter(
+                        application=application,
+                        document_requirement__document_type_code="signed_nc2_application",
+                        status__in={"not_uploaded", "uploaded"},
+                    ).update(status="verification_pending")
+            audit_action(
+                "APPLICATION_SUBMISSION_UPDATED",
+                application,
+                actor=request.user,
+                request=request,
+                old_values={"changed_fields": changed_fields},
+                new_values={
+                    "changed_fields": changed_fields,
+                    "attached_files": attached_files,
+                    "checklist_items": checklist_count,
+                },
+            )
+
+        messages.success(request, "Submitted form data and supporting documents were updated. The application remains pending review.")
+        return redirect("application_detail", pk=application.pk)
+
 class ProfessionalDetailView(LoginRequiredMixin, DetailView):
     template_name = 'workforce/professional_detail.html'
     context_object_name = 'object'
@@ -653,6 +808,11 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
         context = super().get_context_data(**kwargs)
         context["can_edit_application"] = is_registrar(self.request.user)
         application = self.object
+        context["can_edit_submitted_form"] = (
+            context["can_edit_application"]
+            and application.status == "pending"
+            and bool(_staff_editable_submission_form_class(application))
+        )
         if is_nursing_council_application(application):
             prepare_nursing_application_submission(application, actor=self.request.user, request=self.request)
         app_ct = ContentType.objects.get_for_model(application)
@@ -707,6 +867,15 @@ class ApplicationUpdateView(LoginRequiredMixin, UpdateView):
         if not can_access_application_record(self.request.user, application):
             raise Http404("Application not found")
         return application
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        application = self.object
+        context["can_edit_submitted_form"] = (
+            application.status == "pending"
+            and bool(_staff_editable_submission_form_class(application))
+        )
+        return context
 
     def form_valid(self, form):
         old_application = self.get_object()

@@ -1,6 +1,7 @@
 from collections import defaultdict
 from datetime import date
 from datetime import timedelta
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -12,10 +13,12 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
+from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Case, Count, DateField, F, IntegerField, Max, OuterRef, Q, Subquery, Sum, Value, When
-from django.http import Http404, HttpResponse, StreamingHttpResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import NoReverseMatch, reverse
 from django.utils.html import conditional_escape, format_html
@@ -41,7 +44,11 @@ from apps.common.record_views import (
     _record_action_buttons,
     scoped_record_queryset,
 )
-from apps.dashboard.forms import AssistantFeedbackExpertReviewForm, ReceiptSubmissionForm
+from apps.dashboard.forms import (
+    ATPLicenceCollectionRegisterForm,
+    AssistantFeedbackExpertReviewForm,
+    ReceiptSubmissionForm,
+)
 from apps.accounts.models import SecurityAuditEvent, User
 from apps.dashboard.access import (
     MEDICAL_BOARD_FORM_CODES,
@@ -63,14 +70,17 @@ from apps.dashboard.access import (
 from apps.dashboard.ai_provider import ai_provider_status
 from apps.dashboard.assistant_rag import AssistantRAGUnavailable, build_vector_index
 from apps.dashboard.models import (
+    AIAssistantActionRequest,
     AssistantConversation,
     AssistantFeedback,
+    AssistantMessage,
     FAQCategory,
     FAQEntry,
     ForumCategory,
     ForumModerationLog,
     ForumPost,
     ForumTopic,
+    GeneratedReportArtifact,
     MappedEntity,
     NursingCouncilBoardActionItem,
     NursingCouncilBoardAgendaItem,
@@ -87,6 +97,14 @@ from apps.dashboard.nursing_analytics import (
     dashboard_context as nursing_analytics_dashboard_context,
     filtered_lifecycle_facts,
     metric_payload as nursing_analytics_metric_payload,
+)
+from apps.dashboard.nursing_analytics_operations import (
+    build_operational_professional_form,
+    ensure_staff_verified_atp_record,
+    ensure_staff_verified_full_licence_record,
+    operational_pathway_context,
+    pathway_facts_for_fact,
+    promotion_audit_values,
 )
 from apps.dashboard.nursing_lapsed_renewal import lapsed_renewal_review_context
 from apps.dashboard.nursing_intelligence import build_nursing_workforce_intelligence_context
@@ -117,6 +135,18 @@ from apps.dashboard.staff_ai import (
     build_staff_ai_context,
     staff_ai_question_needs_knowledge_search,
 )
+from apps.dashboard.staff_ai_operations import (
+    LIFECYCLE_RECORD_TYPES,
+    REPORT_DRAFT_OPTIONS,
+    TASK_ROUTE_OPTIONS,
+    authorised_scope as staff_ai_authorised_scope,
+    licence_update_draft,
+    report_draft,
+    report_output_url,
+    scoped_practicing_record_for_user,
+    scope_label as staff_ai_scope_label,
+    task_routing_draft,
+)
 from apps.complaints.services import open_complaint_cases, open_disciplinary_cases, scoped_decision_records
 from apps.complaints.models import RegulatoryDecisionRecord
 from apps.documents.models import Document
@@ -125,11 +155,13 @@ from apps.notifications.helpdesk import HELPDESK_KNOWLEDGE, get_helpdesk_respons
 from apps.accounts.professional_linking import get_next_url_name_for_role
 from apps.workforce.services.data_quality import dashboard_review_context, quality_approved_import_records
 from apps.workforce.services.medical_board_workbook_import import DEFAULT_MEDICAL_BOARD_WORKBOOK
-from apps.workforce.services.nursing_council_workflows import build_nursing_workflow_rows
+from apps.workforce.services.nursing_council_workflows import audit_action, build_nursing_workflow_rows
+from apps.workforce.services.reference_normalization import canonical_cadre_label, canonical_facility_label
 from apps.workforce.forms import MEDICAL_BOARD_SPECIALIST_CHOICES
 from apps.workforce.profile_updates import build_professional_identity_context
 from apps.workforce.models import (
     Application,
+    ATPLicenceCollectionRegister,
     Cadre,
     CommunityHealthWorker,
     CPDRecord,
@@ -1185,12 +1217,57 @@ def _duplicate_review_queryset_for_user(user):
     )
 
 
-def _application_review_queryset_for_scope(scope=None):
+def _application_search_filter(search_value, scope=None):
+    """Match an application by its own fields, submitted data, or linked person."""
+    search_value = " ".join(str(search_value or "").split())
+    if not search_value:
+        return Q()
+
+    application_filter = (
+        Q(form_code__icontains=search_value)
+        | Q(form_title__icontains=search_value)
+        | Q(profession_track__icontains=search_value)
+        | Q(status__icontains=search_value)
+        | Q(reviewer_notes__icontains=search_value)
+        | Q(payload__icontains=search_value)
+    )
+    professional_models = []
+    if scope != "medical":
+        professional_models.extend([NursingProfessional, Midwife, NurseAide, HealthStudent])
+    if scope != "nursing":
+        professional_models.extend([MedicalDoctor, CommunityHealthWorker])
+
+    for model in professional_models:
+        field_names = {field.name for field in model._meta.get_fields()}
+        professional_filter = Q()
+        for field_name in (
+            "first_name",
+            "middle_name",
+            "last_name",
+            "registration_no",
+            "registration_number",
+            "email",
+            "primary_phone",
+        ):
+            if field_name in field_names:
+                professional_filter |= Q(**{f"{field_name}__icontains": search_value})
+        if professional_filter.children:
+            content_type = ContentType.objects.get_for_model(model)
+            application_filter |= Q(
+                content_type=content_type,
+                object_id__in=Subquery(model.objects.filter(professional_filter).values("pk")),
+            )
+    return application_filter
+
+
+def _application_review_queryset_for_scope(scope=None, search_value=""):
     queryset = Application.objects.filter(status="pending").order_by("-submitted_date", "-id")
     if scope == "medical":
-        return queryset.filter(form_code__in=MEDICAL_BOARD_FORM_CODES)
-    if scope == "nursing":
-        return queryset.filter(form_code__in=NURSING_FORM_CODES)
+        queryset = queryset.filter(form_code__in=MEDICAL_BOARD_FORM_CODES)
+    elif scope == "nursing":
+        queryset = queryset.filter(form_code__in=NURSING_FORM_CODES)
+    if search_value:
+        queryset = queryset.filter(_application_search_filter(search_value, scope))
     return queryset
 
 
@@ -1266,15 +1343,63 @@ def _review_link_query(scope, key="scope"):
     return "?" + urlencode({key: scope})
 
 
-def _review_centre_context(user, requested_scope=None):
+def _application_review_rows(queryset, limit):
+    """Prepare safe, human-readable application fields for the review template.
+
+    Some submitted forms (including NC6) do not include a registration number.
+    Resolve optional fields in Python so a missing JSON key never makes the
+    reviewer queue fail to render.
+    """
+    rows = list(queryset[:limit])
+    for application in rows:
+        payload = application.payload if isinstance(application.payload, dict) else {}
+        professional = getattr(application, "professional", None)
+        applicant_name = ""
+        if professional:
+            applicant_name = str(professional).strip()
+        if not applicant_name:
+            applicant_name = str(
+                payload.get("full_name")
+                or payload.get("applicant_name")
+                or payload.get("name")
+                or "Unlinked applicant"
+            ).strip()
+        registration = ""
+        if professional:
+            registration = (
+                getattr(professional, "registration_no", "")
+                or getattr(professional, "registration_number", "")
+                or ""
+            )
+        registration = registration or (
+            payload.get("registration_no")
+            or payload.get("registration_number")
+            or payload.get("practitioner_number")
+            or ""
+        )
+        application.review_applicant_name = applicant_name
+        application.review_registration = str(registration).strip() or "No registration number"
+        application.review_form_title = (
+            application.form_title
+            or application.get_form_code_display()
+            or "Submitted application"
+        )
+    return rows
+
+
+def _review_centre_context(user, requested_scope=None, requested_queue=None, application_query=""):
     scope = _analytics_scope_for_user(user, requested_scope)
+    active_queue = (requested_queue or "").strip().lower()
+    if active_queue not in {"", "applications"}:
+        active_queue = ""
+    application_query = " ".join(str(application_query or "").split())
     scope_label = {
         None: "All review work",
         "nursing": "Nursing Council",
         "medical": "Medical Board",
     }[scope]
 
-    application_reviews = _application_review_queryset_for_scope(scope)
+    application_reviews = _application_review_queryset_for_scope(scope, application_query)
     missing_reviews = _data_quality_review_queryset_for_user(user, requested_scope=scope)
     duplicate_reviews = _duplicate_review_queryset_for_scope(scope).filter(status="pending")
     mobile_reviews = _mobile_review_queryset_for_scope(scope)
@@ -1319,7 +1444,10 @@ def _review_centre_context(user, requested_scope=None):
             "subtitle": "Registrar application decisions awaiting action.",
             "icon": "fas fa-clipboard-check",
             "theme": "primary",
-            "href": reverse("nursing_council_portal") if scope != "medical" else reverse("medical_board_portal"),
+            "href": reverse("review_centre") + "?" + urlencode({
+                "scope": scope or "all",
+                "queue": "applications",
+            }),
         },
         {
             "title": "Data Quality Reviews",
@@ -1385,7 +1513,13 @@ def _review_centre_context(user, requested_scope=None):
         "review_scope_options": _review_scope_options_for_user(user),
         "review_counts": counts,
         "review_cards": review_cards,
-        "recent_applications": application_reviews[:10],
+        "application_queue_active": active_queue == "applications",
+        "application_query": application_query,
+        "application_queue_limit": 100,
+        "recent_applications": _application_review_rows(
+            application_reviews,
+            100 if active_queue == "applications" else 10,
+        ),
         "recent_missing_reviews": missing_reviews.select_related("content_type").order_by(
             "-updated_at",
             "-missing_count",
@@ -2662,7 +2796,7 @@ def _financial_chart_context(office_data):
 
 
 def _clean_facility_name(value):
-    text = ' '.join(str(value or '').replace('\n', ' ').split())
+    text = canonical_facility_label(value)
     upper = text.upper()
     if not text:
         return 'Facility not captured'
@@ -2734,7 +2868,7 @@ def _normalize_province_label(value):
 
 def _display_category(record):
     if record.get('category'):
-        return record['category']
+        return canonical_cadre_label(record['category'])
     labels = dict(PracticingLicenseRecord.TARGET_MODEL_CHOICES)
     return labels.get(record.get('target_model'), record.get('target_model') or 'Uncategorised')
 
@@ -4095,6 +4229,10 @@ def _facility_worker_context(request, facility=None):
     workplace_name = request.GET.get("name", "").strip()
     facility_name = facility.name if facility else _clean_facility_name(workplace_name)
     query = " ".join(request.GET.get("q", "").strip().split())
+    metric = request.GET.get("metric", "").strip()
+    cadre_filter = " ".join(request.GET.get("cadre", "").strip().split())
+    institution_filter = " ".join(request.GET.get("institution", "").strip().split())
+    age_filter = " ".join(request.GET.get("age", "").strip().split())
     sort = request.GET.get("sort", "name")
     if sort not in {"name", "year", "cadre", "institution"}:
         sort = "name"
@@ -4108,6 +4246,24 @@ def _facility_worker_context(request, facility=None):
         row for row in all_rows
         if _row_contains_query(row, query, ["name", "registration_no", "cadre", "institution", "employment", "province"])
     ]
+    metric_filters = {
+        "licence_current": lambda row: row.get("licence_status_key") == "current",
+        "licence_expired": lambda row: row.get("licence_status_key") == "expired",
+        "licence_under_review": lambda row: (row.get("licence_status_key") or "under_review") == "under_review",
+        "record_provisional": lambda row: row.get("record_type") == "provisional",
+        "record_full": lambda row: row.get("record_type") == "full",
+        "record_full_approved": lambda row: row.get("record_type") == "full_approved",
+    }
+    if metric in metric_filters:
+        rows = [row for row in rows if metric_filters[metric](row)]
+    else:
+        metric = ""
+    if cadre_filter:
+        rows = [row for row in rows if str(row.get("cadre") or "").casefold() == cadre_filter.casefold()]
+    if institution_filter:
+        rows = [row for row in rows if str(row.get("institution") or "").casefold() == institution_filter.casefold()]
+    if age_filter:
+        rows = [row for row in rows if str(row.get("age_band") or "").casefold() == age_filter.casefold()]
     if sort == "year":
         rows.sort(key=lambda row: (-(row.get("sort_year") or 0), row["name"].casefold()))
     elif sort == "cadre":
@@ -4147,6 +4303,27 @@ def _facility_worker_context(request, facility=None):
         )
         facility_sector_label = _medical_facility_sector_label(facility_sector_key)
 
+    filter_labels = {
+        "licence_current": "Current licences",
+        "licence_expired": "Expired licences",
+        "licence_under_review": "Licences under review",
+        "record_provisional": "Provisional / competency records",
+        "record_full": "Full-licence applicants",
+        "record_full_approved": "Approved full licences",
+    }
+    active_filter_parts = []
+    if metric:
+        active_filter_parts.append(filter_labels[metric])
+    if cadre_filter:
+        active_filter_parts.append(f"Cadre: {cadre_filter}")
+    if institution_filter:
+        active_filter_parts.append(f"Institution: {institution_filter}")
+    if age_filter:
+        active_filter_parts.append(f"Age: {age_filter}")
+    base_params = {"scope": scope}
+    if not facility:
+        base_params["name"] = facility_name
+
     return {
         "facility": facility,
         "facility_name": facility_name,
@@ -4159,6 +4336,7 @@ def _facility_worker_context(request, facility=None):
         "page_obj": page_obj,
         "paginator": paginator,
         "query_string": query_params.urlencode(),
+        "facility_filter_query": urlencode(base_params),
         "total_worker_count": len(all_rows),
         "filtered_worker_count": len(rows),
         "current_licence_count": summary["current_licence_count"],
@@ -4174,7 +4352,15 @@ def _facility_worker_context(request, facility=None):
         "institution_breakdown": _breakdown_rows(all_rows, "institution"),
         "scope": scope,
         "scope_label": _individual_scope_label(scope),
-        "filters": {"q": query, "sort": sort},
+        "filters": {
+            "q": query,
+            "sort": sort,
+            "metric": metric,
+            "cadre": cadre_filter,
+            "institution": institution_filter,
+            "age": age_filter,
+        },
+        "active_filter_label": " · ".join(active_filter_parts),
         "sort_options": [
             ("name", "Name"),
             ("year", "Year"),
@@ -9920,7 +10106,12 @@ def nhwa_toolkit(request):
 def review_centre(request):
     if not (can_manage_regulatory_operations(request.user) or is_data_quality_reviewer(request.user)):
         raise Http404("Review centre not available")
-    context = _review_centre_context(request.user, request.GET.get("scope"))
+    context = _review_centre_context(
+        request.user,
+        request.GET.get("scope"),
+        request.GET.get("queue"),
+        request.GET.get("application_q", ""),
+    )
     return render(request, "dashboard/review_centre.html", context)
 
 
@@ -9994,15 +10185,135 @@ class WorkforceFlowDashboardView(AdvancedDashboardView):
         return context
 
 
+def _normalise_report_scope(scope):
+    return scope if scope in {'nursing', 'medical'} else 'all'
+
+
+def _generated_report_queryset_for_user(user):
+    """Return only report files that belong to the signed-in user's scope."""
+    queryset = GeneratedReportArtifact.objects.select_related('generated_by', 'action_request')
+    if getattr(user, 'role', '') == 'admin':
+        return queryset
+
+    scope = staff_ai_authorised_scope(user)
+    if scope in {'nursing', 'medical'}:
+        # Staff may access official outputs for their office and their own
+        # outputs.  The latter preserves access if a user's office changes.
+        return queryset.filter(Q(scope=scope) | Q(generated_by=user))
+    return queryset.filter(generated_by=user)
+
+
+def _store_generated_report(
+    request,
+    *,
+    report_key,
+    scope,
+    title,
+    filename,
+    content,
+    content_type,
+    action_request=None,
+):
+    """Persist a generated output and create a non-sensitive audit event."""
+    artifact = GeneratedReportArtifact(
+        report_key=report_key,
+        scope=_normalise_report_scope(scope),
+        title=title[:255],
+        filename=get_valid_filename(filename)[:255],
+        content_type=content_type[:150],
+        generated_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
+        action_request=action_request,
+    )
+    artifact.file.save(artifact.filename, ContentFile(content), save=False)
+    artifact.save()
+    AuditLog.objects.create(
+        actor=request.user if getattr(request.user, 'is_authenticated', False) else None,
+        action='REPORT_GENERATED',
+        entity_type='GeneratedReportArtifact',
+        entity_id=str(artifact.pk),
+        new_values_json={
+            'report_key': artifact.report_key,
+            'scope': artifact.scope,
+            'filename': artifact.filename,
+            'action_request_id': action_request.pk if action_request else None,
+        },
+        ip_address=_request_ip(request),
+        user_agent=(request.META.get('HTTP_USER_AGENT') or '')[:1000],
+    )
+    return artifact
+
+
+def _official_report_output(report_key, scope, user):
+    """Build a report file without changing records or completing a draft."""
+    output_scope = scope if scope in {'nursing', 'medical'} else None
+    user_label = _export_user_label(user)
+    if report_key == 'monthly_analytics':
+        filename_scope = output_scope or 'all_regulatory_offices'
+        return {
+            'title': 'Monthly analytics report',
+            'filename': f'ndoh_{filename_scope}_monthly_analytics_report.pdf',
+            'content': build_monthly_analytics_pdf(output_scope),
+            'content_type': 'application/pdf',
+            'freshness_scope': output_scope,
+        }
+    if report_key == 'yearly_analytics':
+        filename_scope = output_scope or 'all_regulatory_offices'
+        return {
+            'title': 'Yearly analytics report',
+            'filename': f'ndoh_{filename_scope}_yearly_analytics_report.pdf',
+            'content': build_yearly_analytics_pdf(output_scope),
+            'content_type': 'application/pdf',
+            'freshness_scope': output_scope,
+        }
+    if report_key == 'registered_nurses':
+        if output_scope == 'medical':
+            raise Http404('Registered nurses report is not available for the Medical Board scope')
+        return {
+            'title': 'Registered nurses report',
+            'filename': 'registered_nurses_analytics.xlsx',
+            'content': build_registered_nurses_excel(generated_by=user),
+            'content_type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'freshness_scope': 'nursing',
+        }
+    if report_key == 'financial_forecast':
+        filename_scope = output_scope or 'all_regulatory_offices'
+        return {
+            'title': 'Financial forecast report',
+            'filename': f'financial_forecast_{filename_scope}_report.pdf',
+            'content': build_financial_forecast_pdf(output_scope, generated_by=user_label),
+            'content_type': 'application/pdf',
+            'freshness_scope': output_scope,
+        }
+    if report_key == 'minister_brief':
+        _run_brief_generator('generate_minister_updated_brief_docx.py')
+        file_path = settings.BASE_DIR / 'docs' / 'NDOH_Regulatory_Bodies_Online_Workforce_System_Brief_Minister_Updated.docx'
+        return {
+            'title': 'Minister briefing',
+            'filename': file_path.name,
+            'content': file_path.read_bytes(),
+            'content_type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'freshness_scope': 'all',
+        }
+    if report_key == 'registrar_secretary_brief':
+        _run_brief_generator('generate_full_system_brief_docx.py')
+        file_path = settings.BASE_DIR / 'docs' / 'NDOH_Regulatory_Bodies_Online_Workforce_System_Brief.docx'
+        return {
+            'title': 'Registrar / Secretary briefing',
+            'filename': file_path.name,
+            'content': file_path.read_bytes(),
+            'content_type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'freshness_scope': 'all',
+        }
+    raise Http404('This report output is not available')
+
+
 @login_required
 @user_passes_test(_role_in('admin', 'registrar'))
 def generate_registered_nurses_pdf(request):
     if not can_access_staff_domain(request.user, 'nursing'):
         raise Http404("Report not available")
-    response = HttpResponse(content_type='application/pdf')
-    response['Content-Disposition'] = 'attachment; filename="registered_nurses.pdf"'
-
-    p = canvas.Canvas(response, pagesize=letter)
+    buffer = BytesIO()
+    p = canvas.Canvas(buffer, pagesize=letter)
     p.drawString(100, 750, "Registered Nurses")
 
     y = 720
@@ -10014,7 +10325,20 @@ def generate_registered_nurses_pdf(request):
             y = 750
 
     p.save()
-    mark_report_generated('registered_nurses', scope='nursing', user=request.user, output_label='registered_nurses.pdf')
+    content = buffer.getvalue()
+    filename = 'registered_nurses.pdf'
+    _store_generated_report(
+        request,
+        report_key='registered_nurses',
+        scope='nursing',
+        title='Registered nurses report',
+        filename=filename,
+        content=content,
+        content_type='application/pdf',
+    )
+    response = HttpResponse(content, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    mark_report_generated('registered_nurses', scope='nursing', user=request.user, output_label=filename)
     return response
 
 
@@ -10023,12 +10347,23 @@ def generate_registered_nurses_pdf(request):
 def export_registered_nurses_excel(request):
     if not can_access_staff_domain(request.user, 'nursing'):
         raise Http404("Report not available")
-    response = HttpResponse(
-        build_registered_nurses_excel(generated_by=request.user),
+    filename = 'registered_nurses_analytics.xlsx'
+    content = build_registered_nurses_excel(generated_by=request.user)
+    _store_generated_report(
+        request,
+        report_key='registered_nurses',
+        scope='nursing',
+        title='Registered nurses report',
+        filename=filename,
+        content=content,
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     )
-    response['Content-Disposition'] = 'attachment; filename="registered_nurses_analytics.xlsx"'
-    mark_report_generated('registered_nurses', scope='nursing', user=request.user, output_label='registered_nurses_analytics.xlsx')
+    response = HttpResponse(
+        content,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    mark_report_generated('registered_nurses', scope='nursing', user=request.user, output_label=filename)
     return response
 
 
@@ -10056,9 +10391,19 @@ def generate_csv_report(request, report_type):
         data = []
 
     df = pd.DataFrame(data)
-    response = HttpResponse(content_type='text/csv')
-    response['Content-Disposition'] = f'attachment; filename="{report_type}.csv"'
-    response.write(df.to_csv(index=False))
+    filename = f'{report_type}.csv'
+    content = df.to_csv(index=False).encode('utf-8')
+    _store_generated_report(
+        request,
+        report_key=report_type if report_type in {'workforce_summary', 'expiry_report', 'cpd_summary'} else 'workforce_summary',
+        scope='all',
+        title=report_type.replace('_', ' ').title(),
+        filename=filename,
+        content=content,
+        content_type='text/csv',
+    )
+    response = HttpResponse(content, content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response
 
 
@@ -10066,10 +10411,19 @@ def generate_csv_report(request, report_type):
 @user_passes_test(_role_in('admin', 'registrar'))
 def export_workforce_flow_pdf(request):
     scope = _analytics_scope_for_user(request.user, _analytics_export_scope(request))
-    response = HttpResponse(content_type='application/pdf')
     filename = f'ndoh_{scope}_monthly_analytics_report.pdf' if scope else 'ndoh_monthly_analytics_report.pdf'
+    content = build_monthly_analytics_pdf(scope)
+    _store_generated_report(
+        request,
+        report_key='monthly_analytics',
+        scope=scope,
+        title='Monthly analytics report',
+        filename=filename,
+        content=content,
+        content_type='application/pdf',
+    )
+    response = HttpResponse(content, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
-    response.write(build_monthly_analytics_pdf(scope))
     mark_report_generated('monthly_analytics', scope=scope, user=request.user, output_label=filename)
     return response
 
@@ -10079,8 +10433,18 @@ def export_workforce_flow_pdf(request):
 def export_monthly_analytics_excel(request):
     scope = _analytics_scope_for_user(request.user, _analytics_export_scope(request))
     filename = f'ndoh_{scope}_monthly_analytics_report.xlsx' if scope else 'ndoh_monthly_analytics_report.xlsx'
+    content = build_monthly_analytics_excel(scope)
+    _store_generated_report(
+        request,
+        report_key='monthly_analytics',
+        scope=scope,
+        title='Monthly analytics report',
+        filename=filename,
+        content=content,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
     response = HttpResponse(
-        build_monthly_analytics_excel(scope),
+        content,
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     )
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
@@ -10092,10 +10456,19 @@ def export_monthly_analytics_excel(request):
 @user_passes_test(_role_in('admin', 'registrar'))
 def export_monthly_analytics_pdf(request):
     scope = _analytics_scope_for_user(request.user, _analytics_export_scope(request))
-    response = HttpResponse(content_type='application/pdf')
     filename = f'ndoh_{scope}_monthly_analytics_report.pdf' if scope else 'ndoh_monthly_analytics_report.pdf'
+    content = build_monthly_analytics_pdf(scope)
+    _store_generated_report(
+        request,
+        report_key='monthly_analytics',
+        scope=scope,
+        title='Monthly analytics report',
+        filename=filename,
+        content=content,
+        content_type='application/pdf',
+    )
+    response = HttpResponse(content, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
-    response.write(build_monthly_analytics_pdf(scope))
     mark_report_generated('monthly_analytics', scope=scope, user=request.user, output_label=filename)
     return response
 
@@ -10105,8 +10478,18 @@ def export_monthly_analytics_pdf(request):
 def export_yearly_analytics_excel(request):
     scope = _analytics_scope_for_user(request.user, _analytics_export_scope(request))
     filename = f'ndoh_{scope}_yearly_analytics_report.xlsx' if scope else 'ndoh_yearly_analytics_report.xlsx'
+    content = build_yearly_analytics_excel(scope)
+    _store_generated_report(
+        request,
+        report_key='yearly_analytics',
+        scope=scope,
+        title='Yearly analytics report',
+        filename=filename,
+        content=content,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
     response = HttpResponse(
-        build_yearly_analytics_excel(scope),
+        content,
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     )
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
@@ -10118,10 +10501,19 @@ def export_yearly_analytics_excel(request):
 @user_passes_test(_role_in('admin', 'registrar'))
 def export_yearly_analytics_pdf(request):
     scope = _analytics_scope_for_user(request.user, _analytics_export_scope(request))
-    response = HttpResponse(content_type='application/pdf')
     filename = f'ndoh_{scope}_yearly_analytics_report.pdf' if scope else 'ndoh_yearly_analytics_report.pdf'
+    content = build_yearly_analytics_pdf(scope)
+    _store_generated_report(
+        request,
+        report_key='yearly_analytics',
+        scope=scope,
+        title='Yearly analytics report',
+        filename=filename,
+        content=content,
+        content_type='application/pdf',
+    )
+    response = HttpResponse(content, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
-    response.write(build_yearly_analytics_pdf(scope))
     mark_report_generated('yearly_analytics', scope=scope, user=request.user, output_label=filename)
     return response
 
@@ -10145,17 +10537,24 @@ def _run_brief_generator(script_name):
 def export_minister_brief_docx(request):
     _run_brief_generator('generate_minister_updated_brief_docx.py')
     file_path = settings.BASE_DIR / 'docs' / 'NDOH_Regulatory_Bodies_Online_Workforce_System_Brief_Minister_Updated.docx'
-    with open(file_path, 'rb') as handle:
-        response = HttpResponse(
-            handle.read(),
-            content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        )
-    response['Content-Disposition'] = 'attachment; filename="NDOH_Regulatory_Bodies_Online_Workforce_System_Brief_Minister_Updated.docx"'
+    filename = file_path.name
+    content = file_path.read_bytes()
+    _store_generated_report(
+        request,
+        report_key='minister_brief',
+        scope='all',
+        title='Minister briefing',
+        filename=filename,
+        content=content,
+        content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+    response = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
     mark_report_generated(
         'minister_brief',
         scope='all',
         user=request.user,
-        output_label='NDOH_Regulatory_Bodies_Online_Workforce_System_Brief_Minister_Updated.docx',
+        output_label=filename,
     )
     return response
 
@@ -10165,17 +10564,24 @@ def export_minister_brief_docx(request):
 def export_registrar_secretary_brief_docx(request):
     _run_brief_generator('generate_full_system_brief_docx.py')
     file_path = settings.BASE_DIR / 'docs' / 'NDOH_Regulatory_Bodies_Online_Workforce_System_Brief.docx'
-    with open(file_path, 'rb') as handle:
-        response = HttpResponse(
-            handle.read(),
-            content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        )
-    response['Content-Disposition'] = 'attachment; filename="NDOH_Regulatory_Bodies_Online_Workforce_System_Brief.docx"'
+    filename = file_path.name
+    content = file_path.read_bytes()
+    _store_generated_report(
+        request,
+        report_key='registrar_secretary_brief',
+        scope='all',
+        title='Registrar / Secretary briefing',
+        filename=filename,
+        content=content,
+        content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+    response = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
     mark_report_generated(
         'registrar_secretary_brief',
         scope='all',
         user=request.user,
-        output_label='NDOH_Regulatory_Bodies_Online_Workforce_System_Brief.docx',
+        output_label=filename,
     )
     return response
 
@@ -10211,13 +10617,23 @@ def export_financial_forecast_excel_view(request):
     scope = _financial_scope_for_user(request.user, request.GET.get("office"))
     content = build_financial_forecast_excel(scope, generated_by=_export_user_label(request.user))
     _log_financial_export(request, "excel", scope)
+    filename_scope = scope or "all_regulatory_offices"
+    filename = f'financial_forecast_{filename_scope}_report.xlsx'
+    _store_generated_report(
+        request,
+        report_key='financial_forecast',
+        scope=scope,
+        title='Financial forecast report',
+        filename=filename,
+        content=content,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
     response = HttpResponse(
         content,
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
-    filename_scope = scope or "all_regulatory_offices"
-    response["Content-Disposition"] = f'attachment; filename="financial_forecast_{filename_scope}_report.xlsx"'
-    mark_report_generated('financial_forecast', scope=scope, user=request.user, output_label=f'financial_forecast_{filename_scope}_report.xlsx')
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    mark_report_generated('financial_forecast', scope=scope, user=request.user, output_label=filename)
     return response
 
 
@@ -10227,10 +10643,20 @@ def export_financial_forecast_pdf_view(request):
     scope = _financial_scope_for_user(request.user, request.GET.get("office"))
     content = build_financial_forecast_pdf(scope, generated_by=_export_user_label(request.user))
     _log_financial_export(request, "pdf", scope)
-    response = HttpResponse(content, content_type="application/pdf")
     filename_scope = scope or "all_regulatory_offices"
-    response["Content-Disposition"] = f'attachment; filename="financial_forecast_{filename_scope}_report.pdf"'
-    mark_report_generated('financial_forecast', scope=scope, user=request.user, output_label=f'financial_forecast_{filename_scope}_report.pdf')
+    filename = f'financial_forecast_{filename_scope}_report.pdf'
+    _store_generated_report(
+        request,
+        report_key='financial_forecast',
+        scope=scope,
+        title='Financial forecast report',
+        filename=filename,
+        content=content,
+        content_type='application/pdf',
+    )
+    response = HttpResponse(content, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    mark_report_generated('financial_forecast', scope=scope, user=request.user, output_label=filename)
     return response
 
 
@@ -10240,13 +10666,23 @@ def export_financial_forecast_docx_view(request):
     scope = _financial_scope_for_user(request.user, request.GET.get("office"))
     content = build_financial_forecast_docx(scope, generated_by=_export_user_label(request.user))
     _log_financial_export(request, "docx", scope)
+    filename_scope = scope or "all_regulatory_offices"
+    filename = f'financial_forecast_{filename_scope}_report.docx'
+    _store_generated_report(
+        request,
+        report_key='financial_forecast',
+        scope=scope,
+        title='Financial forecast report',
+        filename=filename,
+        content=content,
+        content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
     response = HttpResponse(
         content,
         content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
-    filename_scope = scope or "all_regulatory_offices"
-    response["Content-Disposition"] = f'attachment; filename="financial_forecast_{filename_scope}_report.docx"'
-    mark_report_generated('financial_forecast', scope=scope, user=request.user, output_label=f'financial_forecast_{filename_scope}_report.docx')
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    mark_report_generated('financial_forecast', scope=scope, user=request.user, output_label=filename)
     return response
 
 
@@ -10257,6 +10693,7 @@ def staff_ai_assistant(request):
         messages.warning(request, "Finance Officer access is limited to Workforce Flow and Financial Forecast until elevated access is approved.")
         return redirect('financial_forecast_dashboard')
     context = build_staff_ai_context(request.user)
+    context['can_generate_reports_directly'] = _can_generate_ai_report_directly(request.user)
     context['can_review_medical_ai_feedback'] = _can_review_medical_ai_feedback(request.user)
     if context['can_review_medical_ai_feedback']:
         context['medical_ai_feedback_pending_count'] = AssistantFeedback.objects.filter(
@@ -10265,6 +10702,672 @@ def staff_ai_assistant(request):
             review_status='pending',
         ).count()
     return render(request, 'dashboard/staff_ai_assistant.html', context)
+
+
+def _can_generate_ai_report_directly(user):
+    """Registrars may generate read-only reports in their own approved scope."""
+    return (
+        getattr(user, 'role', '') in {'admin', 'registrar'}
+        and can_manage_regulatory_operations(user)
+        and staff_ai_authorised_scope(user) in {'all', 'nursing', 'medical'}
+    )
+
+
+def _staff_ai_action_request_queryset(user):
+    scope = staff_ai_authorised_scope(user)
+    queryset = AIAssistantActionRequest.objects.select_related(
+        "requested_by",
+        "reviewed_by",
+        "practicing_record",
+        "source_message",
+    )
+    if scope == "all":
+        return queryset
+    if scope in {"nursing", "medical"}:
+        return queryset.filter(scope=scope)
+    return queryset.none()
+
+
+def _staff_ai_audit_metadata(request):
+    forwarded = str(request.META.get("HTTP_X_FORWARDED_FOR", "") or "").split(",")[0].strip()
+    return {
+        "ip_address": forwarded or request.META.get("REMOTE_ADDR") or None,
+        "user_agent": request.META.get("HTTP_USER_AGENT", ""),
+    }
+
+
+def _audit_staff_ai_action_request(request, action, item, old_values, new_values):
+    """Write an operation audit without placing names or private fields in it."""
+    AuditLog.objects.create(
+        actor=request.user if request.user.is_authenticated else None,
+        action=action,
+        entity_type="AIAssistantActionRequest",
+        entity_id=str(item.pk),
+        old_values_json=old_values,
+        new_values_json=new_values,
+        **_staff_ai_audit_metadata(request),
+    )
+
+
+def _staff_ai_action_payload(request):
+    try:
+        payload = json.loads(request.body.decode("utf-8")) if request.content_type == "application/json" else request.POST
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    return payload if isinstance(payload, dict) or hasattr(payload, "get") else None
+
+
+@login_required
+@user_passes_test(_can_generate_ai_report_directly)
+@require_POST
+def staff_ai_generate_report_directly(request):
+    """Create a read-only report immediately for an authorised Registrar.
+
+    Licence, record, payment, and notification drafts deliberately do not use
+    this path. They remain in the approval queue and established workflows.
+    """
+    payload = _staff_ai_action_payload(request)
+    if payload is None:
+        return JsonResponse({'error': 'Invalid report request.'}, status=400)
+    report_key = str(payload.get('report_key', '')).strip()
+    if report_key not in REPORT_DRAFT_OPTIONS:
+        return JsonResponse({'error': 'Choose a recognised report type.'}, status=400)
+
+    scope = staff_ai_authorised_scope(request.user)
+    try:
+        output = _official_report_output(report_key, scope, request.user)
+    except RuntimeError:
+        return JsonResponse({
+            'error': 'The report could not be generated. No report was saved; please try again or contact the System Admin.',
+        }, status=500)
+
+    artifact = _store_generated_report(
+        request,
+        report_key=report_key,
+        scope=scope,
+        title=output['title'],
+        filename=output['filename'],
+        content=output['content'],
+        content_type=output['content_type'],
+    )
+    mark_report_generated(
+        report_key,
+        scope=output['freshness_scope'],
+        user=request.user,
+        output_label=artifact.filename,
+    )
+    AuditLog.objects.create(
+        actor=request.user,
+        action='AI_REPORT_GENERATED_DIRECT',
+        entity_type='GeneratedReportArtifact',
+        entity_id=str(artifact.pk),
+        new_values_json={
+            'report_key': artifact.report_key,
+            'scope': artifact.scope,
+            'source_message_id': str(payload.get('assistant_message_id') or ''),
+        },
+        **_staff_ai_audit_metadata(request),
+    )
+    return JsonResponse({
+        'ok': True,
+        'report_id': artifact.pk,
+        'report_url': reverse('generated_report_detail', args=[artifact.pk]),
+        'reports_url': reverse('generated_report_list'),
+        'message': 'Report generated, saved, and ready to view.',
+    })
+
+
+@login_required
+@user_passes_test(_role_in('admin', 'registrar', 'reviewer'))
+@require_POST
+def staff_ai_action_request_create(request):
+    """Save a Staff AI proposal for human review; never perform the proposal."""
+    if is_finance_reviewer(request.user):
+        return JsonResponse({'error': 'Finance Officer access is limited to approved finance workflows.'}, status=403)
+    scope = staff_ai_authorised_scope(request.user)
+    if scope not in {'all', 'nursing', 'medical'}:
+        return JsonResponse({'error': 'This account is not authorised to submit Staff AI operation drafts.'}, status=403)
+    payload = _staff_ai_action_payload(request)
+    if payload is None:
+        return JsonResponse({'error': 'Invalid action-draft payload.'}, status=400)
+
+    action_type = str(payload.get('action_type', '')).strip()
+    if action_type == 'report_draft' and _can_generate_ai_report_directly(request.user):
+        return JsonResponse({
+            'error': 'As an authorised Registrar, generate this read-only report directly from the Staff AI response.',
+        }, status=409)
+    source_message = None
+    try:
+        source_message_id = int(payload.get('assistant_message_id') or 0)
+    except (TypeError, ValueError):
+        source_message_id = 0
+    if source_message_id:
+        source_message = AssistantMessage.objects.filter(
+            pk=source_message_id,
+            role='assistant',
+            conversation__assistant_kind='staff_assistant',
+            conversation__user=request.user,
+        ).first()
+
+    item_kwargs = {
+        'action_type': action_type,
+        'scope': scope,
+        'requested_by': request.user,
+        'source_message': source_message,
+        'status': AIAssistantActionRequest.STATUS_SUBMITTED,
+    }
+    if action_type == 'licence_update':
+        try:
+            record_id = int(payload.get('record_id') or 0)
+        except (TypeError, ValueError):
+            record_id = 0
+        proposed_record_type = str(payload.get('proposed_record_type', '')).strip()
+        record = scoped_practicing_record_for_user(request.user, record_id)
+        if not record:
+            return JsonResponse({'error': 'The selected record is unavailable in your authorised office scope.'}, status=404)
+        if proposed_record_type not in LIFECYCLE_RECORD_TYPES:
+            return JsonResponse({'error': 'Choose a valid provisional, full-licence, temporary, or ATP stage.'}, status=400)
+        draft = licence_update_draft(record, proposed_record_type, scope)
+        if not draft:
+            return JsonResponse({'error': 'The selected record is already at that stage or cannot use this draft.'}, status=400)
+        item_kwargs.update({
+            'title': draft['title'],
+            'summary': draft['summary'],
+            'action_payload': {
+                'current_record_type': draft['current_record_type'],
+                'proposed_record_type': draft['proposed_record_type'],
+                'current_stage': draft['current_stage'],
+                'proposed_stage': draft['proposed_stage'],
+            },
+            'practicing_record': record,
+        })
+    elif action_type == 'task_routing':
+        route = str(payload.get('route', '')).strip()
+        if route not in TASK_ROUTE_OPTIONS:
+            return JsonResponse({'error': 'Choose a valid staff task route.'}, status=400)
+        draft = task_routing_draft(route, scope)
+        item_kwargs.update({
+            'title': draft['title'],
+            'summary': draft['summary'],
+            'action_payload': {'route': draft['route']},
+        })
+    elif action_type == 'report_draft':
+        report_key = str(payload.get('report_key', '')).strip()
+        if report_key not in REPORT_DRAFT_OPTIONS:
+            return JsonResponse({'error': 'Choose a valid report draft type.'}, status=400)
+        draft = report_draft(report_key, scope)
+        item_kwargs.update({
+            'title': draft['title'],
+            'summary': draft['summary'],
+            'action_payload': {
+                'report_key': draft['report_key'],
+                'report_label': draft['report_label'],
+                'freshness': draft['freshness'],
+            },
+        })
+    else:
+        return JsonResponse({'error': 'Unsupported Staff AI action-draft type.'}, status=400)
+
+    item = AIAssistantActionRequest.objects.create(**item_kwargs)
+    _audit_staff_ai_action_request(
+        request,
+        'AI_ACTION_REQUEST_SUBMITTED',
+        item,
+        {},
+        {
+            'action_type': item.action_type,
+            'scope': item.scope,
+            'status': item.status,
+            'practicing_record_id': item.practicing_record_id,
+        },
+    )
+    return JsonResponse({
+        'ok': True,
+        'request_id': item.pk,
+        'status': item.get_status_display(),
+        'queue_url': reverse('staff_ai_action_request_queue'),
+        'message': 'The AI draft is in the Action Review Queue. As the signed-in Registrar, you can review it there; no record, licence, payment, notification, or report was changed.',
+    }, status=201)
+
+
+@login_required
+@user_passes_test(_role_in('admin', 'registrar', 'reviewer'))
+def staff_ai_action_request_queue(request):
+    if is_finance_reviewer(request.user):
+        raise Http404('Staff AI action requests are not available for Finance Officer accounts')
+    scope = staff_ai_authorised_scope(request.user)
+    if scope not in {'all', 'nursing', 'medical'}:
+        raise Http404('Staff AI action requests are not available for this account')
+    queryset = _staff_ai_action_request_queryset(request.user).prefetch_related('generated_reports')
+    status_filter = str(request.GET.get('status', '')).strip()
+    valid_statuses = {value for value, _label in AIAssistantActionRequest.STATUS_CHOICES}
+    if status_filter in valid_statuses:
+        queryset = queryset.filter(status=status_filter)
+
+    can_review = can_manage_regulatory_operations(request.user)
+    can_generate_report = getattr(request.user, 'role', '') in {'admin', 'registrar'}
+    action_rows = []
+    for item in queryset[:200]:
+        generated_report = next(iter(item.generated_reports.all()), None)
+        record_url = ''
+        if item.action_type == 'licence_update' and item.practicing_record_id:
+            try:
+                record_url = reverse('record_update', args=['practicinglicenserecord', item.practicing_record_id])
+            except Exception:
+                record_url = ''
+        action_rows.append({
+            'item': item,
+            'record_url': record_url,
+            'generated_report': generated_report,
+            'report_generation_url': (
+                reverse('staff_ai_action_request_generate_report', args=[item.pk])
+                if can_generate_report
+                and item.action_type == 'report_draft'
+                and item.status == AIAssistantActionRequest.STATUS_APPROVED
+                else ''
+            ),
+        })
+    return render(request, 'dashboard/staff_ai_action_request_queue.html', {
+        'scope_label': staff_ai_scope_label(scope),
+        'action_rows': action_rows,
+        'status_filter': status_filter,
+        'status_options': AIAssistantActionRequest.STATUS_CHOICES,
+        'can_review_action_requests': can_review,
+        'can_generate_report': can_generate_report,
+    })
+
+
+@login_required
+def generated_report_list(request):
+    reports = _generated_report_queryset_for_user(request.user)[:200]
+    return render(request, 'dashboard/generated_report_list.html', {
+        'reports': reports,
+        'report_scope': staff_ai_scope_label(staff_ai_authorised_scope(request.user)),
+    })
+
+
+@login_required
+def generated_report_detail(request, report_id):
+    report = get_object_or_404(_generated_report_queryset_for_user(request.user), pk=report_id)
+    return render(request, 'dashboard/generated_report_detail.html', {
+        'report': report,
+        'preview_url': reverse('generated_report_file', args=[report.pk]) if report.is_previewable else '',
+    })
+
+
+@login_required
+def generated_report_file(request, report_id):
+    report = get_object_or_404(_generated_report_queryset_for_user(request.user), pk=report_id)
+    if not report.file:
+        raise Http404('The saved report file is unavailable')
+    response = FileResponse(
+        report.file.open('rb'),
+        as_attachment=not report.is_previewable,
+        filename=report.filename,
+        content_type=report.content_type,
+    )
+    # The platform defaults to DENY framing.  A saved PDF is only embedded in
+    # its own authenticated report-detail page, so SAMEORIGIN permits that
+    # preview without allowing another website to frame the file.
+    response['X-Frame-Options'] = 'SAMEORIGIN'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+def _workspace_url(url_name):
+    try:
+        return reverse(url_name)
+    except NoReverseMatch:
+        return ''
+
+
+@login_required
+def scope_workspace(request):
+    """A clear, role-scoped landing page for newly created accounts."""
+    user = request.user
+    role = getattr(user, 'role', '')
+    applicant_roles = {'nurse', 'nurse_aide', 'graduand', 'student', 'doctor', 'chw'}
+    if role in {'doctor', 'chw'}:
+        scope = 'Medical Board'
+        overview = 'Your Medical Board account only shows your own registration, applications, receipts, and profile.'
+        dashboard_name = 'doctor_dashboard' if role == 'doctor' else 'chw_dashboard'
+        role_label = 'Medical Board applicant'
+    elif role in {'nurse', 'nurse_aide', 'graduand', 'student'}:
+        scope = 'Nursing Council'
+        overview = 'Your Nursing Council account only shows your own registration, applications, receipts, and profile.'
+        dashboard_name = {
+            'nurse': 'nurse_dashboard',
+            'nurse_aide': 'nurse_aide_dashboard',
+            'graduand': 'student_dashboard',
+            'student': 'student_dashboard',
+        }[role]
+        role_label = 'Nursing Council applicant'
+    elif role == 'board_member':
+        scope = 'Nursing Council Board'
+        overview = 'Your board workspace contains only governance information, papers, meetings, and decisions assigned to your role.'
+        dashboard_name = 'board_nursing_dashboard'
+        role_label = 'Board member'
+    elif role in {'admin', 'registrar', 'reviewer'}:
+        staff_scope = staff_ai_authorised_scope(user)
+        scope = staff_ai_scope_label(staff_scope)
+        overview = 'Your staff workspace is permission-scoped. Operational changes remain available only to authorised roles and are audited.'
+        if role == 'admin':
+            dashboard_name = 'admin_dashboard'
+        elif staff_scope == 'medical':
+            dashboard_name = 'medical_board_portal'
+        elif staff_scope == 'nursing':
+            dashboard_name = 'nursing_council_portal'
+        else:
+            dashboard_name = 'advanced_dashboard'
+        role_label = user.get_role_display()
+    else:
+        scope = 'Registry'
+        overview = 'Your workspace shows only the information and next steps available to your account.'
+        dashboard_name = 'viewer_dashboard'
+        role_label = user.get_role_display() if hasattr(user, 'get_role_display') else 'User'
+
+    next_name = get_next_url_name_for_role(role) if role in applicant_roles else dashboard_name
+    requested_next = str(request.GET.get('continue', '')).strip()
+    if requested_next == next_name:
+        next_name = requested_next
+    next_url = _workspace_url(next_name) or _workspace_url(dashboard_name)
+    profile_url = _workspace_url('user_profile')
+    dashboard_url = _workspace_url(dashboard_name)
+
+    cards = [
+        {
+            'title': 'My dashboard',
+            'description': 'Open the dashboard designed for your role and scope.',
+            'url': _workspace_url(dashboard_name),
+            'icon': 'fas fa-gauge-high',
+        },
+        {
+            'title': 'My profile',
+            'description': 'Review your account details, linked record status, and access information.',
+            'url': _workspace_url('user_profile'),
+            'icon': 'fas fa-user-circle',
+        },
+    ]
+    if role in applicant_roles:
+        cards.insert(0, {
+            'title': 'Continue my registration',
+            'description': 'Open the correct form for your registration pathway.',
+            'url': next_url,
+            'icon': 'fas fa-clipboard-check',
+        })
+    elif role in {'admin', 'registrar', 'reviewer'}:
+        cards.append(
+            {
+                'title': 'My reports',
+                'description': 'View and download saved reports that are available in your scope.',
+                'url': _workspace_url('generated_report_list'),
+                'icon': 'fas fa-folder-open',
+            }
+        )
+        if staff_ai_authorised_scope(user) in {'all', 'nursing', 'medical'} and not is_finance_reviewer(user):
+            cards.append({
+                'title': 'Staff action queue',
+                'description': 'Review AI-prepared drafts and follow the official workflow.',
+                'url': _workspace_url('staff_ai_action_request_queue'),
+                'icon': 'fas fa-list-check',
+            })
+
+    if role in applicant_roles:
+        pathway_label = {
+            'nurse': 'Nursing Council provisional-licence application',
+            'nurse_aide': 'Nursing Council full-licence application',
+            'graduand': 'Nursing Council graduand pathway',
+            'student': 'Nursing Council graduand pathway',
+            'doctor': 'Medical Board registration application',
+            'chw': 'Community Health Worker registration application',
+        }[role]
+        workspace_steps = [
+            {
+                'number': 1,
+                'title': 'Check your account details',
+                'description': 'Confirm your legal name, email address, registration or licence number, and profile information before submitting an application.',
+                'url': profile_url,
+                'action_label': 'Review my profile',
+                'icon': 'fas fa-user-check',
+            },
+            {
+                'number': 2,
+                'title': f'Complete your {pathway_label}',
+                'description': 'Use the form assigned to your account type. Enter only accurate information and save a copy of supporting evidence.',
+                'url': next_url,
+                'action_label': 'Open my application',
+                'icon': 'fas fa-clipboard-list',
+            },
+            {
+                'number': 3,
+                'title': 'Upload required evidence',
+                'description': 'Attach clear identity, qualification, registration, and other documents requested by the form. PDF and image requirements are shown beside each field.',
+                'url': next_url,
+                'action_label': 'Continue to documents',
+                'icon': 'fas fa-file-arrow-up',
+            },
+            {
+                'number': 4,
+                'title': 'Submit payment evidence when requested',
+                'description': 'After paying the applicable fee, upload the official receipt or payment evidence from your own dashboard. Do not send payment details through the AI assistant.',
+                'url': dashboard_url,
+                'action_label': 'Open my dashboard',
+                'icon': 'fas fa-receipt',
+            },
+            {
+                'number': 5,
+                'title': 'Track the registrar decision',
+                'description': 'Use your dashboard to see application status, requests for missing information, receipts, and approved outcomes. Only the Registrar can make the regulatory decision.',
+                'url': dashboard_url,
+                'action_label': 'View my status',
+                'icon': 'fas fa-circle-check',
+            },
+        ]
+    elif role in {'admin', 'registrar', 'reviewer'}:
+        office_dashboard_label = 'Open the office dashboard'
+        workspace_steps = [
+            {
+                'number': 1,
+                'title': 'Confirm your office scope',
+                'description': f'You are working in the {scope} scope. Use My Profile to request a correction before accessing a different office.',
+                'url': profile_url,
+                'action_label': 'Review my scope',
+                'icon': 'fas fa-user-shield',
+            },
+            {
+                'number': 2,
+                'title': 'Start from your scoped dashboard',
+                'description': 'Review official workload, application signals, and notices for your assigned office before taking any action.',
+                'url': dashboard_url,
+                'action_label': office_dashboard_label,
+                'icon': 'fas fa-gauge-high',
+            },
+            {
+                'number': 3,
+                'title': 'Find the correct record or application',
+                'description': 'Use Registry Search and verify identifiers, documents, and history before opening an official workflow.',
+                'url': _workspace_url('dashboard_search'),
+                'action_label': 'Open Registry Search',
+                'icon': 'fas fa-magnifying-glass',
+            },
+            {
+                'number': 4,
+                'title': 'Use the authorised workflow',
+                'description': 'Use Records Hub, review queues, and official forms for any licence, record, payment, notification, or decision. Every material action is permission-scoped and audited.',
+                'url': _workspace_url('records_home') if can_manage_regulatory_operations(user) else _workspace_url('review_centre'),
+                'action_label': 'Open my workflow',
+                'icon': 'fas fa-list-check',
+            },
+            {
+                'number': 5,
+                'title': 'Use reports and AI safely',
+                'description': 'Registrars can generate read-only scoped reports directly from Staff AI. AI never changes operational data; report files remain in My Reports.',
+                'url': _workspace_url('staff_ai_assistant') if not is_finance_reviewer(user) else _workspace_url('generated_report_list'),
+                'action_label': 'Open Staff AI and reports',
+                'icon': 'fas fa-robot',
+            },
+        ]
+    elif role == 'board_member':
+        workspace_steps = [
+            {
+                'number': 1,
+                'title': 'Confirm your board profile',
+                'description': 'Check your account and governance role before accessing board information.',
+                'url': profile_url,
+                'action_label': 'Review my profile',
+                'icon': 'fas fa-user-shield',
+            },
+            {
+                'number': 2,
+                'title': 'Open the board dashboard',
+                'description': 'Review the governance dashboard, agenda, meeting dates, and assigned decision items.',
+                'url': dashboard_url,
+                'action_label': 'Open board dashboard',
+                'icon': 'fas fa-landmark',
+            },
+            {
+                'number': 3,
+                'title': 'Review papers and decisions',
+                'description': 'Use the Board Papers and Decision Queue tools. Board access does not grant registrar record-editing permissions.',
+                'url': _workspace_url('board_nursing_papers'),
+                'action_label': 'Open board papers',
+                'icon': 'fas fa-folder-open',
+            },
+        ]
+    else:
+        workspace_steps = [
+            {
+                'number': 1,
+                'title': 'Check your account profile',
+                'description': 'Review your account details and assigned access scope.',
+                'url': profile_url,
+                'action_label': 'Review my profile',
+                'icon': 'fas fa-user-circle',
+            },
+            {
+                'number': 2,
+                'title': 'Open your dashboard',
+                'description': 'Use only the dashboard functions visible to your account.',
+                'url': dashboard_url,
+                'action_label': 'Open my dashboard',
+                'icon': 'fas fa-gauge-high',
+            },
+        ]
+
+    return render(request, 'dashboard/scope_workspace.html', {
+        'workspace_scope': scope,
+        'workspace_overview': overview,
+        'workspace_role_label': role_label,
+        'workspace_cards': [card for card in cards if card['url']],
+        'workspace_steps': [step for step in workspace_steps if step['url']],
+        'primary_next_url': next_url,
+        'primary_next_label': 'Continue my registration' if role in applicant_roles else 'Open my dashboard',
+    })
+
+
+@login_required
+@user_passes_test(_role_in('admin', 'registrar'))
+@require_POST
+def staff_ai_action_request_generate_report(request, request_id):
+    """Generate one approved AI report into the governed report library."""
+    item = get_object_or_404(
+        _staff_ai_action_request_queryset(request.user),
+        pk=request_id,
+        action_type='report_draft',
+    )
+    if item.status != AIAssistantActionRequest.STATUS_APPROVED:
+        messages.error(request, 'Only an approved report draft can be generated.')
+        return redirect('staff_ai_action_request_queue')
+
+    existing_report = item.generated_reports.first()
+    if existing_report:
+        messages.info(request, 'This approved report was already generated and saved.')
+        return redirect('generated_report_detail', report_id=existing_report.pk)
+
+    report_key = str((item.action_payload or {}).get('report_key', '')).strip()
+    if report_key not in REPORT_DRAFT_OPTIONS:
+        messages.error(request, 'This report draft has no recognised output type.')
+        return redirect('staff_ai_action_request_queue')
+
+    try:
+        output = _official_report_output(report_key, item.scope, request.user)
+    except RuntimeError:
+        messages.error(request, 'The report could not be generated. No report was saved; please try again or contact the System Admin.')
+        return redirect('staff_ai_action_request_queue')
+
+    artifact = _store_generated_report(
+        request,
+        report_key=report_key,
+        scope=item.scope,
+        title=output['title'],
+        filename=output['filename'],
+        content=output['content'],
+        content_type=output['content_type'],
+        action_request=item,
+    )
+    old_values = {'status': item.status, 'completed_at': item.completed_at.isoformat() if item.completed_at else ''}
+    item.status = AIAssistantActionRequest.STATUS_COMPLETED
+    item.save()
+    mark_report_generated(
+        report_key,
+        scope=output['freshness_scope'],
+        user=request.user,
+        output_label=artifact.filename,
+    )
+    _audit_staff_ai_action_request(
+        request,
+        'AI_ACTION_REQUEST_COMPLETED',
+        item,
+        old_values,
+        {
+            'status': item.status,
+            'completed_at': item.completed_at.isoformat() if item.completed_at else '',
+            'generated_report_id': artifact.pk,
+            'generated_report_filename': artifact.filename,
+        },
+    )
+    messages.success(request, 'Approved report generated, saved, and ready to view or download.')
+    return redirect('generated_report_detail', report_id=artifact.pk)
+
+
+@login_required
+@user_passes_test(can_manage_regulatory_operations)
+@require_POST
+def staff_ai_action_request_review(request, request_id):
+    item = get_object_or_404(_staff_ai_action_request_queryset(request.user), pk=request_id)
+    requested_action = str(request.POST.get('action', '')).strip()
+    allowed_transitions = {
+        'approved': {AIAssistantActionRequest.STATUS_DRAFT, AIAssistantActionRequest.STATUS_SUBMITTED},
+        'rejected': {AIAssistantActionRequest.STATUS_DRAFT, AIAssistantActionRequest.STATUS_SUBMITTED},
+        'completed': {AIAssistantActionRequest.STATUS_APPROVED},
+    }
+    if requested_action not in allowed_transitions or item.status not in allowed_transitions[requested_action]:
+        messages.error(request, 'That Staff AI action request cannot make the requested transition.')
+        return redirect('staff_ai_action_request_queue')
+
+    old_values = {'status': item.status, 'reviewer_notes': item.reviewer_notes}
+    item.status = requested_action
+    item.reviewed_by = request.user
+    item.reviewed_at = timezone.now()
+    item.reviewer_notes = ' '.join(str(request.POST.get('reviewer_notes', '')).split())[:1200]
+    item.save()
+    _audit_staff_ai_action_request(
+        request,
+        f"AI_ACTION_REQUEST_{requested_action.upper()}",
+        item,
+        old_values,
+        {'status': item.status, 'reviewer_notes': item.reviewer_notes},
+    )
+    if requested_action == 'approved':
+        messages.success(
+            request,
+            'AI action request approved for staff follow-up. Approval did not change any licence, record, payment, notification, or report.',
+        )
+    elif requested_action == 'completed':
+        messages.success(request, 'AI action request marked complete after the separate staff workflow was completed.')
+    else:
+        messages.success(request, 'AI action request rejected. No operational data was changed.')
+    return redirect('staff_ai_action_request_queue')
 
 
 @login_required
@@ -10664,6 +11767,121 @@ def nursing_council_board_portal(request):
     if request.method == "POST":
         return _handle_nursing_board_portal_post(request)
     return redirect('board_nursing_dashboard')
+
+
+def _nursing_atp_collection_receipt_queryset():
+    """Restrict optional receipt selection to receipts within Nursing scope."""
+    return Receipt.objects.filter(
+        Q(application__form_code__istartswith="NC")
+        | Q(application__form_code__istartswith="G")
+        | Q(
+            application__isnull=True,
+            payer_content_type__model__in={
+                "nursingprofessional",
+                "midwife",
+                "nurseaide",
+                "healthstudent",
+            },
+        )
+    ).order_by("-receipt_date", "-transaction_date")
+
+
+@login_required
+def atp_collection_register(request, entry_id=None):
+    """Digital ATP collection book based on the Nursing Council paper ledger."""
+    if not is_nursing_council_staff(request.user):
+        return HttpResponseForbidden("You do not have access to the Nursing Council ATP collection register.")
+
+    entries = ATPLicenceCollectionRegister.objects.select_related(
+        "practicing_record", "receipt", "created_by",
+    ).filter(
+        practicing_record__record_type="practicing_license",
+        practicing_record__target_model__in={
+            "nursingprofessional", "midwife", "nurseaide", "healthstudent",
+        },
+    )
+    entry = get_object_or_404(entries, pk=entry_id) if entry_id else None
+    can_manage_register = can_manage_regulatory_operations(request.user)
+    receipt_queryset = _nursing_atp_collection_receipt_queryset()
+
+    if request.method == "POST":
+        if not can_manage_register:
+            return HttpResponseForbidden("Your role can view the ATP collection register but cannot add or edit entries.")
+        form = ATPLicenceCollectionRegisterForm(
+            request.POST,
+            request.FILES,
+            instance=entry,
+            receipt_queryset=receipt_queryset,
+        )
+        if form.is_valid():
+            with transaction.atomic():
+                register_entry = form.save(commit=False)
+                is_new = register_entry.pk is None
+                if is_new:
+                    register_entry.register_year = register_entry.date_collected.year
+                    latest_entry = ATPLicenceCollectionRegister.objects.select_for_update().filter(
+                        register_year=register_entry.register_year,
+                    ).order_by("-entry_number").first()
+                    register_entry.entry_number = (latest_entry.entry_number if latest_entry else 0) + 1
+                    register_entry.created_by = request.user
+                register_entry.save()
+                AuditLog.objects.create(
+                    actor=request.user,
+                    action=("ATP_COLLECTION_REGISTERED" if is_new else "ATP_COLLECTION_REGISTER_UPDATED"),
+                    entity_type="ATPLicenceCollectionRegister",
+                    entity_id=str(register_entry.pk),
+                    new_values_json={
+                        "register_year": register_entry.register_year,
+                        "entry_number": register_entry.entry_number,
+                        "practicing_record_id": register_entry.practicing_record_id,
+                        "applicant_name": register_entry.applicant_name,
+                        "date_collected": register_entry.date_collected.isoformat(),
+                    },
+                    ip_address=(request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip() or request.META.get("REMOTE_ADDR") or None),
+                    user_agent=request.META.get("HTTP_USER_AGENT", ""),
+                )
+            messages.success(
+                request,
+                f"ATP collection register entry {register_entry.register_year}-{register_entry.entry_number} saved.",
+            )
+            return redirect("atp_collection_register")
+    else:
+        initial = {}
+        selected_record_id = request.GET.get("record", "").strip()
+        if not entry and selected_record_id.isdigit():
+            record = PracticingLicenseRecord.objects.filter(
+                pk=int(selected_record_id),
+                record_type="practicing_license",
+                target_model__in={"nursingprofessional", "midwife", "nurseaide", "healthstudent"},
+            ).first()
+            if record and not hasattr(record, "atp_collection_register_entry"):
+                initial = {
+                    "practicing_record": record.pk,
+                    "applicant_name": record.full_name,
+                    "hospital_clinic_or_institution": record.workplace_address or record.institution_name,
+                    "collected_by": record.full_name,
+                }
+        form = ATPLicenceCollectionRegisterForm(
+            instance=entry,
+            initial=initial,
+            receipt_queryset=receipt_queryset,
+        )
+
+    query = request.GET.get("q", "").strip()
+    if query:
+        entries = entries.filter(
+            Q(applicant_name__icontains=query)
+            | Q(collected_by__icontains=query)
+            | Q(practicing_record__registration_no__icontains=query)
+            | Q(practicing_record__practitioner_number__icontains=query)
+        )
+    return render(request, "dashboard/atp_collection_register.html", {
+        "form": form,
+        "entries": entries[:250],
+        "editing_entry": entry,
+        "can_manage_atp_collection_register": can_manage_register,
+        "search_query": query,
+    })
 
 
 @login_required
@@ -11656,26 +12874,11 @@ def _nursing_analytics_snapshot_search(query, limit=30):
 
 
 def _nursing_analytics_pathway_queryset(fact):
-    queryset = NursingLifecycleFact.objects.filter(snapshot=fact.snapshot)
-    if fact.person_group_key:
-        queryset = queryset.filter(person_group_key=fact.person_group_key)
-    elif fact.registration_link_key:
-        queryset = queryset.filter(registration_link_key=fact.registration_link_key)
-    elif fact.registration_no:
-        queryset = queryset.filter(
-            Q(registration_no=fact.registration_no)
-            | Q(practitioner_no=fact.registration_no)
-            | Q(registration_link_key=fact.registration_no)
-        )
-    elif fact.practitioner_no:
-        queryset = queryset.filter(
-            Q(practitioner_no=fact.practitioner_no)
-            | Q(registration_no=fact.practitioner_no)
-            | Q(registration_link_key=fact.practitioner_no)
-        )
-    else:
-        queryset = queryset.filter(pk=fact.pk)
-    return queryset.order_by("lifecycle_order", "cycle_year", "event_date", "record_id")
+    # The source workbook can split one practitioner into separate person-group
+    # keys (for example, an ATP row with a newly supplied date of birth).  The
+    # helper keeps the source facts immutable and bridges only exact
+    # registration/practitioner identifiers for this review display.
+    return pathway_facts_for_fact(fact)
 
 
 def _nursing_analytics_pathway_index_for_fact(fact):
@@ -11747,12 +12950,24 @@ def nursing_analytics_fact_detail(request, fact_id):
             if value not in ("", None, [])
         ]
 
+    pathway_facts = list(_nursing_analytics_pathway_queryset(fact))
+    operational_context = operational_pathway_context(fact, pathway_facts)
+    identifier = fact.registration_no or fact.practitioner_no or fact.full_name
+    registry_search_url = reverse("dashboard_search")
+    if identifier:
+        registry_search_url = f"{registry_search_url}?{urlencode({'q': identifier})}"
+
     return render(request, "dashboard/nursing_analytics_fact_detail.html", {
         "fact": fact,
         "summary_fields": summary_fields,
         "source_fields": source_fields,
         "quality_fields": quality_fields,
         "raw_payload_rows": raw_payload_rows,
+        "pathway_url": reverse("nursing_analytics_pathway_detail", args=[fact.pk]),
+        "operational_record_url": reverse("nursing_analytics_operational_record", args=[fact.pk]),
+        "operational_context": operational_context,
+        "can_manage_operational_record": _can_manage_nursing_analytics_operational_record(request.user),
+        "registry_search_url": registry_search_url,
         "back_url": request.META.get("HTTP_REFERER") or reverse("dashboard_search"),
     })
 
@@ -11765,11 +12980,28 @@ def nursing_analytics_pathway_detail(request, fact_id):
         snapshot__is_active=True,
     )
     pathway_facts = list(_nursing_analytics_pathway_queryset(selected_fact))
-    pathway_index = _nursing_analytics_pathway_index_for_fact(selected_fact)
-    pathway_stats = (
-        _snapshot_pathway_stats_from_index(pathway_index)
-        if pathway_index else _snapshot_pathway_stats_from_facts(pathway_facts, selected_fact.person_group_key)
+    pathway_stats = _snapshot_pathway_stats_from_facts(pathway_facts, selected_fact.person_group_key)
+    pathway_group_keys = {
+        fact.person_group_key
+        for fact in pathway_facts
+        if fact.person_group_key
+    }
+    pathway_indexes = list(
+        NursingPractitionerIndex.objects.filter(
+            snapshot=selected_fact.snapshot,
+            person_group_key__in=pathway_group_keys,
+        )
+    ) if pathway_group_keys else []
+    selected_pathway_index = _nursing_analytics_pathway_index_for_fact(selected_fact)
+    if selected_pathway_index:
+        pathway_stats["identity_confidence"] = (
+            selected_pathway_index.identity_confidence
+            or pathway_stats.get("identity_confidence")
+        )
+    pathway_stats["needs_manual_review"] = any(
+        row.needs_manual_review for row in pathway_indexes
     )
+    operational_context = operational_pathway_context(selected_fact, pathway_facts)
     fact_rows = []
     for fact in pathway_facts:
         fact_rows.append({
@@ -11787,6 +13019,40 @@ def nursing_analytics_pathway_detail(request, fact_id):
             "quality": fact.record_quality or "-",
             "source": _nursing_analytics_fact_source(fact),
         })
+
+    professional_rows = [
+        {
+            "label": match["label"],
+            "name": str(match["object"]),
+            "registration": (
+                getattr(match["object"], "registration_no", "")
+                or getattr(match["object"], "registration_number", "")
+                or "-"
+            ),
+            "edit_url": reverse("record_update", args=[match["slug"], match["object"].pk]),
+        }
+        for match in operational_context["professional_matches"]
+    ]
+    atp_rows = [
+        {
+            "name": record.full_name,
+            "registration": record.registration_no or record.practitioner_number or "-",
+            "year": record.record_year or "-",
+            "source": record.source_sheet_name,
+            "edit_url": reverse("record_update", args=["practicinglicenserecord", record.pk]),
+        }
+        for record in operational_context["atp_records"]
+    ]
+    full_licence_rows = [
+        {
+            "name": record.full_name,
+            "registration": record.registration_no or record.practitioner_number or "-",
+            "year": record.record_year or "-",
+            "source": record.source_sheet_name,
+            "edit_url": reverse("record_update", args=["practicinglicenserecord", record.pk]),
+        }
+        for record in operational_context["full_licence_records"]
+    ]
 
     summary_fields = [
         ("Representative name", pathway_stats.get("representative_name") or selected_fact.full_name),
@@ -11818,7 +13084,129 @@ def nursing_analytics_pathway_detail(request, fact_id):
         "pathway_facts": fact_rows,
         "summary_fields": summary_fields,
         "source_fields": source_fields,
+        "operational_context": operational_context,
+        "professional_rows": professional_rows,
+        "full_licence_rows": full_licence_rows,
+        "atp_rows": atp_rows,
+        "can_manage_operational_record": can_manage_regulatory_operations(request.user),
+        "operational_record_url": reverse("nursing_analytics_operational_record", args=[selected_fact.pk]),
         "back_url": request.META.get("HTTP_REFERER") or reverse("dashboard_search"),
+    })
+
+
+def _can_manage_nursing_analytics_operational_record(user):
+    return is_nursing_council_staff(user) and can_manage_regulatory_operations(user)
+
+
+@user_passes_test(_can_manage_nursing_analytics_operational_record)
+def nursing_analytics_operational_record(request, fact_id):
+    """Create or open a live professional record from verified ATP evidence.
+
+    This is intentionally a staff confirmation step.  It never edits the
+    imported analytics facts; it creates a live professional record only when
+    Full Licence and ATP facts share an exact identifier.
+    """
+    selected_fact = get_object_or_404(
+        NursingLifecycleFact.objects.select_related("snapshot", "snapshot__source_batch"),
+        pk=fact_id,
+        snapshot__is_active=True,
+    )
+    pathway_facts = list(_nursing_analytics_pathway_queryset(selected_fact))
+    operational_context = operational_pathway_context(selected_fact, pathway_facts)
+    pathway_url = reverse("nursing_analytics_pathway_detail", args=[selected_fact.pk])
+    if not operational_context["eligible"]:
+        messages.error(request, " ".join(operational_context["reasons"]))
+        return redirect(pathway_url)
+
+    professional_rows = [
+        {
+            "label": match["label"],
+            "name": str(match["object"]),
+            "registration": (
+                getattr(match["object"], "registration_no", "")
+                or getattr(match["object"], "registration_number", "")
+                or "-"
+            ),
+            "edit_url": reverse("record_update", args=[match["slug"], match["object"].pk]),
+        }
+        for match in operational_context["professional_matches"]
+    ]
+    if len(professional_rows) == 1:
+        match = operational_context["professional_matches"][0]
+        audit_action(
+            "NURSING_ANALYTICS_ATP_RECORD_OPENED",
+            match["object"],
+            actor=request.user,
+            request=request,
+            new_values={
+                "snapshot_id": selected_fact.snapshot_id,
+                "full_licence_fact_ids": [item.pk for item in operational_context["full_facts"]],
+                "atp_fact_ids": [item.pk for item in operational_context["atp_facts"]],
+                "shared_registration_identifiers": operational_context["shared_identifier_values"],
+            },
+        )
+        messages.info(request, "Opened the matching live professional record. The analytics source remains read-only.")
+        return redirect("record_update", model_slug=match["slug"], pk=match["object"].pk)
+
+    form = None
+    if not professional_rows:
+        form = build_operational_professional_form(
+            operational_context,
+            request.POST or None,
+        )
+        if request.method == "POST" and form.is_valid():
+            with transaction.atomic():
+                # Re-check inside the transaction to prevent a second staff
+                # member creating a duplicate live registry profile.
+                current_context = operational_pathway_context(selected_fact, pathway_facts)
+                if current_context["professional_matches"]:
+                    match = current_context["professional_matches"][0]
+                    messages.info(request, "A matching live professional record was created by another staff action. It has been opened instead.")
+                    return redirect("record_update", model_slug=match["slug"], pk=match["object"].pk)
+
+                professional = form.save()
+                full_licence_record, full_licence_record_created = (
+                    ensure_staff_verified_full_licence_record(
+                        current_context,
+                        professional,
+                    )
+                )
+                atp_record, atp_record_created = ensure_staff_verified_atp_record(
+                    current_context,
+                    professional,
+                )
+                audit_action(
+                    "NURSING_ANALYTICS_ATP_PROMOTED",
+                    professional,
+                    actor=request.user,
+                    request=request,
+                    new_values=promotion_audit_values(
+                        current_context,
+                        professional,
+                        full_licence_record,
+                        full_licence_record_created,
+                        atp_record,
+                        atp_record_created,
+                    ),
+                )
+                mark_report_data_changed(
+                    scope="nursing",
+                    reason="Staff-promoted verified Full Licence to ATP pathway",
+                    source_label=f"Nursing analytics pathway fact #{selected_fact.pk}",
+                )
+            messages.success(request, "Live professional record created from the staff-verified Full Licence and ATP pathway. Review and update it below.")
+            return redirect(
+                "record_update",
+                model_slug=operational_context["target_config"]["slug"],
+                pk=professional.pk,
+            )
+
+    return render(request, "dashboard/nursing_analytics_operational_record.html", {
+        "selected_fact": selected_fact,
+        "operational_context": operational_context,
+        "professional_rows": professional_rows,
+        "form": form,
+        "pathway_url": pathway_url,
     })
 
 
@@ -12173,14 +13561,12 @@ def dashboard_search(request):
                         "url": "record_detail",
                         "model_slug": item.__class__.__name__.lower(),
                         "pk": item.pk,
+                        "edit_url": reverse("record_update", args=[item.__class__.__name__.lower(), item.pk]),
                     })
 
+            application_scope = "medical" if medical_staff else "nursing" if nursing_staff else None
             application_qs = Application.objects.filter(
-                Q(form_code__icontains=query)
-                | Q(form_title__icontains=query)
-                | Q(profession_track__icontains=query)
-                | Q(status__icontains=query)
-                | Q(reviewer_notes__icontains=query)
+                _application_search_filter(query, application_scope)
             ).select_related("content_type").order_by("-submitted_date")
             if medical_staff:
                 application_qs = application_qs.filter(form_code__in=MEDICAL_BOARD_FORM_CODES)
@@ -12191,8 +13577,15 @@ def dashboard_search(request):
                 results["applications"].append({
                     "id": app.id,
                     "form_code": app.form_code,
+                    "form_title": app.form_title or app.get_form_code_display(),
                     "status": app.get_status_display(),
                     "professional": str(app.professional or "Unknown applicant"),
+                    "registration": (
+                        getattr(app.professional, "registration_no", "")
+                        or getattr(app.professional, "registration_number", "")
+                        or (app.payload or {}).get("registration_no", "")
+                        or (app.payload or {}).get("registration_number", "")
+                    ),
                     "submitted": app.submitted_date,
                     "url": "application_detail",
                     "pk": app.pk,
@@ -12243,6 +13636,7 @@ def dashboard_search(request):
                     "province": _normalize_province_label(record.province),
                     "record_type": record.get_record_type_display(),
                     "detail_url": reverse("record_detail", args=["practicinglicenserecord", record.pk]),
+                    "edit_url": reverse("record_update", args=["practicinglicenserecord", record.pk]),
                     "linked_record_count": linked_record_count,
                     "has_linked_records": linked_record_count > 1,
                 })
@@ -12318,6 +13712,13 @@ def dashboard_search(request):
         "query": query,
         "scope": scope,
         "staff_user": staff_user,
+        "can_edit_records": (
+            staff_user
+            and (
+                getattr(request.user, "role", "") in {"admin", "registrar"}
+                or is_data_quality_reviewer(request.user)
+            )
+        ),
         "show_nursing_analytics_search": staff_user and not medical_staff,
         "results": results,
         "result_count": result_count,

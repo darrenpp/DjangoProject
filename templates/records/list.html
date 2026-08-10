@@ -81,6 +81,16 @@
         </div>
     </div>
     <div class="card-body">
+        <div class="react-island-host"
+             data-react-island="record-tools"
+             data-model-label="{{ model_plural_label }}"
+             data-search-target="recordsGlobalSearch"
+             data-home-url="{% url 'records_home' %}"
+             {% if can_create_records %}data-create-url="{% url 'record_create' model_slug %}"{% endif %}>
+            <div class="alert alert-light border mb-3">
+                Use the record search and actions below. Your existing permission scope remains in effect.
+            </div>
+        </div>
         <div class="records-table-toolbar">
             <form method="get" class="records-table-filter-form" id="recordsTableFilterForm">
                 <label class="mb-0" for="recordsPageLength">Show</label>

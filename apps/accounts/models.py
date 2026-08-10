@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib.auth.models import AbstractUser
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
@@ -261,6 +263,46 @@ class UserMFAChallenge(models.Model):
         return f"{self.user.username} - {self.purpose} - {self.created_at:%Y-%m-%d %H:%M}"
 
 
+class LocalPasswordResetRequest(models.Model):
+    STATUS_CHOICES = [
+        ('pending', 'Pending verification'),
+        ('approved', 'Approved'),
+        ('used', 'Used'),
+        ('rejected', 'Rejected'),
+        ('expired', 'Expired'),
+    ]
+
+    request_uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='local_password_reset_requests')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True)
+    code_hash = models.CharField(max_length=255, blank=True)
+    attempts = models.PositiveIntegerField(default=0)
+    requested_ip = models.GenericIPAddressField(null=True, blank=True)
+    requested_user_agent = models.TextField(blank=True)
+    approved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='approved_local_password_resets')
+    approved_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+    rejected_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='rejected_local_password_resets')
+    rejected_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status', 'created_at']),
+            models.Index(fields=['user', 'status']),
+        ]
+
+    @property
+    def is_expired(self):
+        return bool(self.expires_at and timezone.now() >= self.expires_at)
+
+    def __str__(self):
+        return f"{self.user.username} - {self.status} - {self.request_uuid}"
+
+
 class SecurityAuditEvent(models.Model):
     ACTION_CHOICES = [
         ('LOGIN_SUCCESS', 'Login success'),
@@ -274,6 +316,11 @@ class SecurityAuditEvent(models.Model):
         ('MOBILE_LOGIN_SUCCESS', 'Mobile login success'),
         ('MOBILE_LOGIN_FAILED', 'Mobile login failed'),
         ('MOBILE_BOOTSTRAP_REQUEST', 'Mobile bootstrap request'),
+        ('LOCAL_PASSWORD_RESET_REQUESTED', 'Local password reset requested'),
+        ('LOCAL_PASSWORD_RESET_APPROVED', 'Local password reset approved'),
+        ('LOCAL_PASSWORD_RESET_REJECTED', 'Local password reset rejected'),
+        ('LOCAL_PASSWORD_RESET_FAILED', 'Local password reset failed'),
+        ('LOCAL_PASSWORD_RESET_COMPLETED', 'Local password reset completed'),
     ]
 
     user = models.ForeignKey(

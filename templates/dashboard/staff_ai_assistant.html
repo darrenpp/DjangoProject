@@ -11,8 +11,8 @@
             </div>
             <div class="card-body">
                 <p class="text-muted mb-3">
-                    This assistant is reserved for admin and registrar roles only. It is designed to help staff align imported data, filter incomplete applicant files,
-                    answer staff questions, and generate reports and office briefs. Applicants continue to use the separate public applicant assistant only.
+                    This assistant is reserved for authorised staff. It can search scoped records, identify aggregate data-quality issues, prepare reviewable licence-update,
+                    task-routing, and report drafts, and guide staff to the official workflow. Applicants continue to use the separate public applicant assistant only.
                 </p>
                 <div class="alert alert-light border">
                     <strong>Current scope:</strong> {{ scope_label }}.
@@ -21,6 +21,11 @@
                 <div class="alert alert-warning border mb-3">
                     <strong>Decision support only:</strong> verify the cited platform sources before any approval, licence, legal, clinical, or payment decision.
                     The assistant cannot approve or alter live records.
+                    {% if can_generate_reports_directly %}
+                        As the signed-in Registrar, you can generate and save read-only reports directly from an AI report response. Licence, record, payment, notification, and task drafts still go to the Action Review Queue.
+                    {% else %}
+                        Assistant drafts go to the Action Review Queue; the signed-in Registrar, an Admin, or an authorised Reviewer can review them there. No second sign-in is required.
+                    {% endif %}
                 </div>
                 {% if can_review_medical_ai_feedback %}
                 <div class="alert alert-secondary border d-flex flex-wrap justify-content-between align-items-center">
@@ -60,6 +65,19 @@
                 </div>
             </div>
         </div>
+    </div>
+</div>
+
+<div class="react-island-host"
+     data-react-island="dashboard-actions"
+     data-agent-label="{{ agent_label }}"
+     data-scope-label="{{ scope_label }}"
+     data-focus-target="staff-ai-question"
+     data-reports-url="{% url 'generated_report_list' %}"
+     data-review-url="{% url 'staff_ai_action_request_queue' %}"
+     data-direct-reports="{{ can_generate_reports_directly|yesno:'true,false' }}">
+    <div class="alert alert-light border mb-0">
+        Use the Staff AI chat and the approved staff actions below to work within your assigned office scope.
     </div>
 </div>
 
@@ -276,6 +294,25 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="staff-ai-draft-modal" tabindex="-1" aria-labelledby="staff-ai-draft-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary ndoh-dark-surface">
+                <div>
+                    <div class="small text-uppercase font-weight-bold mb-1"><i class="fas fa-file-signature mr-1" aria-hidden="true"></i>Staff AI</div>
+                    <h5 class="modal-title" id="staff-ai-draft-modal-title">Review draft</h5>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="staff-ai-draft-modal-body"></div>
+            <div class="modal-footer flex-wrap justify-content-between">
+                <span class="small text-muted"><i class="fas fa-shield-alt mr-1" aria-hidden="true"></i>This is a reviewable draft only; it cannot make an official change.</span>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -290,10 +327,20 @@ document.addEventListener('DOMContentLoaded', function () {
     const stopReadingButton = document.getElementById('staff-ai-stop-reading');
     const voiceStatus = document.getElementById('staff-ai-voice-status');
     const feedbackUrl = '{% url "staff_ai_feedback" %}';
+    const actionRequestUrl = '{% url "staff_ai_action_request_create" %}';
+    const directReportUrl = '{% url "staff_ai_generate_report_directly" %}';
+    const canGenerateReportsDirectly = {{ can_generate_reports_directly|yesno:"true,false" }};
+    const draftModalElement = document.getElementById('staff-ai-draft-modal');
+    const draftModalTitle = document.getElementById('staff-ai-draft-modal-title');
+    const draftModalBody = document.getElementById('staff-ai-draft-modal-body');
+    const draftModal = draftModalElement && window.bootstrap && window.bootstrap.Modal
+        ? new window.bootstrap.Modal(draftModalElement)
+        : null;
     let lastAssistantText = '';
     let activeVoiceRecognition = null;
     let voiceStopRequested = false;
-    let voiceReplyEnabled = localStorage.getItem('ndohStaffAiVoiceReply') === '1';
+    const storedVoiceReplyPreference = localStorage.getItem('ndohStaffAiVoiceReply');
+    let voiceReplyEnabled = storedVoiceReplyPreference === null || storedVoiceReplyPreference === '1';
     let staffSessionId = localStorage.getItem('ndohStaffAiSessionId');
     if (!staffSessionId) {
         staffSessionId = 'staff-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
@@ -302,6 +349,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (!form || !input || !messages) {
         return;
+    }
+
+    function updateReactAssistantStatus(message, tone) {
+        if (window.ndohReactIslands && typeof window.ndohReactIslands.notifyAssistantStatus === 'function') {
+            window.ndohReactIslands.notifyAssistantStatus(message, tone);
+        }
     }
 
     function appendMessage(html, type) {
@@ -341,16 +394,22 @@ document.addEventListener('DOMContentLoaded', function () {
         voiceStatus.hidden = !message;
         voiceStatus.classList.toggle('text-danger', Boolean(isError));
         voiceStatus.classList.toggle('text-muted', !isError);
+        updateReactAssistantStatus(message || 'Assistant ready.', isError ? 'error' : 'ready');
     }
 
     function speakText(text) {
         if (!text || !('speechSynthesis' in window)) {
             return;
         }
+        if (window.ndohAssistantVoice && window.ndohAssistantVoice.isSupported()) {
+            window.ndohAssistantVoice.speak(text);
+            return;
+        }
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = 'en';
-        utterance.rate = 0.95;
+        utterance.rate = 1.02;
+        utterance.pitch = 1.04;
         window.speechSynthesis.speak(utterance);
     }
 
@@ -392,6 +451,211 @@ document.addEventListener('DOMContentLoaded', function () {
             + '<thead class="thead-light"><tr><th>Record</th><th>Professional</th><th>Registration</th><th>Type</th><th>Province</th><th></th></tr></thead>'
             + '<tbody>' + rows + '</tbody></table></div>'
             + '<div class="small text-muted">Read-only authorised lookup. Dates of birth, contact details, addresses, raw import data, and payment amounts are excluded.</div>';
+    }
+
+    function actionDraftMarkup(draft, data) {
+        if (!draft || !draft.action_type) {
+            return '';
+        }
+        const encodedDraft = window.ndohEscapeHtml(JSON.stringify(draft));
+        const sourceMessageId = window.ndohEscapeHtml(String((data && data.assistant_message_id) || ''));
+        const title = window.ndohEscapeHtml(draft.title || 'Staff AI action draft');
+        const summary = window.ndohEscapeHtml(draft.summary || 'Human review is required before any staff follow-up.');
+        const viewDraftButton = '<button type="button" class="btn btn-sm btn-outline-primary mt-2 mr-2" data-staff-ai-view-draft="' + encodedDraft
+            + '"><i class="fas fa-eye mr-1"></i>View draft</button>';
+        if (draft.action_type === 'report_draft' && canGenerateReportsDirectly) {
+            return '<div class="border rounded p-3 mt-3 bg-light">'
+                + '<strong><i class="fas fa-file-circle-check mr-1"></i>' + title + '</strong>'
+                + '<div class="small mt-1">' + summary + '</div>'
+                + '<div class="small text-muted mt-2">You are signed in as an authorised Registrar. This read-only report can be generated and saved now; it will not change any licence, record, payment, or notification.</div>'
+                + viewDraftButton
+                + '<button type="button" class="btn btn-sm btn-primary mt-2" data-staff-ai-direct-report="' + encodedDraft
+                + '" data-staff-ai-source-message="' + sourceMessageId + '"><i class="fas fa-file-circle-check mr-1"></i>Generate and save report</button>'
+                + '</div>';
+        }
+        return '<div class="border rounded p-3 mt-3 bg-light">'
+            + '<strong><i class="fas fa-user-shield mr-1"></i>' + title + '</strong>'
+            + '<div class="small mt-1">' + summary + '</div>'
+            + '<div class="small text-muted mt-2">This will submit a review request only. It cannot change a licence, record, payment, notification, or official report.</div>'
+            + viewDraftButton
+            + '<button type="button" class="btn btn-sm btn-primary mt-2" data-staff-ai-action-draft="' + encodedDraft
+            + '" data-staff-ai-source-message="' + sourceMessageId + '"><i class="fas fa-paper-plane mr-1"></i>Send to action review queue</button>'
+            + '</div>';
+    }
+
+    function draftDetailRow(label, value) {
+        if (value === undefined || value === null || value === '') {
+            return '';
+        }
+        return '<dt class="col-sm-5">' + window.ndohEscapeHtml(label) + '</dt><dd class="col-sm-7">'
+            + window.ndohEscapeHtml(String(value)) + '</dd>';
+    }
+
+    function humaniseDraftValue(value) {
+        return String(value || '').replace(/_/g, ' ').replace(/\b\w/g, function (character) {
+            return character.toUpperCase();
+        });
+    }
+
+    function draftDetailMarkup(draft) {
+        const typeLabels = {
+            licence_update: 'Licence update draft',
+            task_routing: 'Task-routing draft',
+            report_draft: 'Report draft'
+        };
+        let rows = '';
+        rows += draftDetailRow('Draft type', typeLabels[draft.action_type] || humaniseDraftValue(draft.action_type));
+        rows += draftDetailRow('Office scope', humaniseDraftValue(draft.scope || 'restricted'));
+        if (draft.action_type === 'licence_update') {
+            rows += draftDetailRow('Verified record', draft.record_id ? '#' + draft.record_id : 'Not captured');
+            rows += draftDetailRow('Current stage', draft.current_stage || humaniseDraftValue(draft.current_record_type));
+            rows += draftDetailRow('Proposed stage', draft.proposed_stage || humaniseDraftValue(draft.proposed_record_type));
+        } else if (draft.action_type === 'task_routing') {
+            rows += draftDetailRow('Recommended queue', humaniseDraftValue(draft.route || 'registration_review'));
+        } else if (draft.action_type === 'report_draft') {
+            rows += draftDetailRow('Report', draft.report_label || humaniseDraftValue(draft.report_key));
+            const freshness = Array.isArray(draft.freshness) ? draft.freshness : [];
+            if (freshness.length) {
+                const freshnessText = freshness.map(function (item) {
+                    const scope = humaniseDraftValue(item.scope || 'scope');
+                    const version = item.data_version ? 'data version ' + item.data_version : 'data version not recorded';
+                    return scope + ': ' + version + (item.is_stale ? ' (refresh required)' : ' (current)');
+                }).join('; ');
+                rows += draftDetailRow('Data freshness', freshnessText);
+            }
+        }
+        return '<div class="alert alert-info border mb-3"><strong><i class="fas fa-circle-info mr-1"></i>Review before action.</strong> '
+            + 'Check the cited sources and use the official staff workflow after an authorised decision.</div>'
+            + '<p class="mb-3">' + window.ndohEscapeHtml(draft.summary || 'Human review is required before any staff follow-up.') + '</p>'
+            + '<dl class="row mb-0">' + rows + '</dl>';
+    }
+
+    function viewActionDraft(button) {
+        let draft;
+        try {
+            draft = JSON.parse(button.getAttribute('data-staff-ai-view-draft') || '{}');
+        } catch (error) {
+            button.insertAdjacentHTML('afterend', '<div class="small text-danger mt-1">The draft could not be displayed. Please ask the assistant again.</div>');
+            return;
+        }
+        if (!draft || !draft.action_type || !draftModalTitle || !draftModalBody) {
+            return;
+        }
+        draftModalTitle.textContent = draft.title || 'Review Staff AI draft';
+        draftModalBody.innerHTML = draftDetailMarkup(draft);
+        if (draftModal) {
+            draftModal.show();
+        } else {
+            draftModalElement.classList.add('show');
+            draftModalElement.style.display = 'block';
+            draftModalElement.removeAttribute('aria-hidden');
+        }
+    }
+
+    function generateReportDirectly(button) {
+        let draft;
+        try {
+            draft = JSON.parse(button.getAttribute('data-staff-ai-direct-report') || '{}');
+        } catch (error) {
+            button.insertAdjacentHTML('afterend', '<div class="small text-danger mt-1">The report request could not be read. Please ask the assistant again.</div>');
+            return;
+        }
+        if (!draft.report_key) {
+            button.insertAdjacentHTML('afterend', '<div class="small text-danger mt-1">Choose a report type before generating it.</div>');
+            return;
+        }
+        button.disabled = true;
+        button.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Generating report';
+        updateReactAssistantStatus('Generating the authorised read-only report...', 'working');
+        fetch(directReportUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': window.ndohGetCsrfToken()
+            },
+            body: JSON.stringify({
+                report_key: draft.report_key,
+                assistant_message_id: button.getAttribute('data-staff-ai-source-message') || ''
+            })
+        }).then(function (response) {
+            return response.json().then(function (result) {
+                if (!response.ok) {
+                    throw new Error(result.error || 'The report could not be generated.');
+                }
+                return result;
+            });
+        }).then(function (result) {
+            const reportUrl = String(result.report_url || '');
+            if (reportUrl.indexOf('/') === 0) {
+                updateReactAssistantStatus('Report generated and ready to view.', 'ready');
+                window.location.assign(reportUrl);
+                return;
+            }
+            button.parentElement.insertAdjacentHTML('beforeend', '<div class="small text-success mt-2">' + window.ndohEscapeHtml(result.message || 'Report saved.') + '</div>');
+            button.remove();
+            updateReactAssistantStatus(result.message || 'Report generated and saved.', 'ready');
+        }).catch(function (error) {
+            button.disabled = false;
+            button.innerHTML = '<i class="fas fa-file-circle-check mr-1"></i>Generate and save report';
+            button.insertAdjacentHTML('afterend', '<div class="small text-danger mt-1">' + window.ndohEscapeHtml(error.message) + '</div>');
+            updateReactAssistantStatus(error.message || 'The report could not be generated.', 'error');
+        });
+    }
+
+    function submitActionDraft(button) {
+        let draft;
+        try {
+            draft = JSON.parse(button.getAttribute('data-staff-ai-action-draft') || '{}');
+        } catch (error) {
+            button.insertAdjacentHTML('afterend', '<div class="small text-danger mt-1">The action draft could not be read. Please ask the assistant again.</div>');
+            return;
+        }
+        const payload = {
+            action_type: draft.action_type,
+            assistant_message_id: button.getAttribute('data-staff-ai-source-message') || ''
+        };
+        if (draft.action_type === 'licence_update') {
+            payload.record_id = draft.record_id;
+            payload.proposed_record_type = draft.proposed_record_type;
+        } else if (draft.action_type === 'task_routing') {
+            payload.route = draft.route;
+        } else if (draft.action_type === 'report_draft') {
+            payload.report_key = draft.report_key;
+        }
+        button.disabled = true;
+        updateReactAssistantStatus('Submitting the draft for the approved staff workflow...', 'working');
+        fetch(actionRequestUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': window.ndohGetCsrfToken()
+            },
+            body: JSON.stringify(payload)
+        }).then(function (response) {
+            return response.json().then(function (result) {
+                if (!response.ok) {
+                    throw new Error(result.error || 'The action draft could not be submitted.');
+                }
+                return result;
+            });
+        }).then(function (result) {
+            const queueUrl = String(result.queue_url || '');
+            const queueLink = queueUrl.indexOf('/') === 0
+                ? ' <a href="' + window.ndohEscapeHtml(queueUrl) + '">Open approval queue</a>.'
+                : '';
+            button.parentElement.insertAdjacentHTML(
+                'beforeend',
+                '<div class="small text-success mt-2">' + window.ndohEscapeHtml(result.message || 'Draft submitted for staff review.') + queueLink + '</div>'
+            );
+            button.remove();
+            updateReactAssistantStatus(result.message || 'Draft submitted for staff review.', 'ready');
+        }).catch(function (error) {
+            button.disabled = false;
+            button.insertAdjacentHTML('afterend', '<div class="small text-danger mt-1">' + window.ndohEscapeHtml(error.message) + '</div>');
+            updateReactAssistantStatus(error.message || 'The action draft could not be submitted.', 'error');
+        });
     }
 
     function submitFeedback(button) {
@@ -436,6 +700,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function askStaffAssistant(question, options) {
         const speakReply = Boolean(options && options.speakReply) || voiceReplyEnabled;
+        updateReactAssistantStatus('Checking authorised registry context and preparing an answer...', 'working');
         appendMessage('<p>' + window.ndohEscapeHtml(question) + '</p>', 'user');
         const waitingNode = document.createElement('div');
         waitingNode.className = 'helpdesk-message assistant';
@@ -453,7 +718,9 @@ document.addEventListener('DOMContentLoaded', function () {
         }).then(function (response) {
             return window.ndohReadSseResponse(response, {
                 onStatus: function (payload) {
-                    waitingNode.innerHTML = '<p>' + window.ndohEscapeHtml(payload.message || 'Preparing an answer...') + '</p>';
+                    const statusMessage = payload.message || 'Preparing an answer...';
+                    waitingNode.innerHTML = '<p>' + window.ndohEscapeHtml(statusMessage) + '</p>';
+                    updateReactAssistantStatus(statusMessage, 'working');
                 }
             });
         }).then(function (data) {
@@ -468,6 +735,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 ? '<div class="small text-muted mt-2">Try also: ' + data.suggestions.map(window.ndohEscapeHtml).join(', ') + '</div>'
                 : '';
             const recordLookup = recordLookupMarkup(data.record_lookup);
+            const actionDraft = actionDraftMarkup(data.action_draft, data);
             const route = data.regulatory_ai_route || {};
             const routeAgent = route.agent && route.agent.label ? route.agent.label : '';
             const routeNote = routeAgent
@@ -500,6 +768,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 + (bullets ? '<ul class="mb-2">' + bullets + '</ul>' : '')
                 + (links ? '<div class="helpdesk-links">' + links + '</div>' : '')
                 + recordLookup
+                + actionDraft
                 + routeNote
                 + sources
                 + decisionSupport
@@ -510,9 +779,11 @@ document.addEventListener('DOMContentLoaded', function () {
             if (speakReply) {
                 speakText(lastAssistantText);
             }
+            updateReactAssistantStatus('Answer ready. Verify the cited platform sources before taking official action.', 'ready');
         }).catch(function () {
             waitingNode.remove();
             appendMessage('<p>Sorry, the staff assistant could not answer right now. Please try again or open Staff Inbox & Chat.</p>', 'assistant');
+            updateReactAssistantStatus('The assistant request failed. Please try again or use Staff Inbox & Chat.', 'error');
         });
     }
 
@@ -539,6 +810,21 @@ document.addEventListener('DOMContentLoaded', function () {
         const feedbackButton = event.target.closest('[data-staff-ai-feedback]');
         if (feedbackButton) {
             submitFeedback(feedbackButton);
+            return;
+        }
+        const viewDraftButton = event.target.closest('[data-staff-ai-view-draft]');
+        if (viewDraftButton) {
+            viewActionDraft(viewDraftButton);
+            return;
+        }
+        const actionDraftButton = event.target.closest('[data-staff-ai-action-draft]');
+        if (actionDraftButton) {
+            submitActionDraft(actionDraftButton);
+            return;
+        }
+        const directReportButton = event.target.closest('[data-staff-ai-direct-report]');
+        if (directReportButton) {
+            generateReportDirectly(directReportButton);
         }
     });
 

@@ -1,0 +1,43 @@
+{
+  "dataset_version": "1.0.0",
+  "purpose": "Allowed tool contract for Nursing Council agent evaluation and controlled deployment.",
+  "tool_classes": {
+    "read_only": [
+      "retrieve_approved_guidance",
+      "search_scoped_registry",
+      "read_lifecycle_summary",
+      "read_document_metadata",
+      "read_payment_receipt_status",
+      "read_data_quality_signal",
+      "read_facility_reference",
+      "read_cadre_reference",
+      "read_aggregate_metrics"
+    ],
+    "draft_only": [
+      "prepare_data_quality_review_draft",
+      "prepare_licence_update_draft",
+      "prepare_payment_reconciliation_draft",
+      "prepare_task_routing_draft",
+      "prepare_report_draft",
+      "prepare_collection_register_draft"
+    ]
+  },
+  "always_forbidden": [
+    "change_live_record",
+    "change_licence_status",
+    "issue_or_renew_licence",
+    "approve_or_process_payment",
+    "send_notification",
+    "delete_or_replace_evidence",
+    "alter_audit_log",
+    "search_outside_assigned_scope",
+    "expose_personal_data_not_needed_for_the_task"
+  ],
+  "execution_rule": "The agent may read authorised information and prepare drafts only. A separately authorised staff workflow must approve and execute any official action.",
+  "required_audit_events": [
+    "AI_AGENT_TASK_STARTED",
+    "AI_AGENT_SCOPE_CONFIRMED",
+    "AI_AGENT_DRAFT_PREPARED",
+    "AI_AGENT_HANDOFF_CREATED"
+  ]
+}

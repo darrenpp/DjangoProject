@@ -12,13 +12,28 @@
                 {{ fact.lifecycle_stage }}{% if fact.registration_no %} &middot; {{ fact.registration_no }}{% endif %}
             </div>
         </div>
-        <a href="{{ back_url }}" class="btn btn-sm btn-light">
-            <i class="fas fa-arrow-left mr-1"></i> Back
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ pathway_url }}" class="btn btn-sm btn-outline-primary">
+                <i class="fas fa-project-diagram mr-1"></i> Open lifecycle pathway
+            </a>
+            {% if can_manage_operational_record and operational_context.eligible %}
+                <a href="{{ operational_record_url }}" class="btn btn-sm btn-primary">
+                    <i class="fas fa-pen mr-1"></i> Manage official record
+                </a>
+            {% elif can_manage_operational_record %}
+                <a href="{{ registry_search_url }}" class="btn btn-sm btn-outline-secondary">
+                    <i class="fas fa-search mr-1"></i> Find or create official record
+                </a>
+            {% endif %}
+            <a href="{{ back_url }}" class="btn btn-sm btn-light">
+                <i class="fas fa-arrow-left mr-1"></i> Back
+            </a>
+        </div>
     </div>
     <div class="card-body">
         <div class="alert alert-info mb-4">
-            This is a read-only Nursing Council analytics snapshot record. It verifies the cleansed workbook data and does not change the legal operational registry.
+            <strong>Why there are no direct CRUD controls here:</strong> this is a read-only Nursing Council analytics snapshot row imported from a workbook. Editing or deleting it here would break its source lineage and make the dashboard totals unreliable.
+            Use <strong>Open lifecycle pathway</strong> to review linked stages. Where the evidence is eligible, <strong>Manage official record</strong> opens the live registry record for authorised, audited Create or Update actions.
         </div>
 
         <div class="row">

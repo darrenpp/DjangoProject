@@ -12,6 +12,9 @@
             {% if can_update_records %}
             <a href="{% url 'record_update' model_slug object.pk %}" class="btn btn-sm btn-primary">Edit</a>
             {% endif %}
+            {% if atp_collection_register_url %}
+            <a href="{{ atp_collection_register_url }}" class="btn btn-sm btn-success"><i class="fas fa-book-open mr-1"></i>ATP Collection Register</a>
+            {% endif %}
             {% if can_delete_records %}
             <a href="{% url 'record_delete' model_slug object.pk %}" class="btn btn-sm btn-danger">Delete</a>
             {% endif %}
@@ -19,6 +22,13 @@
         </div>
     </div>
     <div class="card-body">
+        {% if lifecycle_status %}
+        <div class="record-lifecycle-status d-flex flex-wrap align-items-center mb-4 p-3 border rounded">
+            <strong class="mr-2">Licence lifecycle status</strong>
+            <span class="badge badge-{{ lifecycle_status.badge }} mr-2">{{ lifecycle_status.label }}</span>
+            <span class="small text-muted">{{ lifecycle_status.detail }}</span>
+        </div>
+        {% endif %}
         <div class="row mb-4">
             <div class="col-lg-4">
                 <div class="border rounded p-3 text-center">
@@ -49,7 +59,7 @@
                                         {% endif %}
                                     {% endwith %}
                                 {% else %}
-                                    {{ object|get_attr:field|default:"-" }}
+                                    {{ object|display_attr:field|default:"-" }}
                                 {% endif %}
                             </td>
                         </tr>
@@ -98,6 +108,51 @@
                         {% endfor %}
                     </tbody>
                 </table>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if medical_atp_receipt_url or related_receipts %}
+        <div class="card card-outline card-success mt-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h3 class="card-title mb-0">ATP Receipt Records</h3>
+                {% if medical_atp_receipt_url %}
+                <a href="{{ medical_atp_receipt_url }}" class="btn btn-sm btn-success">
+                    <i class="fas fa-receipt mr-1"></i> Capture ATP Receipt
+                </a>
+                {% endif %}
+            </div>
+            <div class="card-body p-0">
+                {% if related_receipts %}
+                <div class="table-responsive">
+                    <table class="table table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th>Official receipt</th>
+                                <th>ATP reference</th>
+                                <th>Amount</th>
+                                <th>Payment date</th>
+                                <th>Status</th>
+                                <th>Evidence</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for receipt in related_receipts %}
+                            <tr>
+                                <td>{{ receipt.official_receipt_no|default:receipt.receipt_number }}</td>
+                                <td>{{ receipt.atp_number|default:"-" }}</td>
+                                <td>PGK {{ receipt.amount }}</td>
+                                <td>{{ receipt.receipt_date|date:"d M Y"|default:"-" }}</td>
+                                <td>{{ receipt.get_status_display }}</td>
+                                <td>{% if receipt.receipt_image %}<a href="{{ receipt.receipt_image.url }}" target="_blank" class="btn btn-sm btn-outline-primary">View</a>{% else %}-{% endif %}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="mb-0 p-3 text-muted">No ATP receipt has been captured for this practitioner.</p>
+                {% endif %}
             </div>
         </div>
         {% endif %}

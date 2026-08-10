@@ -102,19 +102,43 @@
 </div>
 
 <div class="row mt-3">
-    <div class="col-xl-6 mb-4">
+    <div id="pending-applications" class="{% if application_queue_active %}col-12{% else %}col-xl-6{% endif %} mb-4">
         <div class="card review-table-card">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                <h2 class="h5 mb-0">Pending Applications</h2>
+                <h2 class="h5 mb-0">Pending Applications{% if application_queue_active %} &ndash; {{ review_scope_label }}{% endif %}</h2>
                 <span class="badge bg-primary">{{ review_counts.pending_applications }}</span>
             </div>
             <div class="card-body p-0">
+                {% if application_queue_active %}
+                <div class="p-3 border-bottom bg-light">
+                    <p class="mb-2 small text-muted">
+                        Review submitted licence and form applications here. Search by form code (for example, NC6), applicant name, registration number, or a word from the submitted form.
+                    </p>
+                    <form method="get" class="row g-2 align-items-end">
+                        <input type="hidden" name="scope" value="{{ review_scope }}">
+                        <input type="hidden" name="queue" value="applications">
+                        <div class="col-md-7">
+                            <label class="sr-only" for="application-review-search">Find a submitted application</label>
+                            <input id="application-review-search" type="search" name="application_q" value="{{ application_query }}" class="form-control" placeholder="Find NC6, applicant, or registration number">
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-primary btn-block">Find application</button>
+                        </div>
+                        <div class="col-md-3 text-md-right">
+                            <a href="{% url 'review_centre' %}?scope={{ review_scope }}" class="btn btn-outline-secondary">Back to review summary</a>
+                        </div>
+                    </form>
+                    {% if review_counts.pending_applications > application_queue_limit and not application_query %}
+                    <div class="small text-muted mt-2">Showing the most recent {{ application_queue_limit }} pending applications. Use the search box to locate an older submission.</div>
+                    {% endif %}
+                </div>
+                {% endif %}
                 <div class="table-responsive">
                     <table class="table table-sm table-hover mb-0">
                         <thead>
                             <tr>
                                 <th>Form</th>
-                                <th>Applicant</th>
+                                <th>Applicant / registration</th>
                                 <th>Status</th>
                                 <th>Submitted</th>
                                 <th></th>
@@ -123,8 +147,14 @@
                         <tbody>
                             {% for application in recent_applications %}
                             <tr>
-                                <td><strong>{{ application.form_code }}</strong></td>
-                                <td>{{ application.professional|default:"Unlinked applicant" }}</td>
+                                <td>
+                                    <strong>{{ application.form_code }}</strong>
+                                    <div class="small text-muted">{{ application.review_form_title }}</div>
+                                </td>
+                                <td>
+                                    {{ application.review_applicant_name }}
+                                    <div class="small text-muted">{{ application.review_registration }}</div>
+                                </td>
                                 <td><span class="badge bg-warning text-dark">{{ application.get_status_display }}</span></td>
                                 <td>{{ application.submitted_date|date:"d M Y" }}</td>
                                 <td class="text-right">

@@ -23,6 +23,10 @@ from .views import (
     decide_staff_account_approval,
     staff_mfa_resend,
     staff_mfa_verify,
+    local_password_reset_request,
+    local_password_reset_review,
+    local_password_reset_decide,
+    local_password_reset_complete,
 )
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
@@ -46,6 +50,10 @@ urlpatterns = [
     path('password-reset/done/', UserPasswordResetDoneView.as_view(), name='password_reset_done'),
     path('reset/<uidb64>/<token>/', UserPasswordResetConfirmView.as_view(), name='password_reset_confirm'),
     path('reset/done/', UserPasswordResetCompleteView.as_view(), name='password_reset_complete'),
+    path('local-password-reset/', local_password_reset_request, name='local_password_reset_request'),
+    path('local-password-reset/review/', local_password_reset_review, name='local_password_reset_review'),
+    path('local-password-reset/review/<uuid:request_uuid>/<str:decision>/', local_password_reset_decide, name='local_password_reset_decide'),
+    path('local-password-reset/<uuid:request_uuid>/', local_password_reset_complete, name='local_password_reset_complete'),
     path('staff/register/', staff_register, name='staff_register'),
     path('logout/', logout_view, name='logout'),
     path('profile/', user_profile, name='user_profile'),

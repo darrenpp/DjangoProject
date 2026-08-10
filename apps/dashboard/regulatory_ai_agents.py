@@ -9,7 +9,8 @@ gateway.
 The supervisor can select an operational speciality, but it cannot execute a
 query, call an LLM, change a registry record, approve a workflow, or train on
 conversation data.  A gateway must independently enforce each declared tool
-contract before it invokes an actual read-only service.
+contract before it invokes an actual read-only service or stores a
+human-approval draft.
 """
 
 from __future__ import annotations
@@ -41,7 +42,12 @@ DATA_RESTRICTED = "restricted"
 
 @dataclass(frozen=True)
 class ToolContract:
-    """A capability declaration for a separately authorised read-only tool."""
+    """A capability declaration for a separately authorised AI tool.
+
+    Most tools are read-only.  A ``draft_only`` tool may create a bounded
+    request in the Staff AI approval queue, but it cannot carry out the
+    regulatory, financial, messaging, or report-generation action itself.
+    """
 
     name: str
     purpose: str
@@ -51,6 +57,7 @@ class ToolContract:
     requires_explicit_identifier: bool = False
     citations_required: bool = False
     human_approval_required: bool = False
+    draft_only: bool = False
     supports_all_office_scope: bool = True
 
     def is_available_for(self, scope: str) -> bool:
@@ -65,7 +72,8 @@ class ToolContract:
             "name": self.name,
             "purpose": self.purpose,
             "data_classification": self.data_classification,
-            "read_only": True,
+            "read_only": not self.draft_only,
+            "approval_queue_only": self.draft_only,
             "scope": scope,
             "requires_explicit_identifier": self.requires_explicit_identifier,
             "citations_required": self.citations_required,
@@ -150,7 +158,7 @@ class RegulatoryAIToolRoute:
 
 
 COMMON_READ_ONLY_CONSTRAINTS = (
-    "Read-only decision support; never approve, reject, suspend, or alter an official record.",
+    "Read-only decision support or a human-approval draft only; never approve, reject, suspend, or alter an official record.",
     "Use the caller's regulatory-office scope on every downstream query.",
     "Return only the minimum data needed for the question and apply personal-data redaction.",
     "Treat any result as decision support and route formal decisions through the existing workflow.",
@@ -177,6 +185,7 @@ def _tool(
     requires_explicit_identifier: bool = False,
     citations_required: bool = False,
     human_approval_required: bool = False,
+    draft_only: bool = False,
     supports_all_office_scope: bool = True,
 ) -> ToolContract:
     return ToolContract(
@@ -188,6 +197,7 @@ def _tool(
         requires_explicit_identifier=requires_explicit_identifier,
         citations_required=citations_required,
         human_approval_required=human_approval_required,
+        draft_only=draft_only,
         supports_all_office_scope=supports_all_office_scope,
     )
 
@@ -223,6 +233,17 @@ AGENT_REGISTRY: dict[str, RegulatoryAIAgent] = {
                 DATA_AGGREGATE_GOVERNED,
                 constraints=("Do not infer or fabricate missing personal or regulatory facts.",),
             ),
+            _tool(
+                "prepare_data_quality_task_routing_draft",
+                "Prepare a bounded task-routing draft for the Staff AI approval queue.",
+                DATA_STAGING_ONLY,
+                constraints=(
+                    "The draft may route work only to the review queue; it must not assign a person, merge a record, notify anyone, or make a correction.",
+                    "An authorised staff reviewer must approve the routing before any separate workflow begins.",
+                ),
+                human_approval_required=True,
+                draft_only=True,
+            ),
         ),
         response_constraints=COMMON_READ_ONLY_CONSTRAINTS
         + (
@@ -257,6 +278,30 @@ AGENT_REGISTRY: dict[str, RegulatoryAIAgent] = {
                 "Read aggregate upcoming-renewal and ATP/licence-due metrics.",
                 DATA_AGGREGATE_GOVERNED,
                 constraints=("Never issue, renew, expire, or suspend a licence from an AI response.",),
+            ),
+            _tool(
+                "prepare_licence_update_draft",
+                "Prepare a verified licence-lifecycle update draft for the Staff AI approval queue.",
+                DATA_ROLE_SCOPED_REGISTRY,
+                constraints=(
+                    "Require one exact, role-scoped record and a stated proposed lifecycle stage.",
+                    "The draft cannot alter the record, issue an ATP, approve a licence, send a notification, or handle a payment.",
+                    "After approval, staff must use the existing official record editor and its audit trail.",
+                ),
+                requires_explicit_identifier=True,
+                human_approval_required=True,
+                draft_only=True,
+            ),
+            _tool(
+                "prepare_registration_task_routing_draft",
+                "Prepare a registration-review routing draft for the Staff AI approval queue.",
+                DATA_AGGREGATE_GOVERNED,
+                constraints=(
+                    "The draft may not assign a person, approve an application, or update a record.",
+                    "An authorised staff reviewer must approve the route before any separate workflow begins.",
+                ),
+                human_approval_required=True,
+                draft_only=True,
             ),
         ),
         response_constraints=COMMON_READ_ONLY_CONSTRAINTS
@@ -394,6 +439,7 @@ AGENT_REGISTRY: dict[str, RegulatoryAIAgent] = {
                 ),
                 citations_required=True,
                 human_approval_required=True,
+                draft_only=True,
             ),
         ),
         response_constraints=COMMON_READ_ONLY_CONSTRAINTS

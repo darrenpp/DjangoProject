@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from .models import (
+    AIAssistantActionRequest,
     AssistantFeedback,
     FAQCategory,
     FAQEntry,
@@ -35,6 +36,18 @@ from .models import (
     RegistryArchiveRecord,
     Receipt,
 )
+
+
+@admin.register(AIAssistantActionRequest)
+class AIAssistantActionRequestAdmin(admin.ModelAdmin):
+    list_display = (
+        'id', 'action_type', 'scope', 'status', 'requested_by',
+        'reviewed_by', 'created_at', 'reviewed_at',
+    )
+    list_filter = ('action_type', 'scope', 'status')
+    search_fields = ('title', 'summary', 'requested_by__username', 'reviewed_by__username')
+    readonly_fields = ('created_at', 'updated_at', 'completed_at')
+    show_facets = admin.ShowFacets.NEVER
 
 
 @admin.register(AssistantFeedback)

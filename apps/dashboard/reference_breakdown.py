@@ -7,6 +7,7 @@ from apps.workforce.services.institution_classification import (
     classify_training_institution,
     normalize_institution_text,
 )
+from apps.workforce.services.reference_normalization import canonical_facility_label
 
 
 PNG_NURSING_SCHOOL_RULES = (
@@ -153,7 +154,7 @@ def _normalize_text(value):
 
 
 def _clean_facility_name(value):
-    text = " ".join(str(value or "").replace("\n", " ").split())
+    text = canonical_facility_label(value)
     upper = text.upper()
     if not text:
         return "Facility not captured"

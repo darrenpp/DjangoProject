@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% block title %}Edit Submitted {{ application.form_code }} Form{% endblock %}
+{% block title_label %}Edit Submitted Form{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="card card-outline card-primary">
+        <div class="card-header bg-primary text-white d-flex flex-wrap justify-content-between align-items-center">
+            <div>
+                <h3 class="card-title mb-1">Edit submitted {{ application.form_code }} form</h3>
+                <div class="small">Application #{{ application.pk }} &middot; {{ application.form_title|default:application.get_form_code_display }}</div>
+            </div>
+            <span class="badge badge-warning">Pending review</span>
+        </div>
+        <form method="post" enctype="multipart/form-data" class="ndoh-guided-form" data-guided-form data-autosave-key="submitted-form-{{ application.pk }}">
+            {% csrf_token %}
+            <div class="card-body">
+                <div class="alert alert-info">
+                    <strong>Correction workspace.</strong> Update the submitted information or attach a replacement document, then save. This keeps the application pending; it does not approve, issue, or alter a licence. Your typed work is retained on this device until it is saved.
+                </div>
+                <div class="ndoh-form-progress mb-4" aria-label="Form progress"></div>
+                {% if application.paper_application %}
+                <div class="alert alert-secondary">
+                    <strong>Current submitted document:</strong>
+                    <a href="{{ application.paper_application.url }}" target="_blank" rel="noopener">Open current {{ application.form_code }} document</a>.
+                    Upload a new file below only if it needs to be replaced.
+                </div>
+                {% endif %}
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+                {% endif %}
+                {% for section in form.section_layout %}
+                <section class="border rounded p-3 mb-3 bg-white ndoh-form-step" data-step-title="{{ section.title }}">
+                    <h4 class="h5 mb-1">{{ section.title }}</h4>
+                    <p class="small text-muted mb-3">Complete the fields you need to correct. Fields marked <span class="text-danger">*</span> are required when submitting a complete application.</p>
+                    <div class="form-row">
+                        {% for field in section.fields %}
+                        <div class="form-group {% if field.field.widget.input_type == 'checkbox' %}col-12{% elif field.field.widget.input_type == 'file' %}col-md-12{% else %}col-md-6{% endif %}">
+                            {% if field.field.widget.input_type == 'checkbox' %}
+                                <div class="form-check mt-2">
+                                    {{ field }}
+                                    <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                </div>
+                            {% else %}
+                                <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-label="required">*</span>{% endif %}</label>
+                                {{ field }}
+                            {% endif %}
+                            {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
+                            {% if field.errors %}<div class="invalid-feedback d-block">{{ field.errors|join:", " }}</div>{% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                </section>
+                {% endfor %}
+                {% if existing_documents %}
+                <section class="border rounded p-3 mb-0">
+                    <h4 class="h5">Existing supporting documents</h4>
+                    <ul class="mb-0">
+                        {% for document in existing_documents %}
+                        <li><a href="{{ document.file.url }}" target="_blank" rel="noopener">{{ document.document_label|default:document.file.name }}</a></li>
+                        {% endfor %}
+                    </ul>
+                </section>
+                {% endif %}
+            </div>
+            <div class="card-footer d-flex flex-wrap gap-2 ndoh-form-actions">
+                <button type="button" class="btn btn-outline-secondary ndoh-step-previous"><i class="fas fa-arrow-left mr-1"></i> Previous</button>
+                <button type="button" class="btn btn-outline-primary ndoh-step-next">Next <i class="fas fa-arrow-right ml-1"></i></button>
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save mr-1"></i> Save submitted form corrections</button>
+                <a href="{% url 'application_detail' application.pk %}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

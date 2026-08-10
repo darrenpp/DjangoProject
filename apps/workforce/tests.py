@@ -588,6 +588,92 @@ class RecordHubOfficeScopeTests(TestCase):
         self.assertIn("nursingprofessional", nursing_targets)
         self.assertNotIn("medicaldoctor", nursing_targets)
 
+    def test_staff_record_update_upgrades_provisional_to_full_licence_then_atp(self):
+        batch = DataImportBatch.objects.create(
+            source_file_name="licence-lifecycle.xlsx",
+            source_kind="ndata_workbook",
+            status="completed",
+        )
+        record = PracticingLicenseRecord.objects.create(
+            batch=batch,
+            record_type="provisional",
+            target_model="nursingprofessional",
+            source_sheet_name="PROVISIONAL",
+            source_row=72,
+            record_year=2025,
+            full_name="Lina Lifecycle",
+            first_name="Lina",
+            last_name="Lifecycle",
+            registration_no="PRO 72",
+        )
+        update_url = reverse("record_update", args=["practicinglicenserecord", record.pk])
+        payload = {
+            "batch": str(batch.pk),
+            "sheet": "",
+            "record_type": "full_approved",
+            "target_model": "nursingprofessional",
+            "source_sheet_name": "PROVISIONAL",
+            "source_row": "72",
+            "record_year": "2025",
+            "full_name": "Lina Lifecycle",
+            "first_name": "Lina",
+            "last_name": "Lifecycle",
+            "gender": "",
+            "date_of_birth": "",
+            "registration_no": "PRO 72",
+            "practitioner_number": "",
+            "applicant_type": "",
+            "nationality": "",
+            "qualification_name": "",
+            "category": "",
+            "institution_name": "",
+            "workplace_address": "",
+            "province": "",
+            "issued_date": "",
+            "payment_date": "",
+            "amount": "",
+            "renewal_fee": "",
+            "overseas_fee": "",
+            "penalty_fee": "",
+            "late_fee": "",
+            "reference_number": "",
+            "payment_method": "",
+            "raw_payload": "{}",
+        }
+
+        self.client.force_login(self.nursing_registrar)
+        full_response = self.client.post(update_url, payload, follow=True)
+
+        self.assertEqual(full_response.status_code, 200)
+        self.assertContains(full_response, "Licence status upgraded from Provisional Licence to Full Licence.")
+        self.assertContains(full_response, "Licence lifecycle status")
+        self.assertContains(full_response, "Full Licence has been approved")
+        record.refresh_from_db()
+        self.assertEqual(record.record_type, "full_approved")
+        full_audit = AuditLog.objects.filter(
+            action="OPERATIONAL_RECORD_UPDATED",
+            entity_type="PracticingLicenseRecord",
+            entity_id=str(record.pk),
+        ).latest("pk")
+        self.assertEqual(full_audit.old_values_json["lifecycle_status"], "Provisional Licence")
+        self.assertEqual(full_audit.new_values_json["lifecycle_status"], "Full Licence")
+
+        payload["record_type"] = "practicing_license"
+        atp_response = self.client.post(update_url, payload, follow=True)
+
+        self.assertEqual(atp_response.status_code, 200)
+        self.assertContains(atp_response, "Licence status upgraded from Full Licence to Authority to Practice (ATP).")
+        self.assertContains(atp_response, "Authority to Practice is the current licence stage.")
+        record.refresh_from_db()
+        self.assertEqual(record.record_type, "practicing_license")
+        atp_audit = AuditLog.objects.filter(
+            action="OPERATIONAL_RECORD_UPDATED",
+            entity_type="PracticingLicenseRecord",
+            entity_id=str(record.pk),
+        ).latest("pk")
+        self.assertEqual(atp_audit.old_values_json["lifecycle_status"], "Full Licence")
+        self.assertEqual(atp_audit.new_values_json["lifecycle_status"], "Authority to Practice (ATP)")
+
 
 class MobileDataCollectionApiTests(TestCase):
     def setUp(self):
@@ -1167,6 +1253,53 @@ class NursingCouncilNC2FormTests(TestCase):
 
 
 class MedicalBoardMappedFormTests(TestCase):
+    def test_medical_board_chw_form_captures_payment_details_and_creates_a_pending_receipt(self):
+        form = MedicalBoardChwRegistrationForm(data={
+            "applicant_type": "national",
+            "full_name": "Samuel Henao",
+            "registration_no": "CHW-1001",
+            "community_id": "CHW-COM-1001",
+            "date_of_birth": "1990-06-12",
+            "gender": "Male",
+            "nationality": "Papua New Guinea",
+            "contact_number": "70000001",
+            "email_address": "samuel.henao@example.com",
+            "full_address": "Waigani, Port Moresby",
+            "province": "National Capital District",
+            "training_level": "Certificate",
+            "institution_attended": "Nazarene College of Nursing",
+            "institute_name": "Nazarene College of Nursing",
+            "program_completed": "Community Health Worker Certificate",
+            "date_of_completion": "2012-12-10",
+            "applicant_signature": "Samuel Henao",
+            "assessment_date": "2026-08-06",
+            "official_receipt_number": "MB-CHW-REC-1001",
+            "amount": "75.00",
+            "payment_date": "2026-08-05",
+            "provincial_treasury_office_payment_made": "NCD Provincial Treasury",
+        })
+
+        self.assertTrue(form.is_valid(), form.errors.as_json())
+        sections = {
+            section["title"]: [field.name for field in section["fields"]]
+            for section in form.section_layout
+        }
+        self.assertEqual(
+            sections["Part D: Payment Details"],
+            [
+                "official_receipt_number", "amount", "payment_date",
+                "provincial_treasury_office_payment_made",
+            ],
+        )
+
+        application = form.save()
+        receipt = Receipt.objects.get(application=application)
+        self.assertEqual(receipt.official_receipt_no, "MB-CHW-REC-1001")
+        self.assertEqual(str(receipt.amount), "75.00")
+        self.assertEqual(receipt.receipt_date.date().isoformat(), "2026-08-05")
+        self.assertEqual(receipt.provincial_treasury_office, "NCD Provincial Treasury")
+        self.assertEqual(receipt.status, "pending")
+
     def test_pdf_mapped_medical_board_forms_validate_and_expose_expected_fields(self):
         profile_data = {
             "applicant_type": "national",
@@ -1340,7 +1473,8 @@ class MedicalBoardApplicantRegistrationNavigationTests(TestCase):
                 response = self.client.get(reverse(dashboard_name))
 
                 self.assertEqual(response.status_code, 200)
-                self.assertContains(response, f'href="{reverse("medical_board_register")}" class="nav-link"')
+                self.assertContains(response, f'href="{reverse("medical_board_register")}"')
+                self.assertContains(response, 'Medical Board Forms')
                 self.client.logout()
 
     def test_medical_board_applicants_are_redirected_from_nursing_form_index(self):

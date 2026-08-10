@@ -462,6 +462,7 @@
             <div class="nc-header-actions">
                 <a href="{% url 'nursing_forms_portal' %}" class="btn btn-primary btn-sm"><i class="fas fa-file-signature mr-1"></i> Forms</a>
                 <a href="{% url 'public_nursing_register_search_root' %}" class="btn btn-outline-primary btn-sm"><i class="fas fa-search mr-1"></i> Register Search</a>
+                <a href="{% url 'atp_collection_register' %}" class="btn btn-outline-success btn-sm"><i class="fas fa-book-open mr-1"></i> ATP Register</a>
                 <a href="{% url 'workforce_map' %}?office=nursing" class="btn btn-outline-info btn-sm"><i class="fas fa-map-location-dot mr-1"></i> Map</a>
                 <a href="{% url 'complaint_case_list' %}?office=nursing" class="btn btn-outline-danger btn-sm"><i class="fas fa-scale-balanced mr-1"></i> ICMS</a>
                 {% if can_manage_nursing_operations %}

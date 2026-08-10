@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Capture Medical Board ATP Receipt{% endblock %}
+{% block title_label %}Capture ATP Receipt{% endblock %}
+
+{% block content %}
+<div class="card table-card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h3 class="card-title mb-0">Capture ATP Receipt</h3>
+        <a href="{% url 'record_detail' model_slug professional.pk %}" class="btn btn-sm btn-light">Back to Record</a>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-info">
+            <strong>{{ professional }}</strong> — record the official ATP payment figures below. The receipt is linked to this Medical Board record, remains <strong>pending</strong> until verified, and the capture is audited.
+        </div>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+            <div class="form-row">
+                {% for field in form %}
+                <div class="form-group {% if field.name == 'description' or field.name == 'receipt_image' %}col-md-12{% else %}col-md-6{% endif %}">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+                    {{ field }}
+                    {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
+                    {% if field.errors %}<div class="invalid-feedback d-block">{{ field.errors|join:", " }}</div>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            <button class="btn btn-success" type="submit"><i class="fas fa-save mr-1"></i> Save ATP Receipt</button>
+            <a href="{% url 'record_detail' model_slug professional.pk %}" class="btn btn-secondary">Cancel</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

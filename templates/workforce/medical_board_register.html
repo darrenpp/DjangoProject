@@ -28,6 +28,30 @@
         color: #fff;
         box-shadow: 0 24px 70px rgba(33, 55, 47, 0.22);
     }
+    .medical-form-eyebrow,
+    .medical-form-hero h2,
+    .medical-form-hero .medical-form-hero-copy {
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        text-shadow: 0 2px 4px rgba(0, 0, 0, .32);
+    }
+    .medical-form-eyebrow {
+        font-size: .78rem;
+        font-weight: 850;
+        letter-spacing: .16em;
+        opacity: 1 !important;
+        text-transform: uppercase;
+    }
+    .medical-form-hero h2 {
+        font-size: clamp(1.45rem, 3vw, 2.15rem);
+        font-weight: 900;
+        line-height: 1.16;
+    }
+    .medical-form-hero .medical-form-hero-copy {
+        font-size: 1rem;
+        font-weight: 650;
+        opacity: 1 !important;
+    }
     .medical-form-logo {
         display: inline-flex;
         align-items: center;
@@ -48,7 +72,15 @@
         box-shadow: 0 18px 46px rgba(33, 55, 47, 0.13);
     }
     .medical-form-card .card-header {
+        background: linear-gradient(110deg, #f4ebfb 0%, #fbf8fe 100%);
         border-bottom: 1px solid rgba(33, 55, 47, 0.12);
+    }
+    .medical-form-card .card-header .card-title,
+    .medical-form-card .card-header h3 {
+        color: #34164e !important;
+        -webkit-text-fill-color: #34164e !important;
+        font-weight: 900;
+        text-shadow: none !important;
     }
     .medical-form-section {
         border: 1px solid rgba(23, 107, 82, 0.16);
@@ -95,9 +127,9 @@
     <div class="medical-form-hero mb-4">
         <div class="row align-items-center">
             <div class="col-lg-8">
-                <p class="text-uppercase mb-2" style="letter-spacing:.18em; opacity:.78;">Medical Board of Papua New Guinea</p>
+                <p class="medical-form-eyebrow mb-2">Medical Board of Papua New Guinea</p>
                 <h2 class="mb-2">{{ flow_title|default:"Medical Board Forms" }}</h2>
-                <p class="mb-0">{{ flow_help|default:"Complete practitioner, facility, accreditation, and training facility forms for Medical Board review." }}</p>
+                <p class="medical-form-hero-copy mb-0">{{ flow_help|default:"Complete practitioner, facility, accreditation, and training facility forms for Medical Board review." }}</p>
             </div>
             <div class="col-lg-4 text-lg-right mt-3 mt-lg-0">
                 <a href="{% url 'medical_board_portal' %}" class="btn btn-light">

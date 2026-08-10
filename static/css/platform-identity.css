@@ -1,0 +1,1555 @@
+/*
+ * PNG Regulatory Bodies platform identity
+ *
+ * Bootstrap remains in place for its layout and interactive components, but
+ * its stock palette is intentionally replaced here with a single accessible
+ * identity system.  The body-level agency classes select the appropriate
+ * accent without changing the templates' existing utility classes.
+ */
+
+:root {
+    --identity-ink: #172033;
+    --identity-muted: #526277;
+    --identity-subtle: #66778c;
+    --identity-canvas: #f5f7fc;
+    --identity-paper: #ffffff;
+    --identity-line: #c8d1de;
+    --identity-line-strong: #aebacc;
+
+    --platform-indigo: #293f7e;
+    --platform-indigo-deep: #182958;
+    --platform-indigo-soft: #e9eeff;
+    --platform-indigo-rgb: 41, 63, 126;
+
+    --nursing-jade: #007a68;
+    --nursing-jade-deep: #00584c;
+    --nursing-jade-soft: #e1f5f0;
+    --nursing-jade-rgb: 0, 122, 104;
+
+    --medical-orchid: #6a3c91;
+    --medical-orchid-deep: #482565;
+    --medical-orchid-soft: #f2eaf8;
+    --medical-orchid-rgb: 106, 60, 145;
+
+    --identity-positive: #176b4d;
+    --identity-positive-deep: #0d523a;
+    --identity-positive-soft: #e4f4ec;
+    --identity-positive-rgb: 23, 107, 77;
+    --identity-info: #1f5c91;
+    --identity-info-deep: #174873;
+    --identity-info-soft: #e6f0fa;
+    --identity-info-rgb: 31, 92, 145;
+    --identity-warning: #8a5b00;
+    --identity-warning-deep: #674400;
+    --identity-warning-soft: #fff4d9;
+    --identity-warning-rgb: 138, 91, 0;
+    --identity-danger: #a32a44;
+    --identity-danger-deep: #7d1b32;
+    --identity-danger-soft: #fce8ed;
+    --identity-danger-rgb: 163, 42, 68;
+    --identity-neutral: #4b5c70;
+    --identity-neutral-deep: #334155;
+    --identity-neutral-soft: #ebeff4;
+    --identity-neutral-rgb: 75, 92, 112;
+
+    --identity-accent: var(--platform-indigo);
+    --identity-accent-deep: var(--platform-indigo-deep);
+    --identity-accent-soft: var(--platform-indigo-soft);
+    --identity-accent-rgb: var(--platform-indigo-rgb);
+
+    /* Bootstrap aliases: semantic class names stay functional, stock colours do not. */
+    --bs-primary: var(--identity-accent);
+    --bs-primary-rgb: var(--identity-accent-rgb);
+    --bs-secondary: var(--identity-neutral);
+    --bs-secondary-rgb: var(--identity-neutral-rgb);
+    --bs-success: var(--identity-positive);
+    --bs-success-rgb: var(--identity-positive-rgb);
+    --bs-info: var(--identity-info);
+    --bs-info-rgb: var(--identity-info-rgb);
+    --bs-warning: var(--identity-warning);
+    --bs-warning-rgb: var(--identity-warning-rgb);
+    --bs-danger: var(--identity-danger);
+    --bs-danger-rgb: var(--identity-danger-rgb);
+    --bs-light: var(--identity-canvas);
+    --bs-light-rgb: 245, 247, 252;
+    --bs-dark: var(--identity-ink);
+    --bs-dark-rgb: 23, 32, 51;
+    --bs-body-color: var(--identity-ink);
+    --bs-body-bg: var(--identity-canvas);
+    --bs-secondary-color: var(--identity-muted);
+    --bs-secondary-bg: var(--identity-neutral-soft);
+    --bs-tertiary-color: var(--identity-subtle);
+    --bs-tertiary-bg: #edf1f6;
+    --bs-emphasis-color: var(--identity-ink);
+    --bs-border-color: var(--identity-line);
+    --bs-link-color: var(--identity-accent-deep);
+    --bs-link-hover-color: var(--identity-accent);
+    --bs-focus-ring-color: rgba(var(--identity-accent-rgb), .28);
+}
+
+body.platform-theme.agency-nursing,
+body.platform-theme.auth-nursing,
+body.platform-theme.signup-nursing,
+.nursing-portal,
+.public-register-shell,
+.board-portal-shell,
+.board-governance-shell {
+    --identity-accent: var(--nursing-jade);
+    --identity-accent-deep: var(--nursing-jade-deep);
+    --identity-accent-soft: var(--nursing-jade-soft);
+    --identity-accent-rgb: var(--nursing-jade-rgb);
+    --bs-primary: var(--nursing-jade);
+    --bs-primary-rgb: var(--nursing-jade-rgb);
+    --bs-link-color: var(--nursing-jade-deep);
+    --bs-link-hover-color: var(--nursing-jade);
+}
+
+body.platform-theme.agency-medical,
+body.platform-theme.auth-medical,
+body.platform-theme.signup-medical,
+.mb-dashboard,
+.medical-form-shell,
+.medical-register-shell {
+    --identity-accent: var(--medical-orchid);
+    --identity-accent-deep: var(--medical-orchid-deep);
+    --identity-accent-soft: var(--medical-orchid-soft);
+    --identity-accent-rgb: var(--medical-orchid-rgb);
+    --bs-primary: var(--medical-orchid);
+    --bs-primary-rgb: var(--medical-orchid-rgb);
+    --bs-link-color: var(--medical-orchid-deep);
+    --bs-link-hover-color: var(--medical-orchid);
+}
+
+/* The sign-in template keeps its own agency variables for its split panel. */
+body.platform-theme.auth-page {
+    --agency-primary: var(--identity-accent);
+    --agency-primary-dark: var(--identity-accent-deep);
+    --agency-accent: var(--identity-accent);
+    --agency-soft: var(--identity-accent-soft);
+    --agency-ink: var(--identity-accent-deep);
+}
+
+html:has(body.platform-theme) {
+    background: var(--identity-canvas);
+}
+
+body.platform-theme {
+    background:
+        radial-gradient(circle at 5% 0%, rgba(var(--identity-accent-rgb), .12), transparent 28%),
+        radial-gradient(circle at 96% 100%, rgba(23, 107, 77, .08), transparent 28%),
+        var(--identity-canvas) !important;
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink);
+    font-family: "Aptos", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif !important;
+}
+
+body.platform-theme .content-wrapper {
+    background:
+        radial-gradient(circle at 96% 2%, rgba(var(--identity-accent-rgb), .11), transparent 30%),
+        linear-gradient(180deg, #fafbfe 0%, var(--identity-canvas) 100%) !important;
+    color: var(--identity-ink) !important;
+}
+
+body.platform-theme .main-header {
+    background: rgba(255, 255, 255, .96) !important;
+    border-bottom: 1px solid var(--identity-line) !important;
+    box-shadow: 0 8px 22px rgba(23, 32, 51, .08) !important;
+}
+
+body.platform-theme .main-header :where(.nav-link, .navbar-brand, .navbar-text, .dropdown-toggle) {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .main-sidebar {
+    background: linear-gradient(165deg, var(--identity-accent-deep) 0%, var(--identity-accent) 100%) !important;
+    box-shadow: 10px 0 28px rgba(23, 32, 51, .16) !important;
+}
+
+body.platform-theme .brand-link {
+    background: rgba(255, 255, 255, .08) !important;
+    border-bottom-color: rgba(255, 255, 255, .18) !important;
+}
+
+body.platform-theme .brand-link :where(.brand-text, span, strong),
+body.platform-theme .nav-sidebar .nav-link,
+body.platform-theme .nav-sidebar .nav-link :where(p, i, span) {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .nav-sidebar .nav-link {
+    border: 1px solid transparent !important;
+}
+
+body.platform-theme .nav-sidebar .nav-link:hover,
+body.platform-theme .nav-sidebar .nav-link.active {
+    background: rgba(255, 255, 255, .16) !important;
+    border-color: rgba(255, 255, 255, .18) !important;
+    box-shadow: inset 4px 0 0 #ffffff !important;
+}
+
+body.platform-theme :where(h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6, .card-title, .modal-title) {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    opacity: 1 !important;
+}
+
+/* Text selection must remain legible too.  Chromium otherwise allows an
+ * inherited WebKit text fill to remain dark on the selected background,
+ * which made headings such as “Edit Record” look blank when selected. */
+body.platform-theme ::selection {
+    background: var(--identity-accent-deep) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+    text-shadow: none !important;
+}
+
+body.platform-theme ::-moz-selection {
+    background: var(--identity-accent-deep) !important;
+    color: #ffffff !important;
+    opacity: 1 !important;
+    text-shadow: none !important;
+}
+
+/* First-visit page guide: a compact PNG Nursing Council / NDOH briefing card. */
+.page-guide-modal .modal-dialog {
+    max-width: min(860px, calc(100vw - 2rem));
+}
+
+.page-guide-shell {
+    border: 0 !important;
+    border-radius: 20px !important;
+    box-shadow: 0 28px 80px rgba(9, 32, 45, .32) !important;
+    overflow: hidden;
+}
+
+.page-guide-hero {
+    align-items: center;
+    background:
+        linear-gradient(112deg, rgba(0, 72, 63, .98) 0%, rgba(0, 122, 104, .97) 57%, rgba(14, 102, 96, .94) 100%) !important;
+    border: 0 !important;
+    color: #ffffff !important;
+    display: grid;
+    gap: 18px;
+    grid-template-columns: auto minmax(0, 1fr) 104px auto;
+    min-height: 154px;
+    padding: 22px 24px !important;
+    position: relative;
+}
+
+.page-guide-hero::before {
+    background: radial-gradient(circle, rgba(255, 255, 255, .17) 0%, rgba(255, 255, 255, 0) 68%);
+    content: "";
+    height: 260px;
+    pointer-events: none;
+    position: absolute;
+    right: -84px;
+    top: -100px;
+    width: 260px;
+}
+
+.page-guide-hero > * {
+    position: relative;
+    z-index: 1;
+}
+
+.page-guide-brand-lockup {
+    align-items: center;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 108px;
+}
+
+.page-guide-crest-wrap {
+    align-items: center;
+    background: #ffffff;
+    border: 3px solid rgba(255, 255, 255, .44);
+    border-radius: 50%;
+    box-shadow: 0 10px 24px rgba(0, 35, 31, .26);
+    display: flex;
+    height: 70px;
+    justify-content: center;
+    padding: 6px;
+    width: 70px;
+}
+
+.page-guide-crest {
+    display: block;
+    max-height: 54px;
+    max-width: 54px;
+    object-fit: contain;
+}
+
+.page-guide-agency-mark {
+    align-items: center;
+    color: #ffffff !important;
+    display: flex;
+    font-size: .69rem;
+    gap: 6px;
+    line-height: 1.1;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.page-guide-agency-mark > i {
+    color: #f6ce79 !important;
+    font-size: 1.05rem;
+}
+
+.page-guide-agency-mark span {
+    display: grid;
+    gap: 2px;
+}
+
+.page-guide-agency-mark strong,
+.page-guide-agency-mark small {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+.page-guide-agency-mark strong {
+    font-size: .72rem;
+    font-weight: 850;
+}
+
+.page-guide-agency-mark small {
+    font-size: .6rem;
+    opacity: .83;
+}
+
+.page-guide-hero-copy {
+    min-width: 0;
+}
+
+.page-guide-kicker {
+    color: #d5f4ed !important;
+    font-size: .72rem;
+    font-weight: 850;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+body.platform-theme .page-guide-hero .modal-title,
+.page-guide-hero .modal-title {
+    color: #ffffff !important;
+    font-size: clamp(1.3rem, 2.6vw, 1.78rem);
+    font-weight: 900;
+    letter-spacing: -.02em;
+    line-height: 1.08;
+    margin: 5px 0 7px;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+.page-guide-hero-copy p {
+    color: #dcfaf3 !important;
+    font-size: .9rem;
+    margin: 0;
+    max-width: 440px;
+}
+
+.page-guide-emblem {
+    filter: brightness(0) invert(1) drop-shadow(0 10px 18px rgba(0, 34, 30, .28));
+    height: 86px;
+    object-fit: contain;
+    opacity: .84;
+    width: 104px;
+}
+
+.page-guide-close {
+    align-items: center;
+    align-self: start;
+    background: rgba(255, 255, 255, .14) !important;
+    border: 1px solid rgba(255, 255, 255, .32) !important;
+    border-radius: 50%;
+    color: #ffffff !important;
+    display: inline-flex;
+    font-size: 1.3rem;
+    height: 32px;
+    justify-content: center;
+    line-height: 1;
+    margin: 0 !important;
+    opacity: 1 !important;
+    padding: 0 !important;
+    text-shadow: none !important;
+    width: 32px;
+}
+
+.page-guide-close:hover,
+.page-guide-close:focus {
+    background: rgba(255, 255, 255, .26) !important;
+    color: #ffffff !important;
+}
+
+.page-guide-body {
+    background:
+        linear-gradient(180deg, #fbfffd 0%, #ffffff 48%),
+        #ffffff !important;
+    padding: 26px 30px 20px !important;
+}
+
+.page-guide-intro {
+    align-items: flex-start;
+    background: linear-gradient(135deg, #e4f5f0 0%, #f2faf7 100%);
+    border: 1px solid #b6dfd4;
+    border-radius: 13px;
+    display: flex;
+    gap: 12px;
+    margin-bottom: 24px;
+    padding: 15px 17px;
+}
+
+.page-guide-intro-icon,
+.page-guide-term-icon {
+    align-items: center;
+    background: #007a68;
+    border-radius: 50%;
+    color: #ffffff !important;
+    display: inline-flex;
+    flex: 0 0 auto;
+    height: 29px;
+    justify-content: center;
+    width: 29px;
+}
+
+.page-guide-intro p {
+    color: #173d38 !important;
+    font-size: .96rem;
+    line-height: 1.55;
+    margin: 0;
+}
+
+.page-guide-section-title {
+    align-items: center;
+    color: #07594e !important;
+    display: flex;
+    font-size: .78rem;
+    font-weight: 900;
+    gap: 8px;
+    letter-spacing: .09em;
+    margin: 0 0 12px;
+    text-transform: uppercase;
+}
+
+.page-guide-steps {
+    counter-reset: page-guide-step;
+    list-style: none;
+    margin: 0 0 26px;
+    padding: 0;
+}
+
+.page-guide-steps li {
+    color: #172f3d !important;
+    counter-increment: page-guide-step;
+    font-size: .93rem;
+    line-height: 1.48;
+    margin: 0;
+    min-height: 38px;
+    padding: 4px 0 13px 48px;
+    position: relative;
+}
+
+.page-guide-steps li::before {
+    align-items: center;
+    background: #e1f5f0;
+    border: 1px solid #94cfc0;
+    border-radius: 50%;
+    color: #006555;
+    content: counter(page-guide-step);
+    display: flex;
+    font-size: .77rem;
+    font-weight: 900;
+    height: 30px;
+    justify-content: center;
+    left: 0;
+    position: absolute;
+    top: 0;
+    width: 30px;
+}
+
+.page-guide-steps li:not(:last-child)::after {
+    background: #beded5;
+    content: "";
+    height: calc(100% - 24px);
+    left: 14px;
+    position: absolute;
+    top: 30px;
+    width: 1px;
+}
+
+.page-guide-term-card {
+    align-items: flex-start;
+    background: #f8fbfd;
+    border: 1px solid #d2dee7;
+    border-left: 4px solid #d9a441;
+    border-radius: 10px;
+    display: flex;
+    gap: 12px;
+    margin-bottom: 10px;
+    padding: 13px 14px;
+}
+
+.page-guide-term-icon {
+    background: #b7791f;
+    height: 27px;
+    width: 27px;
+}
+
+.page-guide-term-card strong {
+    color: #173d38 !important;
+    display: block;
+    font-size: .91rem;
+    margin-bottom: 3px;
+}
+
+.page-guide-term-card div {
+    color: #48606f !important;
+    font-size: .83rem;
+    line-height: 1.45;
+}
+
+.page-guide-footer {
+    align-items: center;
+    background: #f4f8f7 !important;
+    border: 0 !important;
+    border-top: 1px solid #d5e4e0 !important;
+    color: #4a6261 !important;
+    display: flex;
+    font-size: .79rem;
+    justify-content: space-between;
+    padding: 14px 24px !important;
+}
+
+.page-guide-confirm {
+    border-radius: 999px !important;
+    font-weight: 850 !important;
+    padding: .48rem 1rem !important;
+}
+
+/* Medical Board pages retain the shared NDOH and PNG identity in a distinct
+   clinical-purple guide treatment, so office context is immediately clear. */
+.page-guide-modal--medical .page-guide-hero {
+    background:
+        linear-gradient(112deg, rgba(58, 29, 85, .99) 0%, rgba(106, 60, 145, .98) 57%, rgba(82, 43, 116, .96) 100%) !important;
+}
+
+.page-guide-modal--medical .page-guide-kicker,
+.page-guide-modal--medical .page-guide-hero-copy p {
+    color: #f4eaff !important;
+}
+
+.page-guide-modal--medical .page-guide-agency-mark > i {
+    color: #f5ca70 !important;
+}
+
+.page-guide-modal--medical .page-guide-intro {
+    background: linear-gradient(135deg, #f1e8f8 0%, #faf6fd 100%);
+    border-color: #d8c1e9;
+}
+
+.page-guide-modal--medical .page-guide-intro-icon {
+    background: #6a3c91;
+}
+
+.page-guide-modal--medical .page-guide-intro p,
+.page-guide-modal--medical .page-guide-term-card strong {
+    color: #41245b !important;
+}
+
+.page-guide-modal--medical .page-guide-section-title {
+    color: #5a337b !important;
+}
+
+.page-guide-modal--medical .page-guide-steps li::before {
+    background: #f2eaf8;
+    border-color: #cba9df;
+    color: #5a337b;
+}
+
+.page-guide-modal--medical .page-guide-steps li:not(:last-child)::after {
+    background: #d8bfe6;
+}
+
+.page-guide-modal--medical .page-guide-term-card {
+    border-left-color: #8b5aae;
+}
+
+.page-guide-modal--medical .page-guide-term-icon,
+.page-guide-modal--medical .page-guide-confirm {
+    background: #6a3c91 !important;
+    border-color: #6a3c91 !important;
+}
+
+.page-guide-modal--medical .page-guide-confirm:hover,
+.page-guide-modal--medical .page-guide-confirm:focus {
+    background: #482565 !important;
+    border-color: #482565 !important;
+}
+
+@media (max-width: 700px) {
+    .page-guide-modal .modal-dialog {
+        max-width: calc(100vw - 1rem);
+        margin: .5rem auto;
+    }
+
+    .page-guide-hero {
+        gap: 12px;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        min-height: 0;
+        padding: 18px !important;
+    }
+
+    .page-guide-brand-lockup {
+        min-width: 62px;
+    }
+
+    .page-guide-crest-wrap {
+        height: 54px;
+        width: 54px;
+    }
+
+    .page-guide-crest {
+        max-height: 40px;
+        max-width: 40px;
+    }
+
+    .page-guide-agency-mark,
+    .page-guide-emblem {
+        display: none;
+    }
+
+    .page-guide-hero-copy p {
+        font-size: .8rem;
+    }
+
+    .page-guide-body {
+        padding: 20px 18px 14px !important;
+    }
+
+    .page-guide-footer {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 10px;
+        padding: 13px 18px !important;
+    }
+
+    .page-guide-confirm {
+        align-self: flex-end;
+    }
+}
+
+body.platform-theme :where(a:not(.btn):not(.nav-link):not(.dropdown-item)) {
+    color: var(--identity-accent-deep);
+    -webkit-text-fill-color: var(--identity-accent-deep);
+    font-weight: 700;
+}
+
+body.platform-theme :where(a:not(.btn):not(.nav-link):not(.dropdown-item)):hover {
+    color: var(--identity-accent);
+    -webkit-text-fill-color: var(--identity-accent);
+}
+
+/* Medical Board public forms use a dark teal hero.  This must sit after the
+   general heading rule because that rule otherwise repaints the hero copy with
+   dark ink, making the heading blend into its background. */
+body.public-body .content-wrapper .medical-form-hero,
+body.public-body .content-wrapper .medical-form-hero :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i) {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, .44) !important;
+}
+
+body.public-body .content-wrapper .medical-form-hero .btn-light,
+body.public-body .content-wrapper .medical-form-hero .btn-light :where(i, span) {
+    color: #15283c !important;
+    -webkit-text-fill-color: #15283c !important;
+    text-shadow: none !important;
+}
+
+/* Readable copy on light surfaces. */
+body.platform-theme :where(
+    .card:not(.bg-primary):not(.bg-secondary):not(.bg-success):not(.bg-info):not(.bg-warning):not(.bg-danger):not(.bg-dark),
+    .modal-content,
+    .dropdown-menu,
+    .offcanvas,
+    .list-group-item,
+    .toast,
+    .auth-card .card-body,
+    .verify-card,
+    .reset-card
+) {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+}
+
+body.platform-theme :where(
+    .card:not(.bg-primary):not(.bg-secondary):not(.bg-success):not(.bg-info):not(.bg-warning):not(.bg-danger):not(.bg-dark),
+    .modal-content,
+    .dropdown-menu,
+    .offcanvas,
+    .list-group-item,
+    .toast,
+    .auth-card .card-body,
+    .verify-card,
+    .reset-card
+) :where(p, li, dt, dd, label, .form-label, .form-text, .helptext, small, .small, .card-text, .text-body) {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme :where(.text-muted, .text-black-50, .text-secondary, .form-text, .helptext, .invalid-feedback + small) {
+    color: var(--identity-muted) !important;
+    -webkit-text-fill-color: var(--identity-muted) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .form-control,
+body.platform-theme .form-select,
+body.platform-theme .custom-select,
+body.platform-theme .custom-file-label,
+body.platform-theme .select2-selection,
+body.platform-theme textarea,
+body.platform-theme input:not([type="checkbox"]):not([type="radio"]),
+body.platform-theme select {
+    background-color: #ffffff !important;
+    border-color: var(--identity-line) !important;
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    caret-color: var(--identity-accent-deep);
+}
+
+body.platform-theme :where(.form-control, .form-select, .custom-select, textarea, input, select)::placeholder {
+    color: var(--identity-subtle) !important;
+    -webkit-text-fill-color: var(--identity-subtle) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme :where(.form-control, .form-select, .custom-select, textarea, input, select):disabled,
+body.platform-theme :where(.form-control, .form-select, .custom-select, textarea, input, select)[readonly] {
+    background: #edf1f6 !important;
+    color: var(--identity-muted) !important;
+    -webkit-text-fill-color: var(--identity-muted) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme :where(.form-control, .form-select, .custom-select, .custom-file-label, .select2-selection):focus,
+body.platform-theme :where(.form-control, .form-select, .custom-select, .custom-file-label, .select2-selection):focus-within {
+    border-color: var(--identity-accent) !important;
+    box-shadow: 0 0 0 .22rem rgba(var(--identity-accent-rgb), .20) !important;
+}
+
+body.platform-theme :where(label, .form-label, .form-check-label, legend) {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    font-weight: 700;
+}
+
+body.platform-theme .form-check-input {
+    border-color: var(--identity-line-strong) !important;
+}
+
+body.platform-theme .form-check-input:checked {
+    background-color: var(--identity-accent) !important;
+    border-color: var(--identity-accent) !important;
+}
+
+body.platform-theme .table,
+body.platform-theme .table :where(th, td),
+body.platform-theme .dataTables_wrapper,
+body.platform-theme .dataTables_wrapper :where(label, select, input, .dataTables_info, .dataTables_empty) {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .table {
+    --bs-table-color: var(--identity-ink);
+    --bs-table-bg: #ffffff;
+    --bs-table-striped-color: var(--identity-ink);
+    --bs-table-striped-bg: #f2f5f9;
+    --bs-table-hover-color: var(--identity-ink);
+    --bs-table-hover-bg: var(--identity-accent-soft);
+    --bs-table-border-color: var(--identity-line);
+}
+
+body.platform-theme .table thead :where(th, td) {
+    background: #edf1f7 !important;
+    border-bottom-color: var(--identity-line-strong) !important;
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    font-weight: 800 !important;
+}
+
+/* Bootstrap utility colour replacement. */
+body.platform-theme .btn-primary,
+body.platform-theme .btn-info {
+    background: var(--identity-accent) !important;
+    border-color: var(--identity-accent) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    box-shadow: none !important;
+}
+
+body.platform-theme .btn-primary:hover,
+body.platform-theme .btn-primary:focus,
+body.platform-theme .btn-primary:active,
+body.platform-theme .btn-info:hover,
+body.platform-theme .btn-info:focus,
+body.platform-theme .btn-info:active {
+    background: var(--identity-accent-deep) !important;
+    border-color: var(--identity-accent-deep) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-success {
+    background: var(--identity-positive) !important;
+    border-color: var(--identity-positive) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-success:hover,
+body.platform-theme .btn-success:focus,
+body.platform-theme .btn-success:active {
+    background: var(--identity-positive-deep) !important;
+    border-color: var(--identity-positive-deep) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-warning {
+    background: var(--identity-warning) !important;
+    border-color: var(--identity-warning) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-warning:hover,
+body.platform-theme .btn-warning:focus,
+body.platform-theme .btn-warning:active {
+    background: var(--identity-warning-deep) !important;
+    border-color: var(--identity-warning-deep) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-danger {
+    background: var(--identity-danger) !important;
+    border-color: var(--identity-danger) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-danger:hover,
+body.platform-theme .btn-danger:focus,
+body.platform-theme .btn-danger:active {
+    background: var(--identity-danger-deep) !important;
+    border-color: var(--identity-danger-deep) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-secondary,
+body.platform-theme .btn-dark {
+    background: var(--identity-neutral) !important;
+    border-color: var(--identity-neutral) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-secondary:hover,
+body.platform-theme .btn-secondary:focus,
+body.platform-theme .btn-secondary:active,
+body.platform-theme .btn-dark:hover,
+body.platform-theme .btn-dark:focus,
+body.platform-theme .btn-dark:active {
+    background: var(--identity-neutral-deep) !important;
+    border-color: var(--identity-neutral-deep) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-light {
+    background: #ffffff !important;
+    border-color: var(--identity-line) !important;
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+}
+
+body.platform-theme .btn-light:hover,
+body.platform-theme .btn-light:focus,
+body.platform-theme .btn-light:active {
+    background: var(--identity-canvas) !important;
+    border-color: var(--identity-accent) !important;
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+}
+
+body.platform-theme .btn-outline-primary,
+body.platform-theme .btn-outline-info {
+    background: transparent !important;
+    border-color: var(--identity-accent) !important;
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+}
+
+body.platform-theme .btn-outline-primary:hover,
+body.platform-theme .btn-outline-primary:focus,
+body.platform-theme .btn-outline-primary:active,
+body.platform-theme .btn-outline-info:hover,
+body.platform-theme .btn-outline-info:focus,
+body.platform-theme .btn-outline-info:active {
+    background: var(--identity-accent) !important;
+    border-color: var(--identity-accent) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-outline-success {
+    background: transparent !important;
+    border-color: var(--identity-positive) !important;
+    color: var(--identity-positive-deep) !important;
+    -webkit-text-fill-color: var(--identity-positive-deep) !important;
+}
+
+body.platform-theme .btn-outline-success:hover,
+body.platform-theme .btn-outline-success:focus,
+body.platform-theme .btn-outline-success:active {
+    background: var(--identity-positive) !important;
+    border-color: var(--identity-positive) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-outline-warning {
+    background: transparent !important;
+    border-color: var(--identity-warning) !important;
+    color: var(--identity-warning-deep) !important;
+    -webkit-text-fill-color: var(--identity-warning-deep) !important;
+}
+
+body.platform-theme .btn-outline-warning:hover,
+body.platform-theme .btn-outline-warning:focus,
+body.platform-theme .btn-outline-warning:active {
+    background: var(--identity-warning) !important;
+    border-color: var(--identity-warning) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-outline-danger {
+    background: transparent !important;
+    border-color: var(--identity-danger) !important;
+    color: var(--identity-danger-deep) !important;
+    -webkit-text-fill-color: var(--identity-danger-deep) !important;
+}
+
+body.platform-theme .btn-outline-danger:hover,
+body.platform-theme .btn-outline-danger:focus,
+body.platform-theme .btn-outline-danger:active {
+    background: var(--identity-danger) !important;
+    border-color: var(--identity-danger) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .btn-outline-secondary,
+body.platform-theme .btn-outline-dark {
+    background: transparent !important;
+    border-color: var(--identity-neutral) !important;
+    color: var(--identity-neutral-deep) !important;
+    -webkit-text-fill-color: var(--identity-neutral-deep) !important;
+}
+
+body.platform-theme .btn-outline-secondary:hover,
+body.platform-theme .btn-outline-secondary:focus,
+body.platform-theme .btn-outline-secondary:active,
+body.platform-theme .btn-outline-dark:hover,
+body.platform-theme .btn-outline-dark:focus,
+body.platform-theme .btn-outline-dark:active {
+    background: var(--identity-neutral) !important;
+    border-color: var(--identity-neutral) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme :where(.btn, .btn *, .badge, .badge *) {
+    opacity: 1 !important;
+}
+
+/*
+ * Component-level text-fill guardrail. Older pages sometimes set
+ * -webkit-text-fill-color on a surrounding table or small-text element.
+ * Rebind badge, status, action, and alert text to each element's computed
+ * foreground so it cannot inherit a low-contrast fill colour.
+ */
+body.platform-theme :where(.badge, [class*="badge"], .status-label, [class*="status-"]),
+body.platform-theme :where(.badge, [class*="badge"], .status-label, [class*="status-"]) > *,
+body.platform-theme .btn > *,
+body.platform-theme .alert > * {
+    -webkit-text-fill-color: currentColor !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme :where(.badge, [class*="badge"], .status-label, [class*="status-"]) > *,
+body.platform-theme .btn > *,
+body.platform-theme .alert > * {
+    color: inherit !important;
+}
+
+body.platform-theme .bg-primary,
+body.platform-theme .badge-primary {
+    background-color: var(--identity-accent) !important;
+    border-color: var(--identity-accent) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .bg-success,
+body.platform-theme .badge-success {
+    background-color: var(--identity-positive) !important;
+    border-color: var(--identity-positive) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .bg-info,
+body.platform-theme .badge-info {
+    background-color: var(--identity-info) !important;
+    border-color: var(--identity-info) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .bg-danger,
+body.platform-theme .badge-danger {
+    background-color: var(--identity-danger) !important;
+    border-color: var(--identity-danger) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .bg-secondary,
+body.platform-theme .badge-secondary,
+body.platform-theme .bg-dark,
+body.platform-theme .badge-dark {
+    background-color: var(--identity-neutral) !important;
+    border-color: var(--identity-neutral) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .bg-warning,
+body.platform-theme .badge-warning {
+    background-color: #f5ca70 !important;
+    border-color: #d9ad54 !important;
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+}
+
+body.platform-theme .bg-light,
+body.platform-theme .badge-light,
+body.platform-theme .bg-white {
+    background-color: #ffffff !important;
+    border-color: var(--identity-line) !important;
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+}
+
+body.platform-theme .text-primary,
+body.platform-theme .text-info {
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .text-success {
+    color: var(--identity-positive-deep) !important;
+    -webkit-text-fill-color: var(--identity-positive-deep) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .text-warning {
+    color: var(--identity-warning-deep) !important;
+    -webkit-text-fill-color: var(--identity-warning-deep) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .text-danger {
+    color: var(--identity-danger-deep) !important;
+    -webkit-text-fill-color: var(--identity-danger-deep) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .text-dark {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .alert-primary,
+body.platform-theme .alert-info {
+    background: var(--identity-accent-soft) !important;
+    border-color: rgba(var(--identity-accent-rgb), .34) !important;
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+}
+
+body.platform-theme .alert-success {
+    background: var(--identity-positive-soft) !important;
+    border-color: rgba(var(--identity-positive-rgb), .32) !important;
+    color: var(--identity-positive-deep) !important;
+    -webkit-text-fill-color: var(--identity-positive-deep) !important;
+}
+
+body.platform-theme .alert-warning {
+    background: var(--identity-warning-soft) !important;
+    border-color: rgba(var(--identity-warning-rgb), .34) !important;
+    color: var(--identity-warning-deep) !important;
+    -webkit-text-fill-color: var(--identity-warning-deep) !important;
+}
+
+body.platform-theme .alert-danger {
+    background: var(--identity-danger-soft) !important;
+    border-color: rgba(var(--identity-danger-rgb), .32) !important;
+    color: var(--identity-danger-deep) !important;
+    -webkit-text-fill-color: var(--identity-danger-deep) !important;
+}
+
+body.platform-theme .card,
+body.platform-theme .modal-content,
+body.platform-theme .dropdown-menu,
+body.platform-theme .toast,
+body.platform-theme .list-group-item {
+    border-color: var(--identity-line) !important;
+}
+
+body.platform-theme .card-header:not(.bg-primary):not(.bg-secondary):not(.bg-success):not(.bg-info):not(.bg-warning):not(.bg-danger):not(.bg-dark) {
+    background: #f8faff !important;
+    border-bottom-color: var(--identity-line) !important;
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+}
+
+/* Outline cards use the agency header only when no explicit surface was
+ * requested.  A `bg-light`/`bg-warning` header must keep its matching
+ * foreground instead of inheriting white text from the dark-header rule. */
+body.platform-theme .card.card-outline > .card-header:first-child:not(.bg-primary):not(.bg-secondary):not(.bg-success):not(.bg-info):not(.bg-warning):not(.bg-danger):not(.bg-dark):not(.bg-light):not(.bg-white),
+body.platform-theme .table-card > .card-header:first-child:not(.bg-primary):not(.bg-secondary):not(.bg-success):not(.bg-info):not(.bg-warning):not(.bg-danger):not(.bg-dark):not(.bg-light):not(.bg-white),
+body.platform-theme .registrar-tools-card > .card-header:first-child:not(.bg-primary):not(.bg-secondary):not(.bg-success):not(.bg-info):not(.bg-warning):not(.bg-danger):not(.bg-dark):not(.bg-light):not(.bg-white) {
+    background: linear-gradient(110deg, var(--identity-accent-deep), var(--identity-accent)) !important;
+    border-color: transparent !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .card.card-outline > .card-header:first-child:not(.bg-primary):not(.bg-secondary):not(.bg-success):not(.bg-info):not(.bg-warning):not(.bg-danger):not(.bg-dark):not(.bg-light):not(.bg-white) :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i, a, .card-title, .text-white-50):not(.badge, .badge *, .btn, .btn *, .navbar-badge),
+body.platform-theme .table-card > .card-header:first-child:not(.bg-primary):not(.bg-secondary):not(.bg-success):not(.bg-info):not(.bg-warning):not(.bg-danger):not(.bg-dark):not(.bg-light):not(.bg-white) :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i, a, .card-title, .text-white-50):not(.badge, .badge *, .btn, .btn *, .navbar-badge),
+body.platform-theme .registrar-tools-card > .card-header:first-child:not(.bg-primary):not(.bg-secondary):not(.bg-success):not(.bg-info):not(.bg-warning):not(.bg-danger):not(.bg-dark):not(.bg-light):not(.bg-white) :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i, a, .card-title, .text-white-50):not(.badge, .badge *, .btn, .btn *, .navbar-badge) {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+}
+
+/* Dark surfaces always receive light, fully opaque text. */
+body.platform-theme :where(.bg-primary, .bg-success, .bg-info, .bg-danger, .bg-secondary, .bg-dark, .small-box, .card-header.bg-primary, .card-header.bg-success, .card-header.bg-info, .card-header.bg-danger, .card-header.bg-secondary, .card-header.bg-dark, .modal-header.bg-primary, .modal-header.bg-success, .modal-header.bg-info, .modal-header.bg-danger, .modal-header.bg-secondary, .modal-header.bg-dark, .portal-header) {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme :where(.bg-primary, .bg-success, .bg-info, .bg-danger, .bg-secondary, .bg-dark, .small-box, .card-header.bg-primary, .card-header.bg-success, .card-header.bg-info, .card-header.bg-danger, .card-header.bg-secondary, .card-header.bg-dark, .modal-header.bg-primary, .modal-header.bg-success, .modal-header.bg-info, .modal-header.bg-danger, .modal-header.bg-secondary, .modal-header.bg-dark, .portal-header) :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i, a, .card-title, .text-muted, .text-secondary, .text-white, .text-light, .text-white-50):not(.badge, .badge *, .btn, .btn *, .navbar-badge) {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme :where(.bg-warning, .card-header.bg-warning, .modal-header.bg-warning) :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i, a, .card-title, .text-muted, .text-secondary, .text-white, .text-light, .text-white-50):not(.badge, .badge *, .btn, .btn *, .navbar-badge) {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    opacity: 1 !important;
+}
+
+/* Active list rows are dark selection surfaces, not light cards. */
+body.platform-theme .list-group-item.active {
+    background-color: var(--identity-accent) !important;
+    border-color: var(--identity-accent) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .list-group-item.active :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i, a:not(.btn), .text-muted, .text-secondary, .text-white, .text-light, .text-white-50):not(.badge, .badge *, .btn, .btn *, .navbar-badge) {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+}
+
+/* Bootstrap defines its active pagination colour locally. Rebind it to the
+ * selected agency accent and explicitly set the browser text fill so the
+ * current-page number remains readable inside tables and other components. */
+body.platform-theme .pagination {
+    --bs-pagination-color: var(--identity-accent-deep);
+    --bs-pagination-bg: #ffffff;
+    --bs-pagination-border-color: var(--identity-line);
+    --bs-pagination-hover-color: var(--identity-accent-deep);
+    --bs-pagination-hover-bg: var(--identity-accent-soft);
+    --bs-pagination-hover-border-color: var(--identity-accent);
+    --bs-pagination-focus-color: var(--identity-accent-deep);
+    --bs-pagination-focus-bg: var(--identity-accent-soft);
+    --bs-pagination-focus-box-shadow: 0 0 0 .25rem rgba(var(--identity-accent-rgb), .28);
+    --bs-pagination-active-color: #ffffff;
+    --bs-pagination-active-bg: var(--identity-accent);
+    --bs-pagination-active-border-color: var(--identity-accent);
+    --bs-pagination-disabled-color: var(--identity-muted);
+    --bs-pagination-disabled-bg: var(--identity-neutral-soft);
+    --bs-pagination-disabled-border-color: var(--identity-line);
+}
+
+body.platform-theme .page-link {
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .page-link:hover,
+body.platform-theme .page-link:focus {
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .page-link.active,
+body.platform-theme .page-item.active > .page-link {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .page-link.disabled,
+body.platform-theme .page-item.disabled > .page-link {
+    color: var(--identity-muted) !important;
+    -webkit-text-fill-color: var(--identity-muted) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .content-header.ndoh-platform-header {
+    background:
+        linear-gradient(110deg, rgba(255, 255, 255, .98) 0%, rgba(255, 255, 255, .94) 63%, rgba(var(--identity-accent-rgb), .12) 100%) !important;
+    border-bottom-color: rgba(var(--identity-accent-rgb), .22) !important;
+}
+
+body.platform-theme .content-header.ndoh-platform-header h1 {
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+    text-shadow: none !important;
+}
+
+body.platform-theme .portal-header {
+    background: linear-gradient(120deg, var(--platform-indigo-deep), var(--platform-indigo)) !important;
+}
+
+body.platform-theme.auth-page .portal-intro {
+    background: linear-gradient(155deg, var(--identity-accent-deep) 0%, var(--identity-accent) 100%) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme.auth-page .portal-intro :where(
+    h1, h2, h3, h4, h5, h6, p, a, span, strong, small, i, div,
+    .text-muted, .portal-audience-note, .account-guide-title, .guide-audience
+) {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme.auth-page .portal-intro .account-guide {
+    background: rgba(255, 255, 255, .12) !important;
+    border-color: rgba(255, 255, 255, .30) !important;
+}
+
+body.platform-theme .portal-option.nursing-portal {
+    border-top: 6px solid var(--nursing-jade) !important;
+}
+
+body.platform-theme .portal-option.medical-portal {
+    border-top: 6px solid var(--medical-orchid) !important;
+}
+
+body.platform-theme .portal-option.nursing-portal :where(.portal-icon, .portal-title) {
+    color: var(--nursing-jade-deep) !important;
+    -webkit-text-fill-color: var(--nursing-jade-deep) !important;
+}
+
+body.platform-theme .portal-option.medical-portal :where(.portal-icon, .portal-title) {
+    color: var(--medical-orchid-deep) !important;
+    -webkit-text-fill-color: var(--medical-orchid-deep) !important;
+}
+
+body.platform-theme .portal-option :where(.portal-description, p) {
+    color: var(--identity-muted) !important;
+    -webkit-text-fill-color: var(--identity-muted) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .nursing-profile-card,
+body.platform-theme .standards-strip-inner {
+    border-left-color: var(--nursing-jade) !important;
+}
+
+body.platform-theme .medical-register-shell .card-danger.card-outline > .card-header:first-child,
+body.platform-theme .medical-register-shell .btn-danger {
+    background: linear-gradient(110deg, var(--medical-orchid-deep), var(--medical-orchid)) !important;
+    border-color: var(--medical-orchid) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid rgba(var(--identity-accent-rgb), .48) !important;
+    outline-offset: 2px;
+}
+
+@media (prefers-contrast: more) {
+    body.platform-theme {
+        --identity-muted: #344154;
+        --identity-line: #8e9caf;
+    }
+
+    body.platform-theme :where(.card, .modal-content, .dropdown-menu, .form-control, .form-select, .table) {
+        border-width: 2px !important;
+    }
+}
+
+/*
+ * Final custom-surface contrast contract.
+ *
+ * `-webkit-text-fill-color` inherits independently from `color`.  A global
+ * body fill can therefore repaint text dark in a component that correctly
+ * declares white text on a navy, teal, or orchid background.  The assistant
+ * launcher was one affected example.  Keep the foreground and browser text
+ * fill together for every reusable dark platform surface, rather than trying
+ * to repair individual screens as they are discovered.  New custom dark
+ * panels should add `.ndoh-dark-surface` to opt into this contract.
+ */
+body.platform-theme .helpdesk-launcher,
+body.platform-theme .helpdesk-launcher :where(i, span, strong, small),
+body.platform-theme .helpdesk-widget .helpdesk-header,
+body.platform-theme .helpdesk-widget .helpdesk-header :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i),
+body.platform-theme .helpdesk-widget .helpdesk-drag-handle,
+body.platform-theme .helpdesk-widget .helpdesk-close,
+body.platform-theme .helpdesk-message.user,
+body.platform-theme .helpdesk-message.user :where(p, span, strong, small, li, i),
+body.platform-theme .staff-alert-toast .toast-header,
+body.platform-theme .staff-alert-toast .toast-header :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i),
+body.platform-theme .page-guide-hero,
+body.platform-theme .page-guide-hero :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i):not(.btn):not(.btn *),
+body.platform-theme .content-wrapper .medical-form-hero,
+body.platform-theme .content-wrapper .medical-form-hero :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i):not(.btn):not(.btn *),
+body.platform-theme .ndoh-dark-surface,
+body.platform-theme .ndoh-dark-surface :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i, a, div, .card-title, .modal-title, .text-muted, .text-secondary):not(.btn):not(.btn *):not(.badge):not(.badge *),
+body.platform-theme .content-wrapper :where(.mb-hero, .nc-hero, .portal-header, .hero, .admin-hero),
+body.platform-theme .content-wrapper :where(.mb-hero, .nc-hero, .portal-header, .hero, .admin-hero) :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i):not(.btn):not(.btn *) {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .38) !important;
+}
+
+/* A printed register needs black ink even when its on-screen header uses the
+ * dark-surface foreground contract. */
+@media print {
+    body.platform-theme .ndoh-dark-surface,
+    body.platform-theme .ndoh-dark-surface :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i, a, div, .card-title, .modal-title) {
+        color: #000000 !important;
+        -webkit-text-fill-color: #000000 !important;
+        text-shadow: none !important;
+    }
+}
+
+/* The assistant conversation surface is deliberately light, so answers,
+ * status copy, and action links always retain a dark, readable foreground. */
+body.platform-theme .helpdesk-widget .helpdesk-chat-panel {
+    background: #f8fafc !important;
+}
+
+body.platform-theme .helpdesk-widget .helpdesk-message.assistant,
+body.platform-theme .helpdesk-widget .helpdesk-message.assistant :where(p, span, strong, small, li, a, i),
+body.platform-theme .helpdesk-widget .helpdesk-session-status {
+    color: #172033 !important;
+    -webkit-text-fill-color: #172033 !important;
+    opacity: 1 !important;
+    text-shadow: none !important;
+}
+
+/* These are intentionally light controls inside the dark assistant header. */
+body.platform-theme .helpdesk-widget .helpdesk-stop-voice,
+body.platform-theme .helpdesk-widget .helpdesk-stop-voice :where(i, span) {
+    color: var(--identity-danger-deep) !important;
+    -webkit-text-fill-color: var(--identity-danger-deep) !important;
+    text-shadow: none !important;
+}
+
+/* React islands deliberately reuse Bootstrap actions, while their own compact
+ * layout and foregrounds stay within the platform identity. */
+body.platform-theme .react-island-host {
+    margin-bottom: 1.5rem;
+}
+
+body.platform-theme .react-island-card {
+    align-items: center;
+    background: linear-gradient(110deg, #ffffff 0%, var(--identity-accent-soft) 100%) !important;
+    border: 1px solid var(--identity-line) !important;
+    border-left: 5px solid var(--identity-accent) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 10px 24px rgba(23, 32, 51, .08) !important;
+    color: var(--identity-ink) !important;
+    display: grid;
+    gap: .8rem 1.25rem;
+    grid-template-columns: minmax(220px, 1.4fr) minmax(240px, auto);
+    padding: 1rem 1.15rem;
+}
+
+body.platform-theme .react-island-card :where(h1, h2, h3, h4, h5, h6, p, span, strong, small, i) {
+    color: inherit !important;
+    -webkit-text-fill-color: currentColor !important;
+    opacity: 1 !important;
+    text-shadow: none !important;
+}
+
+body.platform-theme .react-island-card__eyebrow {
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+    font-size: .72rem;
+    font-weight: 900;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+
+body.platform-theme .react-island-card__title {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    font-size: 1.08rem;
+    font-weight: 900;
+    margin: .12rem 0 .3rem;
+}
+
+body.platform-theme .react-island-card__description,
+body.platform-theme .react-island-card__note {
+    color: var(--identity-muted) !important;
+    -webkit-text-fill-color: var(--identity-muted) !important;
+    font-size: .88rem;
+    margin: 0;
+}
+
+body.platform-theme .react-island-card__note,
+body.platform-theme .react-island-status {
+    grid-column: 1 / -1;
+}
+
+body.platform-theme .react-island-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    justify-content: flex-end;
+}
+
+body.platform-theme .react-island-status {
+    background: rgba(255, 255, 255, .78) !important;
+    border: 1px solid rgba(var(--identity-accent-rgb), .22) !important;
+    border-radius: 10px;
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    font-size: .84rem;
+    font-weight: 700;
+    margin: 0;
+    padding: .55rem .7rem;
+}
+
+body.platform-theme .react-island-status--error {
+    background: var(--identity-danger-soft) !important;
+    border-color: rgba(var(--identity-danger-rgb), .38) !important;
+    color: var(--identity-danger-deep) !important;
+    -webkit-text-fill-color: var(--identity-danger-deep) !important;
+}
+
+body.platform-theme .react-island-status--warning {
+    background: var(--identity-warning-soft) !important;
+    border-color: rgba(var(--identity-warning-rgb), .38) !important;
+    color: var(--identity-warning-deep) !important;
+    -webkit-text-fill-color: var(--identity-warning-deep) !important;
+}
+
+body.platform-theme .react-voice-controls {
+    align-items: center;
+    background: rgba(255, 255, 255, .84) !important;
+    border: 1px solid rgba(var(--identity-accent-rgb), .26) !important;
+    border-radius: 12px;
+    display: grid;
+    gap: .65rem .8rem;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(210px, 1.25fr) minmax(210px, .9fr) auto;
+    padding: .8rem;
+}
+
+body.platform-theme .react-voice-controls__copy {
+    display: grid;
+    gap: .16rem;
+}
+
+body.platform-theme .react-voice-controls__copy strong {
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+}
+
+body.platform-theme .react-voice-controls__copy span,
+body.platform-theme .react-voice-controls__status {
+    color: var(--identity-muted) !important;
+    -webkit-text-fill-color: var(--identity-muted) !important;
+    font-size: .8rem;
+}
+
+body.platform-theme .react-voice-controls__select {
+    background-color: #ffffff !important;
+    border-color: var(--identity-line-strong) !important;
+    color: var(--identity-ink) !important;
+    -webkit-text-fill-color: var(--identity-ink) !important;
+    max-width: 100%;
+}
+
+body.platform-theme .react-voice-controls__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem;
+}
+
+body.platform-theme .react-voice-controls__status {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+body.platform-theme .react-voice-controls--unavailable {
+    color: var(--identity-muted) !important;
+    grid-template-columns: 1fr;
+}
+
+@media (max-width: 767.98px) {
+    body.platform-theme .react-island-card {
+        grid-template-columns: 1fr;
+    }
+
+    body.platform-theme .react-island-card__actions {
+        justify-content: flex-start;
+    }
+
+    body.platform-theme .react-voice-controls {
+        grid-template-columns: 1fr;
+    }
+}

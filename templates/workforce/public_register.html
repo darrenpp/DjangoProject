@@ -30,7 +30,7 @@
                 {% endif %}
 
                 {% if form %}
-                    <form method="post" enctype="multipart/form-data">
+                    <form method="post" enctype="multipart/form-data" class="ndoh-guided-form" data-guided-form data-autosave-key="application-{{ form_code|default:'registration' }}">
                         {% csrf_token %}
                         {% if form.non_field_errors %}
                             <div class="alert alert-danger">{{ form.non_field_errors }}</div>
@@ -39,14 +39,15 @@
                             <div class="alert alert-danger">Please correct the highlighted fields. Nothing has been saved yet.</div>
                         {% endif %}
                         <p class="small text-muted"><span class="text-danger">*</span> Required field. Select dates using the calendar icon.</p>
+                        <div class="ndoh-form-progress mb-4" aria-label="Application progress"></div>
 
                         {% if form.section_layout %}
                             {% for section in form.section_layout %}
-                                <div class="ndoh-form-section border rounded p-3 mb-4">
+                                <section class="ndoh-form-section border rounded p-3 mb-4 ndoh-form-step" data-step-title="{{ section.title }}">
                                     <h5 class="mb-3">{{ section.title }}</h5>
                                     <div class="form-row">
                                         {% for field in section.fields %}
-                                            <div class="form-group {% if field.widget_type == 'textarea' or field.widget_type == 'file' or field.widget_type == 'checkboxselectmultiple' or field.widget_type == 'radioselect' %}col-md-12{% else %}col-md-6{% endif %}">
+                                            <div class="form-group {% if field.widget_type == 'checkbox' or field.widget_type == 'textarea' or field.widget_type == 'file' or field.widget_type == 'checkboxselectmultiple' or field.widget_type == 'radioselect' %}col-md-12{% else %}col-md-6{% endif %}">
                                                 {% if field.widget_type == 'checkbox' %}
                                                     <label class="ndoh-declaration-check" for="{{ field.id_for_label }}">
                                                         {{ field }}
@@ -78,7 +79,7 @@
                                             </div>
                                         {% endfor %}
                                     </div>
-                                </div>
+                                </section>
                             {% endfor %}
                         {% else %}
                             <div class="form-row">
@@ -97,9 +98,13 @@
                             </div>
                         {% endif %}
 
+                        <div class="ndoh-form-actions">
+                        <button type="button" class="btn btn-outline-secondary ndoh-step-previous"><i class="fas fa-arrow-left mr-1"></i> Previous</button>
+                        <button type="button" class="btn btn-outline-primary ndoh-step-next">Next <i class="fas fa-arrow-right ml-1"></i></button>
                         <button type="submit" class="btn btn-success">
                             <i class="fas fa-paper-plane mr-1"></i> Submit Application
                         </button>
+                        </div>
                     </form>
                 {% else %}
                     {% for pathway, forms_list in form_guide.items %}

@@ -66,4 +66,8 @@ urlpatterns = [
 
 # Media files (dev only)
 if settings.DEBUG:
+    # WhiteNoise serves collected assets in production.  Keep a direct static
+    # route during local DEBUG runs as well, so a newly collected shared theme
+    # asset cannot disappear behind a stale middleware asset index.
+    urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

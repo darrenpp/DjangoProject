@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+
+{% block title %}Create Live Nursing Record{% endblock %}
+{% block title_label %}Create Live Nursing Record{% endblock %}
+
+{% block content %}
+<div class="card card-outline card-primary mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <div>
+            <h3 class="card-title mb-0">Staff-verified Full Licence to ATP record</h3>
+            <div class="small text-muted">{{ selected_fact.full_name|default:selected_fact.person_group_key }}</div>
+        </div>
+        <a href="{{ pathway_url }}" class="btn btn-sm btn-light"><i class="fas fa-arrow-left mr-1"></i>Back to pathway</a>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-info">
+            This action creates a live professional record after staff confirmation. It does not edit the Nursing analytics snapshot. The Full Licence and ATP source rows are linked by the exact identifier{{ operational_context.shared_identifier_values|length|pluralize }} <strong>{{ operational_context.shared_identifier_values|join:", " }}</strong>.
+        </div>
+        <div class="row">
+            <div class="col-md-6">
+                <h4 class="h6">Full Licence evidence</h4>
+                <ul class="list-unstyled mb-0">
+                    {% for fact in operational_context.full_facts %}
+                        <li>{{ fact.registration_no|default:fact.practitioner_no }} &middot; {{ fact.cycle_year|default:"-" }} &middot; {{ fact.record_id }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            <div class="col-md-6">
+                <h4 class="h6">Authority to Practice evidence</h4>
+                <ul class="list-unstyled mb-0">
+                    {% for fact in operational_context.atp_facts %}
+                        <li>{{ fact.registration_no|default:fact.practitioner_no }} &middot; {{ fact.cycle_year|default:"-" }} &middot; {{ fact.record_id }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if professional_rows %}
+    <div class="card card-outline card-warning">
+        <div class="card-header"><h4 class="card-title mb-0">Multiple matching live records</h4></div>
+        <div class="card-body">
+            <p>More than one live professional record uses the verified identifier. Choose the correct record to update and resolve any duplicate through the normal records process.</p>
+            <div class="list-group">
+                {% for record in professional_rows %}
+                    <a href="{{ record.edit_url }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                        <span><strong>{{ record.name }}</strong> <span class="text-muted">&middot; {{ record.label }} &middot; {{ record.registration }}</span></span>
+                        <span class="btn btn-sm btn-primary">Edit record</span>
+                    </a>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+{% elif form %}
+    <div class="card card-outline card-primary">
+        <div class="card-header"><h4 class="card-title mb-0">Create editable {{ operational_context.target_config.label }}</h4></div>
+        <form method="post" novalidate>
+            {% csrf_token %}
+            <div class="card-body">
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+                {% endif %}
+                <div class="row">
+                    {% for field in form %}
+                        <div class="{% if field.name == 'confirm_operational_entry' or field.field.widget.input_type == 'checkbox' %}col-12{% else %}col-md-6{% endif %}">
+                            <div class="form-group{% if field.name == 'confirm_operational_entry' or field.field.widget.input_type == 'checkbox' %} form-check{% endif %}">
+                                {{ field }}
+                                {% if field.name == 'confirm_operational_entry' or field.field.widget.input_type == 'checkbox' %}
+                                    <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {% else %}
+                                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {% endif %}
+                                {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
+                                {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="card-footer d-flex justify-content-between align-items-center flex-wrap">
+                <a href="{{ pathway_url }}" class="btn btn-light mb-2 mb-sm-0">Cancel</a>
+                <button type="submit" class="btn btn-primary"><i class="fas fa-check mr-1"></i>Create live record and open editor</button>
+            </div>
+        </form>
+    </div>
+{% endif %}
+{% endblock %}

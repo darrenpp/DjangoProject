@@ -16,6 +16,17 @@
         border-radius: 8px;
         padding: 12px 14px;
     }
+    a.reference-summary-tile {
+        color: inherit;
+        display: block;
+        text-decoration: none;
+        transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+    }
+    a.reference-summary-tile:hover, a.reference-summary-tile:focus {
+        border-color: #2563eb;
+        box-shadow: 0 6px 16px rgba(37, 99, 235, .14);
+        transform: translateY(-2px);
+    }
     .reference-summary-label {
         color: #526172;
         font-size: 0.76rem;
@@ -44,6 +55,8 @@
         list-style: none;
         padding: 6px 10px;
     }
+    .reference-breakdown-list a { color: inherit; text-decoration: none; }
+    .reference-breakdown-list a:hover, .reference-breakdown-list a:focus { text-decoration: underline; }
 </style>
 {% endblock %}
 
@@ -65,10 +78,10 @@
     </div>
     <div class="card-body">
         <div class="reference-summary-grid">
-            <div class="reference-summary-tile">
+            <a class="reference-summary-tile" href="?{{ facility_filter_query }}#workers-list" title="View all workers">
                 <div class="reference-summary-label">Workers</div>
                 <div class="reference-summary-value">{{ total_worker_count }}</div>
-            </div>
+            </a>
             <div class="reference-summary-tile">
                 <div class="reference-summary-label">PHA / Province</div>
                 <div class="reference-summary-value" style="font-size:1rem;">{{ pha_label }}</div>
@@ -79,42 +92,42 @@
                 <div class="reference-summary-value" style="font-size:1rem;">{{ facility_sector_label }}</div>
             </div>
             {% endif %}
-            <div class="reference-summary-tile">
+            <a class="reference-summary-tile" href="#workers-list" title="View the currently filtered workers">
                 <div class="reference-summary-label">Displayed</div>
                 <div class="reference-summary-value">{{ filtered_worker_count }}</div>
-            </div>
-            <div class="reference-summary-tile">
+            </a>
+            <a class="reference-summary-tile" href="#institution-breakdown" title="View institution breakdown">
                 <div class="reference-summary-label">Institutions</div>
                 <div class="reference-summary-value">{{ institution_breakdown|length }}</div>
-            </div>
-            <div class="reference-summary-tile">
+            </a>
+            <a class="reference-summary-tile" href="#cadre-breakdown" title="View cadre breakdown">
                 <div class="reference-summary-label">Cadres</div>
                 <div class="reference-summary-value">{{ cadre_breakdown|length }}</div>
-            </div>
-            <div class="reference-summary-tile">
+            </a>
+            <a class="reference-summary-tile" href="?{{ facility_filter_query }}&amp;metric=licence_current#workers-list" title="View workers with current licences">
                 <div class="reference-summary-label">Current licences</div>
                 <div class="reference-summary-value">{{ current_licence_count }}</div>
-            </div>
-            <div class="reference-summary-tile">
+            </a>
+            <a class="reference-summary-tile" href="?{{ facility_filter_query }}&amp;metric=licence_expired#workers-list" title="View workers with expired licences">
                 <div class="reference-summary-label">Expired licences</div>
                 <div class="reference-summary-value">{{ expired_licence_count }}</div>
-            </div>
-            <div class="reference-summary-tile">
+            </a>
+            <a class="reference-summary-tile" href="?{{ facility_filter_query }}&amp;metric=licence_under_review#workers-list" title="View workers whose licences need review">
                 <div class="reference-summary-label">Under review</div>
                 <div class="reference-summary-value">{{ under_review_licence_count }}</div>
-            </div>
-            <div class="reference-summary-tile">
+            </a>
+            <a class="reference-summary-tile" href="?{{ facility_filter_query }}&amp;metric=record_provisional#workers-list" title="View provisional and competency records">
                 <div class="reference-summary-label">Provisional / competency</div>
                 <div class="reference-summary-value">{{ provisional_competency_count }}</div>
-            </div>
-            <div class="reference-summary-tile">
+            </a>
+            <a class="reference-summary-tile" href="?{{ facility_filter_query }}&amp;metric=record_full#workers-list" title="View full-licence applicants">
                 <div class="reference-summary-label">Full-licence applicants</div>
                 <div class="reference-summary-value">{{ full_licence_applicant_count }}</div>
-            </div>
-            <div class="reference-summary-tile">
+            </a>
+            <a class="reference-summary-tile" href="?{{ facility_filter_query }}&amp;metric=record_full_approved#workers-list" title="View approved full licences">
                 <div class="reference-summary-label">Full licence approved</div>
                 <div class="reference-summary-value">{{ full_licence_approved_count }}</div>
-            </div>
+            </a>
             <div class="reference-summary-tile">
                 <div class="reference-summary-label">Facility accreditation</div>
                 <div class="reference-summary-value" style="font-size:1rem;">{{ facility_accreditation.status_label }}</div>
@@ -126,21 +139,21 @@
 <div class="card card-outline card-info mb-4">
     <div class="card-header"><h3 class="card-title mb-0">Breakdown</h3></div>
     <div class="card-body">
-        <div class="mb-3">
+        <div class="mb-3" id="cadre-breakdown">
             <div class="font-weight-bold mb-2">Cadre Breakdown</div>
             <ul class="reference-breakdown-list">
                 {% for item in cadre_breakdown %}
-                <li>{{ item.label }}: {{ item.count }}</li>
+                <li><a href="?{{ facility_filter_query }}&amp;cadre={{ item.label|urlencode }}#workers-list">{{ item.label }}: {{ item.count }}</a></li>
                 {% empty %}
                 <li>No cadre captured</li>
                 {% endfor %}
             </ul>
         </div>
-        <div>
+        <div id="institution-breakdown">
             <div class="font-weight-bold mb-2">Institution Origin</div>
             <ul class="reference-breakdown-list">
                 {% for item in institution_breakdown|slice:":12" %}
-                <li>{{ item.label }}: {{ item.count }}</li>
+                <li><a href="?{{ facility_filter_query }}&amp;institution={{ item.label|urlencode }}#workers-list">{{ item.label }}: {{ item.count }}</a></li>
                 {% empty %}
                 <li>No institution captured</li>
                 {% endfor %}
@@ -150,7 +163,7 @@
             <div class="font-weight-bold mb-2">Licence Status</div>
             <ul class="reference-breakdown-list">
                 {% for item in licence_breakdown %}
-                <li>{{ item.label }}: {{ item.count }}</li>
+                <li><a href="?{{ facility_filter_query }}&amp;metric=licence_{{ item.key }}#workers-list">{{ item.label }}: {{ item.count }}</a></li>
                 {% empty %}
                 <li>No licence status captured</li>
                 {% endfor %}
@@ -160,7 +173,7 @@
             <div class="font-weight-bold mb-2">Age Distribution</div>
             <ul class="reference-breakdown-list">
                 {% for item in age_breakdown %}
-                <li>{{ item.label }}: {{ item.count }}</li>
+                <li><a href="?{{ facility_filter_query }}&amp;age={{ item.label|urlencode }}#workers-list">{{ item.label }}: {{ item.count }}</a></li>
                 {% empty %}
                 <li>No age data captured</li>
                 {% endfor %}
@@ -186,11 +199,11 @@
                     <tbody>
                     {% for item in cadre_licence_breakdown %}
                     <tr>
-                        <td>{{ item.cadre }}</td>
-                        <td>{{ item.total }}</td>
-                        <td>{{ item.current }}</td>
-                        <td>{{ item.expired }}</td>
-                        <td>{{ item.under_review }}</td>
+                        <td><a href="?{{ facility_filter_query }}&amp;cadre={{ item.cadre|urlencode }}#workers-list">{{ item.cadre }}</a></td>
+                        <td><a href="?{{ facility_filter_query }}&amp;cadre={{ item.cadre|urlencode }}#workers-list">{{ item.total }}</a></td>
+                        <td><a href="?{{ facility_filter_query }}&amp;cadre={{ item.cadre|urlencode }}&amp;metric=licence_current#workers-list">{{ item.current }}</a></td>
+                        <td><a href="?{{ facility_filter_query }}&amp;cadre={{ item.cadre|urlencode }}&amp;metric=licence_expired#workers-list">{{ item.expired }}</a></td>
+                        <td><a href="?{{ facility_filter_query }}&amp;cadre={{ item.cadre|urlencode }}&amp;metric=licence_under_review#workers-list">{{ item.under_review }}</a></td>
                     </tr>
                     {% empty %}
                     <tr><td colspan="5" class="text-muted text-center">No cadre licence breakdown available.</td></tr>
@@ -202,12 +215,17 @@
     </div>
 </div>
 
-<div class="card card-outline card-success">
+<div class="card card-outline card-success" id="workers-list">
     <div class="card-header"><h3 class="card-title mb-0">Workers</h3></div>
     <div class="card-body">
         <form method="get" class="row mb-3">
             {% if not facility %}<input type="hidden" name="name" value="{{ facility_name }}">{% endif %}
             {% if scope %}<input type="hidden" name="scope" value="{{ scope }}">{% endif %}
+            {% if filters.metric %}<input type="hidden" name="metric" value="{{ filters.metric }}">{% endif %}
+            {% if filters.cadre %}<input type="hidden" name="cadre" value="{{ filters.cadre }}">{% endif %}
+            {% if filters.institution %}<input type="hidden" name="institution" value="{{ filters.institution }}">{% endif %}
+            {% if filters.age %}<input type="hidden" name="age" value="{{ filters.age }}">{% endif %}
+            {% if active_filter_label %}<div class="col-12 mb-2"><div class="alert alert-info py-2 mb-0"><strong>Viewing:</strong> {{ active_filter_label }} <a class="ml-2" href="?{{ facility_filter_query }}#workers-list">Clear filters</a></div></div>{% endif %}
             <div class="col-md-6 mb-2">
                 <label for="q">Search</label>
                 <input id="q" name="q" class="form-control" value="{{ filters.q }}" placeholder="Name, registration, institution, cadre">

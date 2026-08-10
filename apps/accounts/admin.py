@@ -15,7 +15,19 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, letter
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
 
-from .models import OperationalAccessRequest, SecurityAuditEvent, User, UserMFAChallenge
+from .models import LocalPasswordResetRequest, OperationalAccessRequest, SecurityAuditEvent, User, UserMFAChallenge
+
+
+@admin.register(LocalPasswordResetRequest)
+class LocalPasswordResetRequestAdmin(admin.ModelAdmin):
+    list_display = ('request_uuid', 'user', 'status', 'attempts', 'approved_by', 'expires_at', 'created_at')
+    list_filter = ('status', 'created_at')
+    search_fields = ('user__username', 'user__email', 'request_uuid')
+    readonly_fields = (
+        'request_uuid', 'user', 'code_hash', 'attempts', 'requested_ip',
+        'requested_user_agent', 'approved_by', 'approved_at', 'expires_at',
+        'used_at', 'rejected_by', 'rejected_at', 'created_at', 'updated_at',
+    )
 
 
 class UserAdminForm(forms.ModelForm):

@@ -555,7 +555,11 @@ class DashboardSearchNursingAnalyticsTests(TestCase):
         self.assertContains(detail_response, 'Henny Sakatias')
         self.assertContains(detail_response, 'GD 5360')
         self.assertContains(detail_response, 'Clean_Full_Licence')
-        self.assertContains(detail_response, 'This is a read-only Nursing Council analytics snapshot record.')
+        self.assertContains(detail_response, 'Why there are no direct CRUD controls here:')
+        self.assertContains(
+            detail_response,
+            reverse('nursing_analytics_pathway_detail', args=[fact.pk]),
+        )
 
 
     def test_search_links_complete_nursing_analytics_pathway(self):
@@ -659,6 +663,522 @@ class DashboardSearchNursingAnalyticsTests(TestCase):
         self.assertContains(detail_response, 'PRO 3100')
         self.assertContains(detail_response, 'GD 2293')
         self.assertContains(detail_response, 'GD 2229')
+
+    def _full_to_atp_pathway(self, *, registration_no='GD 4001', name='Lara Sakan'):
+        snapshot = NursingAnalyticsSnapshot.objects.create(
+            source_file_name='nursing-operational-pathway.xlsx',
+            source_file_hash=f'operational-{registration_no}',
+            is_active=True,
+        )
+        full = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id=f'FULL-{registration_no}',
+            lifecycle_stage='Full Licence',
+            licence_status='Approved / Full Licence',
+            lifecycle_order=2,
+            cycle_year=2022,
+            event_date=date(2022, 10, 20),
+            full_name=name,
+            person_group_key=name.upper(),
+            identity_confidence='High',
+            registration_no=registration_no,
+            cadre='Registered Nurse',
+            formal_qualification='Diploma in General Nursing',
+            institution='St Benedict School of Nursing',
+            province='National Capital District',
+            source_sheet='Clean_Full_Licence',
+            source_row=22,
+            record_quality='High',
+        )
+        atp = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id=f'ATP-{registration_no}',
+            lifecycle_stage='Authority to Practice',
+            licence_status='ATP / Renewal',
+            lifecycle_order=3,
+            cycle_year=2024,
+            event_date=date(2024, 1, 12),
+            full_name=name,
+            # Deliberately use a different analytics key: only the exact
+            # registration number is allowed to reconcile these source facts.
+            person_group_key=f'{name.upper()}|DOB:1988-04-16',
+            identity_confidence='High',
+            registration_no=registration_no,
+            cadre='Registered Nurse',
+            facility='Port Moresby General Hospital',
+            province='National Capital District',
+            source_sheet='ATP RECORD 2024',
+            source_row=24,
+            record_quality='High',
+        )
+        return snapshot, full, atp
+
+    def _operational_promotion_payload(
+        self,
+        *,
+        first_name,
+        last_name,
+        registration_no='',
+        registration_number='',
+        province='National Capital District',
+        qualification='Diploma in General Nursing',
+        date_issued='2022-10-20',
+    ):
+        return {
+            'first_name': first_name,
+            'middle_name': '',
+            'last_name': last_name,
+            'applicant_type': 'national',
+            'registration_no': registration_no,
+            'registration_number': registration_number,
+            'gender': '',
+            'date_of_birth': '',
+            'nationality': '',
+            'province': province,
+            'cadre': '',
+            'is_active': 'on',
+            'qualification_level': qualification,
+            'date_issued': date_issued,
+            'license_expiry_date': '',
+            'confirm_operational_entry': 'on',
+        }
+
+    def test_full_licence_and_atp_are_reconciled_by_exact_registration_and_open_live_record(self):
+        snapshot, full, atp = self._full_to_atp_pathway()
+        professional = NursingProfessional.objects.create(
+            first_name='Lara',
+            last_name='Sakan',
+            registration_no='GD 4001',
+            is_active=True,
+        )
+
+        self.client.force_login(self.nursing_registrar)
+        pathway_url = reverse('nursing_analytics_pathway_detail', args=[full.pk])
+        response = self.client.get(pathway_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Full Licence and ATP verified')
+        self.assertContains(response, 'ATP-GD 4001')
+        edit_url = reverse('record_update', args=['nursingprofessional', professional.pk])
+        self.assertContains(response, edit_url)
+
+        edit_response = self.client.post(edit_url, {
+            'first_name': 'Lara Updated',
+            'middle_name': '',
+            'last_name': 'Sakan',
+            'applicant_type': 'national',
+            'registration_no': 'GD 4001',
+            'registration_number': '',
+            'gender': '',
+            'date_of_birth': '',
+            'marital_status': '',
+            'nationality': '',
+            'primary_phone': '',
+            'email': '',
+            'full_address': '',
+            'province': '',
+            'cadre': '',
+            'is_active': 'on',
+            'qualification_level': '',
+            'license_expiry_date': '',
+            'date_issued': '',
+        })
+        self.assertEqual(edit_response.status_code, 302)
+        professional.refresh_from_db()
+        full.refresh_from_db()
+        atp.refresh_from_db()
+        snapshot.refresh_from_db()
+        self.assertEqual(professional.first_name, 'Lara Updated')
+        self.assertEqual(full.person_group_key, 'LARA SAKAN')
+        self.assertEqual(atp.person_group_key, 'LARA SAKAN|DOB:1988-04-16')
+        self.assertTrue(snapshot.is_active)
+        self.assertTrue(AuditLog.objects.filter(
+            action='OPERATIONAL_RECORD_UPDATED',
+            entity_type='NursingProfessional',
+            entity_id=str(professional.pk),
+            actor=self.nursing_registrar,
+        ).exists())
+
+    def test_staff_can_create_editable_live_record_from_full_licence_and_atp(self):
+        snapshot, full, atp = self._full_to_atp_pathway(registration_no='GD 4002', name='Tania Kopa')
+        self.client.force_login(self.nursing_registrar)
+        operation_url = reverse('nursing_analytics_operational_record', args=[full.pk])
+
+        initial_response = self.client.get(operation_url)
+        self.assertEqual(initial_response.status_code, 200)
+        self.assertContains(initial_response, 'Create editable Nursing Professional')
+        self.assertFalse(NursingProfessional.objects.filter(registration_no='GD 4002').exists())
+
+        response = self.client.post(operation_url, {
+            'first_name': 'Tania',
+            'middle_name': '',
+            'last_name': 'Kopa',
+            'applicant_type': 'national',
+            'registration_no': 'GD 4002',
+            'registration_number': '',
+            'gender': '',
+            'date_of_birth': '',
+            'nationality': '',
+            'province': 'National Capital District',
+            'cadre': '',
+            'is_active': 'on',
+            'qualification_level': 'Diploma in General Nursing',
+            'date_issued': '2022-10-20',
+            'license_expiry_date': '',
+            'confirm_operational_entry': 'on',
+        })
+
+        self.assertEqual(response.status_code, 302)
+        professional = NursingProfessional.objects.get(registration_no='GD 4002')
+        full_licence_record = PracticingLicenseRecord.objects.get(
+            record_type='full_approved',
+            registration_no='GD 4002',
+        )
+        atp_record = PracticingLicenseRecord.objects.get(
+            record_type='practicing_license',
+            registration_no='GD 4002',
+        )
+        self.assertEqual(full_licence_record.batch.source_kind, 'nursing_analytics_promotion')
+        self.assertEqual(atp_record.batch.source_kind, 'nursing_analytics_promotion')
+        self.assertEqual(full_licence_record.source_row, full.pk)
+        self.assertEqual(atp_record.source_row, atp.pk)
+        self.assertEqual(full_licence_record.issued_date, full.event_date)
+        self.assertEqual(atp_record.issued_date, atp.event_date)
+        self.assertEqual(
+            full_licence_record.raw_payload['_nursing_analytics_promotion']['full_licence_fact_ids'],
+            [full.pk],
+        )
+        self.assertEqual(
+            full_licence_record.raw_payload['_nursing_analytics_promotion']['atp_fact_ids'],
+            [atp.pk],
+        )
+        self.assertRedirects(response, reverse('record_update', args=['nursingprofessional', professional.pk]))
+        promotion_audit = AuditLog.objects.get(
+            action='NURSING_ANALYTICS_ATP_PROMOTED',
+            actor=self.nursing_registrar,
+            entity_id=str(professional.pk),
+            new_values_json__snapshot_id=snapshot.pk,
+        )
+        self.assertEqual(
+            promotion_audit.new_values_json['full_licence_record_id'],
+            full_licence_record.pk,
+        )
+        self.assertTrue(promotion_audit.new_values_json['full_licence_record_created'])
+        self.assertEqual(promotion_audit.new_values_json['atp_record_id'], atp_record.pk)
+        self.assertTrue(promotion_audit.new_values_json['atp_record_created'])
+
+        repeat_response = self.client.get(operation_url)
+        self.assertRedirects(repeat_response, reverse('record_update', args=['nursingprofessional', professional.pk]))
+        self.assertEqual(NursingProfessional.objects.filter(registration_no='GD 4002').count(), 1)
+        self.assertEqual(PracticingLicenseRecord.objects.filter(
+            record_type='full_approved',
+            registration_no='GD 4002',
+        ).count(), 1)
+        self.assertEqual(PracticingLicenseRecord.objects.filter(
+            record_type='practicing_license',
+            registration_no='GD 4002',
+        ).count(), 1)
+        full.refresh_from_db()
+        atp.refresh_from_db()
+        snapshot.refresh_from_db()
+        self.assertEqual(full.record_id, 'FULL-GD 4002')
+        self.assertEqual(atp.record_id, 'ATP-GD 4002')
+        self.assertTrue(snapshot.is_active)
+
+    def test_staff_can_edit_matching_historic_full_licence_evidence_record_without_atp(self):
+        snapshot, full, atp = self._full_to_atp_pathway(
+            registration_no='GD 4004',
+            name='Historic Full',
+        )
+        atp.delete()
+        batch = DataImportBatch.objects.create(
+            source_file_name='historic-full-licences.xlsx',
+            source_kind='nursing_license_workbook',
+            status='completed',
+        )
+        historic_record = PracticingLicenseRecord.objects.create(
+            batch=batch,
+            record_type='full',
+            target_model='nursingprofessional',
+            source_sheet_name='FULL LICENSE',
+            source_row=144,
+            record_year=2022,
+            full_name='Historic Full',
+            first_name='Historic',
+            last_name='Full',
+            registration_no='GD 4004',
+            qualification_name='Diploma in General Nursing',
+            institution_name='St Benedict School of Nursing',
+            raw_payload={'source': 'historic full licence workbook'},
+        )
+        source_full_name = full.full_name
+
+        self.client.force_login(self.nursing_registrar)
+        pathway_response = self.client.get(
+            reverse('nursing_analytics_pathway_detail', args=[full.pk]),
+        )
+        edit_url = reverse('record_update', args=['practicinglicenserecord', historic_record.pk])
+
+        self.assertEqual(pathway_response.status_code, 200)
+        self.assertContains(pathway_response, 'A live record cannot be created from this pathway yet.')
+        self.assertContains(pathway_response, 'Existing Full Licence evidence records')
+        self.assertContains(pathway_response, edit_url)
+        self.assertContains(pathway_response, 'Edit Full Licence record')
+
+        update_response = self.client.post(edit_url, {
+            'batch': str(batch.pk),
+            'sheet': '',
+            'record_type': 'full',
+            'target_model': 'nursingprofessional',
+            'source_sheet_name': 'FULL LICENSE',
+            'source_row': '144',
+            'record_year': '2022',
+            'full_name': 'Historic Full Updated',
+            'first_name': 'Historic',
+            'last_name': 'Full Updated',
+            'gender': '',
+            'date_of_birth': '',
+            'registration_no': 'GD 4004',
+            'practitioner_number': '',
+            'applicant_type': '',
+            'nationality': '',
+            'qualification_name': 'Diploma in General Nursing',
+            'category': '',
+            'institution_name': 'St Benedict School of Nursing',
+            'workplace_address': '',
+            'province': '',
+            'issued_date': '2022-10-20',
+            'payment_date': '',
+            'amount': '',
+            'renewal_fee': '',
+            'overseas_fee': '',
+            'penalty_fee': '',
+            'late_fee': '',
+            'reference_number': '',
+            'payment_method': '',
+            'raw_payload': '{"source": "historic full licence workbook"}',
+        })
+
+        self.assertRedirects(
+            update_response,
+            reverse('record_detail', args=['practicinglicenserecord', historic_record.pk]),
+        )
+        historic_record.refresh_from_db()
+        full.refresh_from_db()
+        snapshot.refresh_from_db()
+        self.assertEqual(historic_record.full_name, 'Historic Full Updated')
+        self.assertEqual(historic_record.record_type, 'full')
+        self.assertEqual(full.full_name, source_full_name)
+        self.assertTrue(snapshot.is_active)
+        audit = AuditLog.objects.get(
+            action='OPERATIONAL_RECORD_UPDATED',
+            entity_type='PracticingLicenseRecord',
+            entity_id=str(historic_record.pk),
+            actor=self.nursing_registrar,
+        )
+        self.assertEqual(audit.old_values_json['full_name'], 'Historic Full')
+        self.assertEqual(audit.new_values_json['full_name'], 'Historic Full Updated')
+
+    def test_promotion_uses_only_full_and_atp_evidence_with_a_shared_identifier(self):
+        _snapshot, matched_full, matched_atp = self._full_to_atp_pathway(
+            registration_no='GD 4005',
+            name='Exact Pair',
+        )
+        # These newer facts are deliberately in the same name pathway but
+        # have no matching Full Licence / ATP identifier pair. They must not
+        # be used as a mixed pair for a live-record promotion.
+        NursingLifecycleFact.objects.create(
+            snapshot=matched_full.snapshot,
+            record_id='FULL-UNMATCHED-GD-4006',
+            lifecycle_stage='Full Licence',
+            licence_status='Approved / Full Licence',
+            lifecycle_order=2,
+            cycle_year=2025,
+            event_date=date(2025, 2, 4),
+            full_name='Exact Pair',
+            person_group_key='EXACT PAIR',
+            identity_confidence='High',
+            registration_no='GD 4006',
+            cadre='Registered Nurse',
+            formal_qualification='Unmatched Diploma',
+            institution='Other Nursing School',
+            source_sheet='Clean_Full_Licence',
+            source_row=25,
+            record_quality='High',
+        )
+        NursingLifecycleFact.objects.create(
+            snapshot=matched_full.snapshot,
+            record_id='ATP-UNMATCHED-GD-4007',
+            lifecycle_stage='Authority to Practice',
+            licence_status='ATP / Renewal',
+            lifecycle_order=3,
+            cycle_year=2026,
+            event_date=date(2026, 2, 4),
+            full_name='Exact Pair',
+            person_group_key='EXACT PAIR',
+            identity_confidence='High',
+            registration_no='GD 4007',
+            cadre='Registered Nurse',
+            facility='Unmatched Facility',
+            source_sheet='ATP RECORD 2026',
+            source_row=26,
+            record_quality='High',
+        )
+        self.client.force_login(self.nursing_registrar)
+
+        response = self.client.post(
+            reverse('nursing_analytics_operational_record', args=[matched_full.pk]),
+            self._operational_promotion_payload(
+                first_name='Exact',
+                last_name='Pair',
+                registration_no='GD 4005',
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        professional = NursingProfessional.objects.get(registration_no='GD 4005')
+        full_record = PracticingLicenseRecord.objects.get(
+            record_type='full_approved',
+            registration_no='GD 4005',
+        )
+        atp_record = PracticingLicenseRecord.objects.get(
+            record_type='practicing_license',
+            registration_no='GD 4005',
+        )
+        self.assertEqual(full_record.source_row, matched_full.pk)
+        self.assertEqual(atp_record.source_row, matched_atp.pk)
+        self.assertEqual(
+            full_record.raw_payload['_nursing_analytics_promotion']['full_licence_fact_ids'],
+            [matched_full.pk],
+        )
+        self.assertEqual(
+            atp_record.raw_payload['_nursing_analytics_promotion']['atp_fact_ids'],
+            [matched_atp.pk],
+        )
+        self.assertFalse(NursingProfessional.objects.filter(registration_no='GD 4006').exists())
+        self.assertFalse(NursingProfessional.objects.filter(registration_no='GD 4007').exists())
+        self.assertRedirects(response, reverse('record_update', args=['nursingprofessional', professional.pk]))
+
+    def test_practitioner_number_only_pair_promotes_to_registration_number(self):
+        snapshot = NursingAnalyticsSnapshot.objects.create(
+            source_file_name='practitioner-number-only.xlsx',
+            source_file_hash='practitioner-number-only',
+            is_active=True,
+        )
+        full = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id='FULL-PN-4006',
+            lifecycle_stage='Full Licence',
+            licence_status='Approved / Full Licence',
+            lifecycle_order=2,
+            cycle_year=2022,
+            event_date=date(2022, 10, 20),
+            full_name='Number Only',
+            person_group_key='NUMBER ONLY',
+            identity_confidence='High',
+            practitioner_no='PN 4006',
+            cadre='Registered Nurse',
+            formal_qualification='Diploma in General Nursing',
+            institution='St Benedict School of Nursing',
+            province='National Capital District',
+            source_sheet='Clean_Full_Licence',
+            source_row=28,
+            record_quality='High',
+        )
+        atp = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id='ATP-PN-4006',
+            lifecycle_stage='Authority to Practice',
+            licence_status='ATP / Renewal',
+            lifecycle_order=3,
+            cycle_year=2024,
+            event_date=date(2024, 1, 12),
+            full_name='Number Only',
+            person_group_key='NUMBER ONLY|DOB:1988-04-16',
+            identity_confidence='High',
+            practitioner_no='PN 4006',
+            cadre='Registered Nurse',
+            facility='Port Moresby General Hospital',
+            province='National Capital District',
+            source_sheet='ATP RECORD 2024',
+            source_row=29,
+            record_quality='High',
+        )
+        self.client.force_login(self.nursing_registrar)
+        operation_url = reverse('nursing_analytics_operational_record', args=[full.pk])
+
+        initial_response = self.client.get(operation_url)
+        self.assertEqual(initial_response.status_code, 200)
+        self.assertEqual(initial_response.context['form'].initial['registration_no'], '')
+        self.assertEqual(initial_response.context['form'].initial['registration_number'], 'PN 4006')
+
+        response = self.client.post(
+            operation_url,
+            self._operational_promotion_payload(
+                first_name='Number',
+                last_name='Only',
+                registration_number='PN 4006',
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        professional = NursingProfessional.objects.get(registration_number='PN 4006')
+        self.assertFalse(professional.registration_no)
+        full_record = PracticingLicenseRecord.objects.get(
+            record_type='full_approved',
+            practitioner_number='PN 4006',
+        )
+        atp_record = PracticingLicenseRecord.objects.get(
+            record_type='practicing_license',
+            practitioner_number='PN 4006',
+        )
+        self.assertEqual(full_record.source_row, full.pk)
+        self.assertEqual(atp_record.source_row, atp.pk)
+        self.assertEqual(
+            full_record.raw_payload['_nursing_analytics_promotion']['shared_registration_identifiers'],
+            ['PN 4006'],
+        )
+        self.assertRedirects(response, reverse('record_update', args=['nursingprofessional', professional.pk]))
+
+    def test_operational_action_requires_both_full_licence_and_atp(self):
+        snapshot = NursingAnalyticsSnapshot.objects.create(
+            source_file_name='full-only.xlsx',
+            source_file_hash='full-only-operational',
+            is_active=True,
+        )
+        full = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id='FULL-ONLY-1',
+            lifecycle_stage='Full Licence',
+            cycle_year=2024,
+            full_name='Full Only',
+            person_group_key='FULL ONLY',
+            registration_no='GD 4999',
+            cadre='Registered Nurse',
+        )
+        self.client.force_login(self.nursing_registrar)
+
+        detail_response = self.client.get(reverse('nursing_analytics_pathway_detail', args=[full.pk]))
+        self.assertContains(detail_response, 'A live record cannot be created from this pathway yet.')
+        response = self.client.get(reverse('nursing_analytics_operational_record', args=[full.pk]))
+
+        self.assertRedirects(response, reverse('nursing_analytics_pathway_detail', args=[full.pk]))
+        self.assertFalse(NursingProfessional.objects.filter(registration_no='GD 4999').exists())
+
+    def test_medical_staff_cannot_open_nursing_operational_action(self):
+        _snapshot, full, _atp = self._full_to_atp_pathway(registration_no='GD 4003', name='No Access')
+        medical_registrar = get_user_model().objects.create_user(
+            username='medical.analytics.operation',
+            password='StrongPass123!',
+            role='registrar',
+            department='Medical Board',
+        )
+        self.client.force_login(medical_registrar)
+
+        response = self.client.get(reverse('nursing_analytics_operational_record', args=[full.pk]))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(NursingProfessional.objects.filter(registration_no='GD 4003').exists())
 
 
 class DashboardSearchMedicalImportedRecordTests(TestCase):
@@ -1810,6 +2330,45 @@ class PlatformStandardsAlignmentTests(TestCase):
         self.assertIn("setVoiceStatus('Voice question captured. Sending secure platform AI request...'", staff_ai_template)
         self.assertIn('activeVoiceRecognition.stop()', staff_ai_template)
         self.assertIn('setVoiceStatus(detail.message, true)', staff_ai_template)
+        self.assertIn("storedVoiceReplyPreference === null || storedVoiceReplyPreference === '1'", staff_ai_template)
+        self.assertIn('window.ndohAssistantVoice.speak(text)', staff_ai_template)
+
+    def test_react_islands_enhance_existing_staff_and_record_controls(self):
+        project_root = Path(__file__).resolve().parents[2]
+        base_template = (project_root / 'templates' / 'base.html').read_text(encoding='utf-8')
+        staff_ai_template = (project_root / 'templates' / 'dashboard' / 'staff_ai_assistant.html').read_text(encoding='utf-8')
+        records_template = (project_root / 'templates' / 'records' / 'list.html').read_text(encoding='utf-8')
+        islands_script = (project_root / 'static' / 'js' / 'react-islands.js').read_text(encoding='utf-8')
+
+        self.assertIn("vendor/react/react.production.min.js", base_template)
+        self.assertIn("vendor/react/react-dom.production.min.js", base_template)
+        self.assertIn("js/react-islands.js", base_template)
+        self.assertIn('data-react-island="dashboard-actions"', staff_ai_template)
+        self.assertIn('data-react-island="record-tools"', records_template)
+        self.assertIn('ReactDOM.createRoot', islands_script)
+        self.assertIn('ndoh:assistant-status', islands_script)
+        self.assertIn('data-create-url', records_template)
+        self.assertIn('Preferred female AI voice', islands_script)
+        self.assertIn('Turn auto voice on', islands_script)
+        self.assertIn('window.ndohAssistantVoice', base_template)
+        self.assertIn('femaleVoiceHints', base_template)
+
+    def test_staff_ai_dashboard_renders_the_react_workspace_island(self):
+        user = get_user_model().objects.create_user(
+            username='react.island.registrar',
+            password='StrongPass123!',
+            role='registrar',
+            department='Nursing Council',
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(reverse('staff_ai_assistant'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-react-island="dashboard-actions"')
+        self.assertContains(response, 'data-focus-target="staff-ai-question"')
+        self.assertContains(response, reverse('generated_report_list'))
+        self.assertContains(response, reverse('staff_ai_action_request_queue'))
 
     def test_page_section_navigator_does_not_block_dashboard_links(self):
         static_root = Path(__file__).resolve().parents[2] / 'static'
@@ -2579,7 +3138,10 @@ class RegistrarIndividualRecordsTests(TestCase):
             record_year=current_year,
             full_name='Typo Category Nurse',
             registration_no='ATP-TYPO-1',
-            category='Specialsit Midwife',
+            # Keep this deliberately unlisted. Known spelling variants are
+            # now canonicalised on save and therefore should not appear in
+            # the registrar's category-review queue.
+            category='Unlisted Clinical Cadre',
             workplace_address='Unknown Aid Post',
             province='Madang Province',
             payment_date=timezone.localdate(),
@@ -4691,6 +5253,44 @@ class FacilityInstitutionDetailTests(TestCase):
         self.assertContains(response, 'ATP RECORD 2026 row 8')
         self.assertContains(response, 'Age Distribution')
         self.assertContains(response, '30-40')
+
+    def test_facility_summary_links_filter_workers_and_preserve_record_links(self):
+        detail_url = reverse('facility_worker_detail', args=[self.facility.pk])
+
+        response = self.client.get(detail_url, {'metric': 'licence_expired'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['filtered_worker_count'], 1)
+        self.assertContains(response, 'Viewing:')
+        self.assertContains(response, 'Expired licences')
+        self.assertContains(response, 'Expired Worker')
+        self.assertNotContains(response, 'RN-FAC-001')
+        self.assertContains(
+            response,
+            reverse('record_detail', args=['nursingprofessional', self.expired_nurse.pk]),
+        )
+
+    def test_imported_facility_cadre_link_opens_matching_worker_list(self):
+        detail_url = reverse('imported_facility_worker_detail')
+
+        response = self.client.get(
+            detail_url,
+            {
+                'name': 'Port Moresby General Hospital',
+                'scope': 'nursing',
+                'cadre': 'General Nurse',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['filtered_worker_count'], 2)
+        self.assertContains(response, 'Cadre: General Nurse')
+        self.assertContains(response, 'Imported Facility Worker')
+        self.assertContains(response, 'Under Review Facility Worker')
+        self.assertContains(
+            response,
+            reverse('record_detail', args=['practicinglicenserecord', self.imported_worker.pk]),
+        )
 
     def test_registry_search_facility_engine_shows_worker_cadre_and_licence_summary(self):
         response = self.client.get(reverse('dashboard_search'), {'q': 'Port Moresby General Hospital'})

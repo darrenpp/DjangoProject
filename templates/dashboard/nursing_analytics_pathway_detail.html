@@ -26,6 +26,126 @@
     </div>
 </div>
 
+<div class="card card-outline card-primary mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h4 class="card-title mb-0">Operational Registry Action</h4>
+        {% if operational_context.eligible %}
+            <span class="badge badge-success">Full Licence and ATP verified</span>
+        {% else %}
+            <span class="badge badge-warning">Source review required</span>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        {% if operational_context.eligible %}
+            {% if operational_context.is_registration_reconciled %}
+                <div class="alert alert-info">
+                    The Full Licence and ATP source rows were reconciled for this review using their shared exact registration identifier{% if operational_context.shared_identifier_values|length > 1 %}s{% endif %}:
+                    <strong>{{ operational_context.shared_identifier_values|join:", " }}</strong>.
+                    The source snapshot remains unchanged.
+                </div>
+            {% endif %}
+            {% if pathway_stats.needs_manual_review %}
+                <div class="alert alert-warning">
+                    The imported pathway is still flagged for manual review. The exact identifier link is provided for staff verification only; confirm the source evidence before creating or changing the live record.
+                </div>
+            {% endif %}
+            <p class="mb-3">
+                Staff can maintain the live practitioner record after verifying this Full Licence to ATP transition. Any new record is created as an operational record with an audit trail; the workbook facts above remain read-only evidence.
+            </p>
+            <div class="row">
+                <div class="col-lg-4 mb-3 mb-lg-0">
+                    <h5 class="h6">Live professional record</h5>
+                    {% if professional_rows %}
+                        <ul class="list-group list-group-flush border rounded">
+                            {% for record in professional_rows %}
+                                <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
+                                    <span>
+                                        <strong>{{ record.name }}</strong>
+                                        <span class="text-muted">&middot; {{ record.label }} &middot; {{ record.registration }}</span>
+                                    </span>
+                                    {% if can_manage_operational_record %}
+                                        <a href="{{ record.edit_url }}" class="btn btn-sm btn-primary mt-2 mt-md-0"><i class="fas fa-pen mr-1"></i>Edit live record</a>
+                                    {% endif %}
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% elif can_manage_operational_record %}
+                        <a href="{{ operational_record_url }}" class="btn btn-primary"><i class="fas fa-user-plus mr-1"></i>Create editable live record</a>
+                    {% else %}
+                        <p class="text-muted mb-0">An approved Nursing Council operational staff account is required to create the live professional record.</p>
+                    {% endif %}
+                </div>
+                <div class="col-lg-4 mb-3 mb-lg-0">
+                    <h5 class="h6">Existing Full Licence evidence records</h5>
+                    {% if full_licence_rows %}
+                        <ul class="list-group list-group-flush border rounded">
+                            {% for record in full_licence_rows %}
+                                <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
+                                    <span>
+                                        <strong>{{ record.registration }}</strong>
+                                        <span class="text-muted">&middot; {{ record.year }} &middot; {{ record.source }}</span>
+                                    </span>
+                                    {% if can_manage_operational_record %}
+                                        <a href="{{ record.edit_url }}" class="btn btn-sm btn-outline-primary mt-2 mt-md-0"><i class="fas fa-pen mr-1"></i>Edit Full Licence record</a>
+                                    {% endif %}
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="text-muted mb-0">No live Full Licence evidence record is linked yet. Creating the live professional record will create staff-verified Full Licence evidence.</p>
+                    {% endif %}
+                </div>
+                <div class="col-lg-4">
+                    <h5 class="h6">Existing ATP evidence records</h5>
+                    {% if atp_rows %}
+                        <ul class="list-group list-group-flush border rounded">
+                            {% for record in atp_rows %}
+                                <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
+                                    <span>
+                                        <strong>{{ record.registration }}</strong>
+                                        <span class="text-muted">&middot; {{ record.year }} &middot; {{ record.source }}</span>
+                                    </span>
+                                    {% if can_manage_operational_record %}
+                                        <a href="{{ record.edit_url }}" class="btn btn-sm btn-outline-primary mt-2 mt-md-0"><i class="fas fa-pen mr-1"></i>Edit ATP record</a>
+                                    {% endif %}
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="text-muted mb-0">No live ATP evidence record is linked yet. Creating the live professional record will create staff-verified ATP evidence.</p>
+                    {% endif %}
+                </div>
+            </div>
+        {% else %}
+            <p class="mb-2">A live record cannot be created from this pathway yet.</p>
+            <ul class="mb-0">
+                {% for reason in operational_context.reasons %}
+                    <li>{{ reason }}</li>
+                {% endfor %}
+            </ul>
+            {% if full_licence_rows %}
+                <div class="border-top mt-4 pt-3">
+                    <h5 class="h6">Existing Full Licence evidence records</h5>
+                    <p class="text-muted">These live Full Licence records can still be maintained; the analytics source rows remain read-only.</p>
+                    <ul class="list-group list-group-flush border rounded">
+                        {% for record in full_licence_rows %}
+                            <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
+                                <span>
+                                    <strong>{{ record.registration }}</strong>
+                                    <span class="text-muted">&middot; {{ record.year }} &middot; {{ record.source }}</span>
+                                </span>
+                                {% if can_manage_operational_record %}
+                                    <a href="{{ record.edit_url }}" class="btn btn-sm btn-outline-primary mt-2 mt-md-0"><i class="fas fa-pen mr-1"></i>Edit Full Licence record</a>
+                                {% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endif %}
+        {% endif %}
+    </div>
+</div>
+
 <div class="row">
     <div class="col-lg-7 mb-4">
         <div class="card card-outline card-info h-100">

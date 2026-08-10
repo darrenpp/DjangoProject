@@ -1,6 +1,7 @@
 from datetime import date
 
 from django import forms
+from django.contrib import messages
 from django.core.paginator import Paginator
 from django.forms import modelform_factory
 from django.http import Http404
@@ -30,10 +31,13 @@ from apps.dashboard.registry_archive import (
     archive_context_for_request,
 )
 from apps.dashboard.report_freshness import mark_report_data_changed
-from apps.workforce.forms import MEDICAL_BOARD_SPECIALIST_CHOICES
+from apps.dashboard.forms import MedicalBoardATPReceiptForm
+from apps.dashboard.models import Receipt
+from apps.workforce.forms import MEDICAL_BOARD_SPECIALIST_CHOICES, MultipleDocumentFileField
 from apps.complaints.models import RegulatoryDecisionRecord
 from apps.workforce.models import (
     Application,
+    AuditLog,
     Cadre,
     CommunityHealthWorker,
     CPDRecord,
@@ -113,6 +117,49 @@ REPORT_STALE_MODEL_NAMES = {
     "Receipt",
     "TrainingInstitution",
 }
+OPERATIONAL_AUDIT_MODEL_NAMES = {
+    "CommunityHealthWorker",
+    "MedicalDoctor",
+    "NursingProfessional",
+    "Midwife",
+    "NurseAide",
+    "PracticingLicenseRecord",
+}
+PRACTICING_LICENCE_LIFECYCLE = {
+    "provisional": {
+        "label": "Provisional Licence",
+        "rank": 1,
+        "badge": "warning",
+        "detail": "Provisional registration is the current licence stage.",
+    },
+    # Historic imports can use either value for a Full Licence.  Treat both
+    # consistently in the staff-facing lifecycle, while retaining the source
+    # value for audit and import traceability.
+    "full": {
+        "label": "Full Licence",
+        "rank": 2,
+        "badge": "info",
+        "detail": "Full Licence is the current licence stage.",
+    },
+    "full_approved": {
+        "label": "Full Licence",
+        "rank": 2,
+        "badge": "success",
+        "detail": "Full Licence has been approved and is the current licence stage.",
+    },
+    "practicing_license": {
+        "label": "Authority to Practice (ATP)",
+        "rank": 3,
+        "badge": "primary",
+        "detail": "Authority to Practice is the current licence stage.",
+    },
+    "temporary": {
+        "label": "Temporary Certificate",
+        "rank": 1,
+        "badge": "secondary",
+        "detail": "A temporary certificate is the current licence stage.",
+    },
+}
 DEFAULT_CADRES = {
     "MedicalDoctor": (("Medical Doctor", "medical"), ("Medical Specialist", "medical")),
     "CommunityHealthWorker": (("Community Health Worker", "chw"),),
@@ -148,6 +195,82 @@ def _mark_reports_stale_for_record_change(model, model_slug, obj, action):
         reason=f"Records Hub {action}: {model.__name__}",
         source_label=source_label,
     )
+
+
+def _audit_value(value):
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_audit_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _audit_value(item) for key, item in value.items()}
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if hasattr(value, "pk"):
+        return value.pk
+    if hasattr(value, "name"):
+        return value.name
+    return str(value)
+
+
+def _operational_record_snapshot(obj):
+    return {
+        field.name: _audit_value(getattr(obj, field.name))
+        for field in obj._meta.fields
+        if field.name not in {"id", "created_at", "updated_at"}
+    }
+
+
+def _request_audit_metadata(request):
+    forwarded = str(request.META.get("HTTP_X_FORWARDED_FOR", "") or "").split(",")[0].strip()
+    return {
+        "ip_address": forwarded or request.META.get("REMOTE_ADDR") or None,
+        "user_agent": request.META.get("HTTP_USER_AGENT", ""),
+    }
+
+
+def _preserve_analytics_promotion_provenance(obj, old_values):
+    if obj.__class__.__name__ != "PracticingLicenseRecord":
+        return
+    previous_payload = old_values.get("raw_payload")
+    if not isinstance(previous_payload, dict):
+        return
+    provenance = previous_payload.get("_nursing_analytics_promotion")
+    if not provenance:
+        return
+    payload = dict(obj.raw_payload) if isinstance(obj.raw_payload, dict) else {}
+    payload["_nursing_analytics_promotion"] = provenance
+    obj.raw_payload = payload
+
+
+def _practicing_licence_lifecycle_status(record_or_type):
+    """Return the staff-facing lifecycle stage for an imported licence row.
+
+    The record type remains the source-of-truth persisted value.  Keeping this
+    presentation status derived means a corrected record immediately shows the
+    appropriate stage without a migration or a second, drifting status column.
+    """
+    record_type = getattr(record_or_type, "record_type", record_or_type)
+    status = PRACTICING_LICENCE_LIFECYCLE.get(str(record_type or ""))
+    if status:
+        return {"code": record_type, **status}
+
+    label = str(record_type or "").replace("_", " ").strip().title() or "Not specified"
+    return {
+        "code": record_type or "",
+        "label": label,
+        "rank": 0,
+        "badge": "secondary",
+        "detail": "This record is not part of the provisional, full-licence, or ATP lifecycle.",
+    }
+
+
+def _lifecycle_status_change(old_record_type, new_record_type):
+    old_status = _practicing_licence_lifecycle_status(old_record_type)
+    new_status = _practicing_licence_lifecycle_status(new_record_type)
+    return old_status, new_status, new_status["rank"] > old_status["rank"]
+
+
 MEDICAL_IMPORT_TARGET_MODELS = {"medicaldoctor", "communityhealthworker", "other"}
 NURSING_IMPORT_TARGET_MODELS = {"nursingprofessional", "midwife", "nurseaide", "healthstudent"}
 RECORD_PAGE_SIZE_OPTIONS = (25, 50, 100, 250)
@@ -225,6 +348,38 @@ def build_form_class(model):
     class StyledForm(form_class):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
+            if _is_professional_model(model):
+                self.fields["supporting_documents"] = MultipleDocumentFileField(
+                    required=False,
+                    label="Additional supporting documents (optional, multiple files)",
+                    help_text=(
+                        "Select all scanned pages at once. PDF, JPG, PNG, and TIFF files are accepted. "
+                        "Existing attachments are retained unless they are explicitly replaced or removed."
+                    ),
+                )
+                id_document_field = self.fields.get("id_document_image")
+                if id_document_field:
+                    id_document_field.label = "ID document (PDF or image)"
+                    id_document_field.widget.attrs["accept"] = ".pdf,image/jpeg,image/png,image/tiff"
+            elif model.__name__ == "PracticingLicenseRecord":
+                self.fields["supporting_documents"] = MultipleDocumentFileField(
+                    required=False,
+                    label="ID documents and supporting evidence (optional, multiple files)",
+                    help_text=(
+                        "Upload the applicant's identification, receipt scans, certificates, or other supporting pages. "
+                        "PDF, JPG, PNG, and TIFF files are accepted; existing files remain attached."
+                    ),
+                )
+            if model.__name__ == "PracticingLicenseRecord":
+                payment_labels = {
+                    "reference_number": "Official receipt number / payment reference",
+                    "payment_date": "Receipt payment date",
+                    "amount": "Receipt amount (PGK)",
+                    "payment_method": "Receipt payment method",
+                }
+                for field_name, label in payment_labels.items():
+                    if field_name in self.fields:
+                        self.fields[field_name].label = label
             for field_name, field in self.fields.items():
                 if isinstance(field, forms.DateTimeField):
                     attrs = dict(field.widget.attrs)
@@ -273,6 +428,209 @@ def build_form_class(model):
                         field.label_from_instance = lambda obj: f"{obj.app_label}.{obj.model}"
 
     return StyledForm
+
+
+def _professional_identifiers(professional):
+    """Return the stable identifiers used by live licence rows.
+
+    Names are deliberately excluded.  A receipt must never be copied to a
+    licence row merely because two people have similar names.
+    """
+    identifiers = set()
+    for field_name in ("registration_no", "registration_number", "community_id"):
+        value = str(getattr(professional, field_name, "") or "").strip()
+        if value:
+            identifiers.add(value)
+    return identifiers
+
+
+def _current_practicing_record_for_professional(professional):
+    """Find the one current licence row for an explicitly selected person.
+
+    This is intentionally limited to an exact professional model and an exact
+    registration/practitioner identifier.  When an older full-licence row is
+    being promoted to ATP, it is the appropriate current row to receive the
+    staff-captured payment details.
+    """
+    identifiers = _professional_identifiers(professional)
+    if not identifiers:
+        return None
+
+    query = Q()
+    for identifier in identifiers:
+        query |= Q(registration_no__iexact=identifier) | Q(practitioner_number__iexact=identifier)
+    records = list(
+        PracticingLicenseRecord.objects.filter(
+            target_model=professional._meta.model_name,
+        ).filter(query)
+    )
+    if not records:
+        return None
+
+    lifecycle_rank = {
+        "practicing_license": 4,
+        "full_approved": 3,
+        "full": 2,
+        "provisional": 1,
+    }
+    return max(
+        records,
+        key=lambda record: (
+            lifecycle_rank.get(record.record_type, 0),
+            record.record_year or 0,
+            record.issued_date or date.min,
+            record.payment_date or date.min,
+            record.pk,
+        ),
+    )
+
+
+def _receipt_payment_values(receipt):
+    payment_date = receipt.receipt_date.date() if receipt.receipt_date else None
+    return {
+        "reference_number": receipt.official_receipt_no or receipt.receipt_number,
+        "payment_date": payment_date,
+        "amount": receipt.amount,
+        "payment_method": receipt.payment_method or "",
+    }
+
+
+def _sync_captured_receipt_to_practicing_record(receipt, professional, request):
+    """Copy a staff-captured ATP receipt to its matched live licence record.
+
+    The capture form identifies the professional directly.  We only sync an
+    exact record match, retain an evidence snapshot in the row, and create a
+    separate audit event.  This keeps the tracker and edit form aligned while
+    preserving the receipt as the authoritative payment evidence.
+    """
+    record = _current_practicing_record_for_professional(professional)
+    if record is None:
+        return None
+
+    old_values = _operational_record_snapshot(record)
+    changed_fields = []
+    for field_name, value in _receipt_payment_values(receipt).items():
+        if getattr(record, field_name) != value:
+            setattr(record, field_name, value)
+            changed_fields.append(field_name)
+
+    raw_payload = dict(record.raw_payload) if isinstance(record.raw_payload, dict) else {}
+    receipt_snapshot = {
+        "receipt_id": receipt.pk,
+        "official_receipt_no": receipt.official_receipt_no or receipt.receipt_number,
+        "atp_number": receipt.atp_number,
+        "amount": str(receipt.amount),
+        "payment_date": receipt.receipt_date.date().isoformat() if receipt.receipt_date else "",
+        "payment_method": receipt.payment_method,
+        "receipt_evidence": receipt.receipt_image.name if receipt.receipt_image else "",
+        "receipt_status": receipt.status,
+    }
+    if raw_payload.get("_captured_atp_receipt") != receipt_snapshot:
+        raw_payload["_captured_atp_receipt"] = receipt_snapshot
+        record.raw_payload = raw_payload
+        changed_fields.append("raw_payload")
+
+    if not changed_fields:
+        return record
+
+    record.save(update_fields=changed_fields)
+    new_values = _operational_record_snapshot(record)
+    AuditLog.objects.create(
+        actor=request.user if request.user.is_authenticated else None,
+        action="PRACTICING_LICENCE_RECEIPT_SYNCED",
+        entity_type="PracticingLicenseRecord",
+        entity_id=str(record.pk),
+        old_values_json={field: old_values.get(field) for field in changed_fields},
+        new_values_json={field: new_values.get(field) for field in changed_fields},
+        **_request_audit_metadata(request),
+    )
+    _mark_reports_stale_for_record_change(
+        PracticingLicenseRecord,
+        "practicinglicenserecord",
+        record,
+        "payment receipt sync",
+    )
+    return record
+
+
+def _receipts_for_practicing_record(record):
+    """Return only receipts with an exact payment reference or identifier."""
+    query = Q()
+    reference = str(record.reference_number or "").strip()
+    if reference:
+        query |= Q(official_receipt_no__iexact=reference) | Q(receipt_number__iexact=reference)
+    for identifier in {str(record.registration_no or "").strip(), str(record.practitioner_number or "").strip()} - {""}:
+        query |= Q(practitioner_number__iexact=identifier)
+    if not query:
+        return Receipt.objects.none()
+
+    receipts = Receipt.objects.filter(query).order_by("-receipt_date", "-transaction_date")
+    target_model = (record.target_model or "").lower()
+    if target_model in MEDICAL_IMPORT_TARGET_MODELS:
+        receipts = receipts.filter(
+            Q(application__form_code__in=MEDICAL_BOARD_FORM_CODES)
+            | Q(payer_content_type__model__in={"medicaldoctor", "communityhealthworker"})
+        )
+    elif target_model in NURSING_IMPORT_TARGET_MODELS:
+        receipts = receipts.filter(
+            Q(application__form_code__istartswith="NC")
+            | Q(application__form_code__istartswith="G")
+            | Q(payer_content_type__model__in=NURSING_IMPORT_TARGET_MODELS)
+        )
+    return receipts.distinct()
+
+
+def _hydrate_practicing_record_payment_fields(form, record, receipts):
+    """Show a historical receipt in edit mode without silently changing data."""
+    receipt = receipts.first()
+    if receipt is None:
+        return None
+    for field_name, value in _receipt_payment_values(receipt).items():
+        if field_name in form.fields and not getattr(record, field_name):
+            form.initial[field_name] = value
+            existing_help = form.fields[field_name].help_text or ""
+            form.fields[field_name].help_text = (
+                "Loaded from the linked ATP receipt. Save this record to retain it."
+                if not existing_help else f"{existing_help} Loaded from the linked ATP receipt."
+            )
+    return receipt
+
+
+def _save_supporting_documents_from_form(obj, form, request):
+    """Persist multi-file scan uploads against a profile or licence record."""
+    if not (
+        _is_professional_model(obj.__class__)
+        or obj.__class__.__name__ == "PracticingLicenseRecord"
+    ):
+        return []
+    uploads = form.cleaned_data.get("supporting_documents", [])
+    if not uploads:
+        return []
+    content_type = ContentType.objects.get_for_model(obj)
+    documents = [
+        ProfessionalDocument.objects.create(
+            content_type=content_type,
+            object_id=obj.pk,
+            document_type=None,
+            document_label=(
+                "Licence record ID / supporting document"
+                if obj.__class__.__name__ == "PracticingLicenseRecord"
+                else "Supporting document"
+            ),
+            file=uploaded,
+            is_attached=True,
+        )
+        for uploaded in uploads
+    ]
+    AuditLog.objects.create(
+        actor=request.user if request.user.is_authenticated else None,
+        action="PROFESSIONAL_DOCUMENTS_ATTACHED",
+        entity_type=obj.__class__.__name__,
+        entity_id=str(obj.pk),
+        new_values_json={"document_count": len(documents), "files": [doc.file.name for doc in documents]},
+        **_request_audit_metadata(request),
+    )
+    return documents
 
 
 def _is_professional_model(model):
@@ -610,8 +968,13 @@ def _scope_application_queryset(queryset, scope):
 
 def _medical_receipt_filter():
     unlinked = Q(application__isnull=True)
+    medical_payer = Q(
+        payer_content_type__app_label="workforce",
+        payer_content_type__model__in=MEDICAL_BOARD_PROFESSIONAL_MODELS,
+    )
     return (
         Q(application__form_code__in=MEDICAL_BOARD_FORM_CODES)
+        | medical_payer
         | (unlinked & Q(user__role__in=MEDICAL_RECEIPT_ROLES))
         | (unlinked & Q(user__department__icontains="medical"))
         | (unlinked & Q(user__username__icontains="medical"))
@@ -800,6 +1163,9 @@ def _scope_record_form(form, user):
     content_type_models = _content_type_models_for_scope(scope)
     if content_type_field and content_type_models is not None:
         content_type_field.queryset = content_type_field.queryset.filter(model__in=content_type_models)
+    payer_content_type_field = form.fields.get("payer_content_type")
+    if payer_content_type_field and content_type_models is not None:
+        payer_content_type_field.queryset = payer_content_type_field.queryset.filter(model__in=content_type_models)
     return form
 
 
@@ -1008,6 +1374,9 @@ def _record_cell_value(obj, field_name):
     value = getattr(obj, field_name, "")
     if value is None or value == "":
         return "-"
+    if obj.__class__.__name__ == "PracticingLicenseRecord" and field_name == "record_type":
+        status = _practicing_licence_lifecycle_status(obj)
+        return format_html('<span class="badge badge-{}">{}</span>', status["badge"], status["label"])
     if hasattr(value, "url"):
         return format_html('<a href="{}" target="_blank" rel="noopener">{}</a>', value.url, value.name or "Open file")
     if isinstance(value, bool):
@@ -1149,10 +1518,38 @@ class RecordDetailView(View):
         ]
         related_photos = []
         related_documents = []
-        if _is_professional_model(model):
+        related_receipts = []
+        medical_atp_receipt_url = ""
+        atp_collection_register_url = ""
+        if _is_professional_model(model) or model.__name__ == "PracticingLicenseRecord":
             ct = ContentType.objects.get_for_model(model)
-            related_photos = ProfessionalPhoto.objects.filter(content_type=ct, object_id=obj.pk).order_by("-is_primary", "-uploaded_at")
+            if _is_professional_model(model):
+                related_photos = ProfessionalPhoto.objects.filter(content_type=ct, object_id=obj.pk).order_by("-is_primary", "-uploaded_at")
             related_documents = ProfessionalDocument.objects.filter(content_type=ct, object_id=obj.pk).order_by("-uploaded_at")
+            if (
+                _records_scope_for_user(request.user) == "medical"
+                and model.__name__ in {"MedicalDoctor", "CommunityHealthWorker"}
+            ):
+                related_receipts = Receipt.objects.filter(
+                    payer_content_type=ct,
+                    payer_object_id=obj.pk,
+                ).order_by("-transaction_date")
+                if _can_update_records(request.user):
+                    medical_atp_receipt_url = reverse(
+                        "medical_atp_receipt_create",
+                        args=[model_slug, obj.pk],
+                    )
+        if (
+            model.__name__ == "PracticingLicenseRecord"
+            and obj.record_type == "practicing_license"
+            and obj.target_model in NURSING_IMPORT_TARGET_MODELS
+            and is_nursing_council_staff(request.user)
+        ):
+            collection_entry = getattr(obj, "atp_collection_register_entry", None)
+            atp_collection_register_url = (
+                reverse("atp_collection_register_edit", args=[collection_entry.pk])
+                if collection_entry else f"{reverse('atp_collection_register')}?record={obj.pk}"
+            )
         return render(
             request,
             self.template_name,
@@ -1166,10 +1563,110 @@ class RecordDetailView(View):
                 "media_fields": media_fields,
                 "related_photos": related_photos,
                 "related_documents": related_documents,
+                "related_receipts": related_receipts,
+                "medical_atp_receipt_url": medical_atp_receipt_url,
+                "atp_collection_register_url": atp_collection_register_url,
+                "lifecycle_status": (
+                    _practicing_licence_lifecycle_status(obj)
+                    if model.__name__ == "PracticingLicenseRecord"
+                    else None
+                ),
                 "can_update_records": record_is_in_scope and _can_update_records(request.user),
                 "can_delete_records": _can_delete_records(request.user, model_slug, model),
             },
         )
+
+
+class MedicalBoardATPReceiptCreateView(View):
+    """Capture an ATP payment receipt against a Medical Board practitioner."""
+
+    template_name = "records/medical_atp_receipt_form.html"
+
+    def _professional(self, request, model_slug, pk):
+        if not _can_update_records(request.user):
+            return None
+        model = resolve_accessible_model(model_slug, request.user)
+        if (
+            _records_scope_for_user(request.user) != "medical"
+            or model.__name__ not in {"MedicalDoctor", "CommunityHealthWorker"}
+        ):
+            raise Http404("Medical Board ATP receipt capture is not available for this record.")
+        return get_object_or_404(scoped_record_queryset(model, request.user, model_slug), pk=pk)
+
+    def _render(self, request, model_slug, professional, form):
+        return render(request, self.template_name, {
+            "form": form,
+            "model_slug": model_slug,
+            "professional": professional,
+        })
+
+    def get(self, request, model_slug, pk):
+        professional = self._professional(request, model_slug, pk)
+        if professional is None:
+            return HttpResponseForbidden("You do not have permission to capture ATP receipts.")
+        return self._render(
+            request,
+            model_slug,
+            professional,
+            MedicalBoardATPReceiptForm(practitioner=professional),
+        )
+
+    def post(self, request, model_slug, pk):
+        professional = self._professional(request, model_slug, pk)
+        if professional is None:
+            return HttpResponseForbidden("You do not have permission to capture ATP receipts.")
+        form = MedicalBoardATPReceiptForm(
+            request.POST,
+            request.FILES,
+            practitioner=professional,
+        )
+        if not form.is_valid():
+            return self._render(request, model_slug, professional, form)
+
+        receipt = form.save(commit=False)
+        content_type = ContentType.objects.get_for_model(professional)
+        receipt.user = request.user if request.user.is_authenticated else None
+        receipt.status = "pending"
+        receipt.payer_content_type = content_type
+        receipt.payer_object_id = professional.pk
+        receipt.payer_match_confidence = "practitioner_number"
+        receipt.payer_match_rule = "staff_entered_medical_atp_receipt"
+        receipt.payer_match_notes = "Captured from the Medical Board professional record."
+        receipt.application = Application.objects.filter(
+            content_type=content_type,
+            object_id=professional.pk,
+            form_code__in=MEDICAL_BOARD_FORM_CODES,
+        ).order_by("-submitted_date", "-pk").first()
+        receipt.save()
+        synced_record = _sync_captured_receipt_to_practicing_record(
+            receipt,
+            professional,
+            request,
+        )
+        AuditLog.objects.create(
+            actor=request.user if request.user.is_authenticated else None,
+            action="MEDICAL_ATP_RECEIPT_CAPTURED",
+            entity_type=professional.__class__.__name__,
+            entity_id=str(professional.pk),
+            new_values_json={
+                "receipt_id": receipt.pk,
+                "receipt_number": receipt.receipt_number,
+                "official_receipt_no": receipt.official_receipt_no,
+                "amount": str(receipt.amount),
+                "atp_number": receipt.atp_number,
+                "synced_practicing_record_id": synced_record.pk if synced_record else None,
+            },
+            **_request_audit_metadata(request),
+        )
+        _mark_reports_stale_for_record_change(Receipt, "receipt", receipt, "create")
+        if synced_record:
+            messages.success(
+                request,
+                "ATP receipt captured and its payment details are now shown on the linked licence record.",
+            )
+        else:
+            messages.success(request, "ATP receipt captured and queued for staff verification.")
+        return redirect("record_detail", model_slug=model_slug, pk=professional.pk)
 
 
 class RecordCreateView(View):
@@ -1208,6 +1705,7 @@ class RecordCreateView(View):
             if hasattr(obj, "updated_by") and request.user.is_authenticated:
                 obj.updated_by = request.user
             obj.save()
+            _save_supporting_documents_from_form(obj, form, request)
             _mark_reports_stale_for_record_change(model, model_slug, obj, "create")
             return redirect("record_detail", model_slug=model_slug, pk=obj.pk)
         return render(request, self.template_name, {
@@ -1228,6 +1726,13 @@ class RecordUpdateView(View):
         model = resolve_accessible_model(model_slug, request.user)
         obj = get_object_or_404(scoped_record_queryset(model, request.user, model_slug), pk=pk)
         form = _scope_record_form(build_form_class(model)(instance=obj), request.user)
+        captured_atp_receipt = None
+        if model.__name__ == "PracticingLicenseRecord":
+            captured_atp_receipt = _hydrate_practicing_record_payment_fields(
+                form,
+                obj,
+                _receipts_for_practicing_record(obj),
+            )
         return render(
             request,
             self.template_name,
@@ -1238,6 +1743,7 @@ class RecordUpdateView(View):
                 "model_label": _model_label(model_slug, model),
                 "object": obj,
                 "is_create": False,
+                "captured_atp_receipt": captured_atp_receipt,
             },
         )
 
@@ -1246,12 +1752,46 @@ class RecordUpdateView(View):
             return HttpResponseForbidden("You do not have access to records.")
         model = resolve_accessible_model(model_slug, request.user)
         obj = get_object_or_404(scoped_record_queryset(model, request.user, model_slug), pk=pk)
+        old_values = _operational_record_snapshot(obj) if model.__name__ in OPERATIONAL_AUDIT_MODEL_NAMES else {}
+        old_record_type = getattr(obj, "record_type", "")
         form = _scope_record_form(build_form_class(model)(request.POST, request.FILES, instance=obj), request.user)
         if form.is_valid():
             obj = form.save(commit=False)
             if hasattr(obj, "updated_by") and request.user.is_authenticated:
                 obj.updated_by = request.user
+            _preserve_analytics_promotion_provenance(obj, old_values)
             obj.save()
+            _save_supporting_documents_from_form(obj, form, request)
+            if old_values:
+                changed_fields = [field for field in form.changed_data if field in old_values]
+                if changed_fields:
+                    new_values = _operational_record_snapshot(obj)
+                    old_audit_values = {field: old_values[field] for field in changed_fields}
+                    new_audit_values = {field: new_values.get(field) for field in changed_fields}
+                    if model.__name__ == "PracticingLicenseRecord" and "record_type" in changed_fields:
+                        old_status, new_status, upgraded = _lifecycle_status_change(old_record_type, obj.record_type)
+                        old_audit_values["lifecycle_status"] = old_status["label"]
+                        new_audit_values["lifecycle_status"] = new_status["label"]
+                        if upgraded:
+                            messages.success(
+                                request,
+                                f"Licence status upgraded from {old_status['label']} to {new_status['label']}.",
+                            )
+                        else:
+                            messages.success(
+                                request,
+                                f"Licence status updated from {old_status['label']} to {new_status['label']}.",
+                            )
+                    audit_metadata = _request_audit_metadata(request)
+                    AuditLog.objects.create(
+                        actor=request.user if request.user.is_authenticated else None,
+                        action="OPERATIONAL_RECORD_UPDATED",
+                        entity_type=model.__name__,
+                        entity_id=str(obj.pk),
+                        old_values_json=old_audit_values,
+                        new_values_json=new_audit_values,
+                        **audit_metadata,
+                    )
             _mark_reports_stale_for_record_change(model, model_slug, obj, "update")
             return redirect("record_detail", model_slug=model_slug, pk=obj.pk)
         return render(

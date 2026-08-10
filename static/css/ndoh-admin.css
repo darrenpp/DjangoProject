@@ -1,13 +1,13 @@
 :root {
-    --ndoh-admin-navy: #12304a;
-    --ndoh-admin-navy-deep: #0a1e31;
-    --ndoh-admin-green: #17634f;
-    --ndoh-admin-gold: #b7791f;
-    --ndoh-admin-surface: #f5f7f8;
+    --ndoh-admin-navy: #293f7e;
+    --ndoh-admin-navy-deep: #182958;
+    --ndoh-admin-green: #176b4d;
+    --ndoh-admin-gold: #8a5b00;
+    --ndoh-admin-surface: #f5f7fc;
     --ndoh-admin-card: #ffffff;
-    --ndoh-admin-border: #d7dee6;
-    --ndoh-admin-text: #223242;
-    --ndoh-admin-muted: #5b6b7b;
+    --ndoh-admin-border: #c8d1de;
+    --ndoh-admin-text: #172033;
+    --ndoh-admin-muted: #526277;
 }
 
 body,
@@ -138,6 +138,20 @@ td.field-license_status span {
     letter-spacing: 0.01em;
     padding: 0.34em 0.68em;
     text-shadow: none !important;
+}
+
+/* Keep status text from inheriting a parent WebKit text-fill colour. */
+.badge,
+.label,
+span[class*="badge-"],
+td.field-status span,
+td.field-application_status span,
+td.field-license_status span,
+.badge > *,
+.label > *,
+span[class*="badge-"] > * {
+    -webkit-text-fill-color: currentColor !important;
+    opacity: 1 !important;
 }
 
 .badge-success,
