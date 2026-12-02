@@ -84,6 +84,44 @@ def _staff_recipient_office(user):
     return "general"
 
 
+def authorised_staff_direct_message_options(user, *, selected_reference="", search="", limit=None):
+    """Return active authorised platform staff as direct-message options."""
+    if not can_create_direct_messages(user):
+        return []
+    queryset = User.objects.filter(
+        is_active=True,
+        is_staff=True,
+        role__in=DIRECT_MESSAGE_STAFF_ROLES,
+    ).exclude(pk=user.pk)
+    if search:
+        queryset = queryset.filter(
+            Q(username__icontains=search)
+            | Q(first_name__icontains=search)
+            | Q(middle_name__icontains=search)
+            | Q(last_name__icontains=search)
+            | Q(email__icontains=search)
+            | Q(department__icontains=search)
+            | Q(job_title__icontains=search)
+        )
+    queryset = queryset.order_by("first_name", "last_name", "username")
+    if limit:
+        queryset = queryset[:limit]
+    return [
+        {
+            "value": f"staff:{staff_user.pk}",
+            "label": _staff_recipient_label(staff_user),
+            "name": staff_user.get_full_name() or staff_user.username,
+            "username": staff_user.username,
+            "email": staff_user.email,
+            "role": staff_user.get_role_display(),
+            "department": staff_user.department,
+            "office": _staff_recipient_office(staff_user),
+            "selected": f"staff:{staff_user.pk}" == selected_reference,
+        }
+        for staff_user in queryset
+    ]
+
+
 def staff_scope(user):
     if getattr(user, "role", "") == "admin":
         return ""
@@ -370,36 +408,27 @@ def build_direct_message_recipient_groups(user, *, search="", selected_reference
         selected_staff_user = selected.get("user") if selected and selected.get("kind") == "staff" else None
 
     groups = []
-    staff_queryset = User.objects.filter(
-        is_active=True,
-        is_staff=True,
-        role__in=DIRECT_MESSAGE_STAFF_ROLES,
-    ).exclude(pk=user.pk)
-    if search:
-        staff_queryset = staff_queryset.filter(
-            Q(username__icontains=search)
-            | Q(first_name__icontains=search)
-            | Q(middle_name__icontains=search)
-            | Q(last_name__icontains=search)
-            | Q(email__icontains=search)
-            | Q(department__icontains=search)
-            | Q(job_title__icontains=search)
-        )
-    staff_users = list(staff_queryset.order_by("first_name", "last_name", "username")[:limit])
-    if selected_staff_user and selected_staff_user not in staff_users and selected_staff_user.pk != user.pk:
-        staff_users.insert(0, selected_staff_user)
-    if staff_users:
+    staff_options = authorised_staff_direct_message_options(
+        user,
+        selected_reference=selected_reference,
+        search=search,
+    )
+    if selected_staff_user and f"staff:{selected_staff_user.pk}" not in {option["value"] for option in staff_options}:
+        staff_options.insert(0, {
+            "value": f"staff:{selected_staff_user.pk}",
+            "label": _staff_recipient_label(selected_staff_user),
+            "name": selected_staff_user.get_full_name() or selected_staff_user.username,
+            "username": selected_staff_user.username,
+            "email": selected_staff_user.email,
+            "role": selected_staff_user.get_role_display(),
+            "department": selected_staff_user.department,
+            "office": _staff_recipient_office(selected_staff_user),
+            "selected": True,
+        })
+    if staff_options:
         groups.append({
             "label": "Platform Staff",
-            "options": [
-                {
-                    "value": f"staff:{staff_user.pk}",
-                    "label": _staff_recipient_label(staff_user),
-                    "email": staff_user.email,
-                    "selected": f"staff:{staff_user.pk}" == selected_reference,
-                }
-                for staff_user in staff_users
-            ],
+            "options": staff_options,
         })
 
     for group_label, model in DIRECT_MESSAGE_MODELS:

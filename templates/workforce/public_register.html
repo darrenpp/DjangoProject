@@ -5,6 +5,51 @@
 {% block title_label %}{{ flow_title|default:"Online Registration" }}{% endblock %}
 
 {% block content %}
+{% if form.form_code == "NC3" %}
+<style id="nc3-paper-checkboxes">
+.ndoh-radios input[type="radio"] { appearance: none; -webkit-appearance: none; width: 1.4rem; height: 1.4rem; flex: 0 0 1.4rem; border: 2px solid #64748b; border-radius: .2rem; display: inline-grid; place-content: center; background: white; }
+.ndoh-radios input[type="radio"]:checked { background: #166534; border-color: #166534; }
+.ndoh-radios input[type="radio"]:checked::after { content: ""; width: .4rem; height: .75rem; border: solid white; border-width: 0 3px 3px 0; transform: translateY(-.1rem) rotate(45deg); }
+.ndoh-radios label:has(input:checked), .ndoh-checkboxes label:has(input:checked) { background: #f0fdf4; border: 2px solid #166534; }
+.ndoh-radios input:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+@media (forced-colors: active) { .ndoh-radios input[type="radio"] { appearance: auto; } }
+</style>
+{% endif %}
+
+{% if form.form_code == "NC2" %}
+<style id="nc2b-paper-checkboxes">
+    .ndoh-radios:has(input[name="qualification_type"]),
+    .ndoh-radios:has(input[name="facility_type"]) { display: block; }
+    .ndoh-radios label:has(input[name="qualification_type"]),
+    .ndoh-radios label:has(input[name="facility_type"]) {
+        display: flex; align-items: center; gap: .75rem; padding: .85rem 1rem;
+        margin-bottom: .5rem; border: 2px solid #94a3b8; border-radius: .5rem;
+        background: #fff; color: #172b25; cursor: pointer; font-weight: 600;
+    }
+    .ndoh-radios input[name="qualification_type"],
+    .ndoh-radios input[name="facility_type"] {
+        appearance: none; -webkit-appearance: none; flex: 0 0 1.4rem;
+        width: 1.4rem; height: 1.4rem; margin: 0; border: 2px solid #64748b;
+        border-radius: .2rem; background: #fff; display: inline-grid; place-content: center;
+    }
+    .ndoh-radios input[name="qualification_type"]:checked,
+    .ndoh-radios input[name="facility_type"]:checked { background: #166534; border-color: #166534; }
+    .ndoh-radios input[name="qualification_type"]:checked::after,
+    .ndoh-radios input[name="facility_type"]:checked::after {
+        content: ""; width: .4rem; height: .75rem; border: solid white;
+        border-width: 0 3px 3px 0; transform: translateY(-.1rem) rotate(45deg);
+    }
+    .ndoh-radios label:has(input[name="qualification_type"]:checked),
+    .ndoh-radios label:has(input[name="facility_type"]:checked) { border-color: #166534; background: #f0fdf4; }
+    .ndoh-radios input[name="qualification_type"]:focus-visible,
+    .ndoh-radios input[name="facility_type"]:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+    @media (forced-colors: active) {
+        .ndoh-radios input[name="qualification_type"],
+        .ndoh-radios input[name="facility_type"] { appearance: auto; }
+    }
+</style>
+{% endif %}
+
 <div class="text-center mb-4">
     <div class="d-inline-flex align-items-center justify-content-center bg-white rounded-4 shadow-sm px-4 py-3 border">
         <img src="{% static 'img/NDOH_LOGO.png' %}" alt="Papua New Guinea crest" style="max-height: 82px;">
@@ -18,6 +63,48 @@
             </div>
             <div class="card-body">
                 <p class="text-muted">{{ flow_help|default:"Submit your registration details below." }}</p>
+                {% if form.form_code == "NC2" %}
+                    <div class="alert alert-info">
+                        <strong>Form NC2b ? Revised 2026</strong><br>
+                        Medical Registration Act 1980. Only for undergraduates of General Nursing programmes in PNG.
+                        <a href="{% static 'forms/NC2b_Application_for_Full_Licence_to_Practise_PNG_2026.pdf' %}" target="_blank" rel="noopener">Download the current paper form</a>.
+                        Full payment: K120 with the original Yellow Government Treasury Official Receipt.
+                        Submission: PNG Nursing Council, Office of Registrar, Private Mail Bag, Port Moresby, PNG.
+                        Email: nursing_council@health.gov.pg.
+                    </div>
+                {% endif %}
+                {% if form.form_code == "NC3" %}
+                    <div class="alert alert-info">
+                        <strong>Form NC3 - Revised 2026</strong>. Medical Registration Act 1980.
+                        <a href="{% static 'forms/NC3_Application_for_Renewal_of_Licence_to_Practise_2026.pdf' %}" target="_blank" rel="noopener">Download the current NC3 paper form</a>.
+                    </div>
+                {% endif %}
+                {% if form.form_code == "NC2C" %}
+                    <div class="alert alert-info">
+                        <strong>Full Nursing Registration Checklist - Revised 2026</strong><br>
+                        Documentary requirements for full registration of undergraduate PNG nurses.
+                        Complete this checklist, arrange documents in criteria order 1-5 and place the completed checklist in front.
+                        <a href="{% static 'forms/PNG_Nursing_Registration_Checklist_2026.pdf' %}" target="_blank" rel="noopener">Download the revised checklist (PDF)</a>.
+                    </div>
+                {% endif %}
+                {% if form_usage_guidance %}
+                    <article class="alert alert-info border ndoh-form-usage-guide" data-read-aloud data-read-aloud-label="Read form instructions" data-read-aloud-text="{{ form_usage_guidance.read_aloud_text }}">
+                        <h5 class="mb-2"><i class="fas fa-circle-info mr-1" aria-hidden="true"></i> How to use this form</h5>
+                        <p class="mb-2">{{ form_usage_guidance.purpose }}</p>
+                        <p class="mb-1"><strong>Before you start, prepare:</strong></p>
+                        <ul class="mb-2">
+                            {% for item in form_usage_guidance.prepare %}
+                                <li>{{ item }}</li>
+                            {% endfor %}
+                        </ul>
+                        <p class="mb-1"><strong>Steps:</strong></p>
+                        <ol class="mb-0">
+                            {% for item in form_usage_guidance.steps %}
+                                <li>{{ item }}</li>
+                            {% endfor %}
+                        </ol>
+                    </article>
+                {% endif %}
                 {% if request.user.is_authenticated and request.user.role == "registrar" or request.user.role == "reviewer" or request.user.role == "admin" %}
                     <div class="alert alert-info">
                         <strong>Staff data entry:</strong>
@@ -45,6 +132,22 @@
                             {% for section in form.section_layout %}
                                 <section class="ndoh-form-section border rounded p-3 mb-4 ndoh-form-step" data-step-title="{{ section.title }}">
                                     <h5 class="mb-3">{{ section.title }}</h5>
+                                    {% if form.form_code == "NC2C" and section.title == "Official Compliance Check (Council Use Only)" %}
+                                        <p>Receiving officer, date and signature; Recommended / NOT Recommended; compliance comments and criteria 1-5 to redo; Compliance Check Officer, Education Committee Member, date and Registrar are completed by Council staff on the signed checklist during review.</p>
+                                    {% endif %}
+
+                                    {% if form.form_code == "NC3" %}
+                                        {% if section.title == "Part G: Application Submission Details" %}
+                                            <p>PNG Nursing Council, Office of Registrar, Private Mail Bag, Port Moresby, PNG.<br>
+                                            Email: nursing_council@health.gov.pg or pngnc2023@gmail.com.</p>
+                                        {% elif section.title == "Part H: Verification of Payment Details (For Official Council Use ONLY)" %}
+                                            <p>For Council verification: attached Provincial Treasury payment receipt for PNG Nursing Council.</p>
+                                            <ul><li>Nurse Aide: K15.00</li><li>Nurse/Midwife: K70.00</li><li>Overseas Nurse: K250.00</li></ul>
+                                            <p class="text-muted">Council staff verify the applicable payment category and receipt during review.</p>
+                                            <h6 class="mt-4">Signature of Applicant</h6>
+                                        {% endif %}
+                                    {% endif %}
+
                                     <div class="form-row">
                                         {% for field in section.fields %}
                                             <div class="form-group {% if field.widget_type == 'checkbox' or field.widget_type == 'textarea' or field.widget_type == 'file' or field.widget_type == 'checkboxselectmultiple' or field.widget_type == 'radioselect' %}col-md-12{% else %}col-md-6{% endif %}">

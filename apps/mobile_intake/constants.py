@@ -34,7 +34,7 @@ MAX_ATTACHMENT_MB = 20
 MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_MB * 1024 * 1024
 
 NURSING_FORM_CODES = ("NC1", "NC2", "NC3", "NC6", "NC7", "G1", "G2", "G3", "G4", "G5", "G6", "G7")
-MEDICAL_FORM_CODES = ("MD1", "MD2", "CHW1", "CHWP", "CHWF", "MBSP", "MBRN", "MBAC", "MBPF", "MBTC")
+MEDICAL_FORM_CODES = ("MD1", "MD2", "HEO1", "CHW1", "CHWP", "CHWF", "MBSP", "MBRN", "MBAC", "MBPF", "MBTC")
 
 DEFAULT_SCHEMA_VERSION = "2026.05.19"
 
@@ -53,6 +53,7 @@ FORM_DEFAULTS = {
     "G7": ("List of Graduate Midwives", OFFICE_SCOPE_NURSING),
     "MD1": ("Medical Registration", OFFICE_SCOPE_MEDICAL),
     "MD2": ("Medical Renewal", OFFICE_SCOPE_MEDICAL),
+    "HEO1": ("Health Extension Officer Registration", OFFICE_SCOPE_MEDICAL),
     "CHW1": ("Community Health Worker Registration", OFFICE_SCOPE_MEDICAL),
     "CHWP": ("CHW Provisional Licence", OFFICE_SCOPE_MEDICAL),
     "CHWF": ("CHW Full Licence", OFFICE_SCOPE_MEDICAL),

@@ -1,0 +1,19 @@
+<div class="table-responsive">
+    <table class="table table-bordered table-striped table-sm">
+        <thead><tr><th>Institution</th><th>Source file</th><th>Imported</th><th>Source year</th><th>Records</th><th>List</th></tr></thead>
+        <tbody>
+            {% for row in institution_list_rows %}
+            <tr>
+                <td><a href="{{ row.detail_url }}">{{ row.institution_name }}</a></td>
+                <td>{{ row.batch__source_file_name }}</td>
+                <td>{{ row.batch__started_at|date:"d M Y H:i" }}</td>
+                <td>{{ row.first_year|default_if_none:"—" }}{% if row.last_year and row.last_year != row.first_year %} – {{ row.last_year }}{% endif %}</td>
+                <td>{{ row.row_count }}</td>
+                <td><a href="{{ row.detail_url }}" class="btn btn-sm btn-outline-primary">View list</a></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="text-center text-muted">No imported institution lists are available in this scope.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

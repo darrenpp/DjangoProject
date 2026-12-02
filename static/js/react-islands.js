@@ -54,6 +54,12 @@
         var selectedState = useState('');
         var selectedUri = selectedState[0];
         var setSelectedUri = selectedState[1];
+        var languageState = useState('en');
+        var selectedLanguage = languageState[0];
+        var setSelectedLanguage = languageState[1];
+        var languageOptionsState = useState([]);
+        var languageOptions = languageOptionsState[0];
+        var setLanguageOptions = languageOptionsState[1];
         var statusState = useState('Loading voices available on this device...');
         var status = statusState[0];
         var setStatus = statusState[1];
@@ -70,10 +76,13 @@
             function refreshVoices() {
                 var available = controller.getVoices();
                 var selected = controller.getPreferredVoice();
+                var preferredLanguage = controller.getPreferredLanguage ? controller.getPreferredLanguage() : { code: 'en', label: 'English' };
                 setVoices(available);
                 setSelectedUri(selected ? selected.uri : '');
+                setLanguageOptions(controller.getLanguages ? controller.getLanguages() : [{ code: 'en', label: 'English' }]);
+                setSelectedLanguage(preferredLanguage.code || 'en');
                 if (selected) {
-                    setStatus((selected.preferred ? 'Preferred female voice: ' : 'Selected device voice: ') + selected.name + '.');
+                    setStatus((selected.realistic ? 'Realistic ' : '') + (selected.preferred ? 'preferred female voice: ' : 'selected device voice: ') + selected.name + ' for ' + (preferredLanguage.label || 'English') + '.');
                 } else {
                     setStatus('Waiting for your device voice list.');
                 }
@@ -106,13 +115,35 @@
             dispatchAssistantStatus('Preferred assistant voice set to ' + label + '.', 'ready');
         }
 
+        function chooseLanguage(event) {
+            var controller = window.ndohAssistantVoice;
+            var code = event.target.value;
+            if (!controller || !code || !controller.setPreferredLanguage) {
+                return;
+            }
+            controller.setPreferredLanguage(code);
+            var preferredLanguage = controller.getPreferredLanguage ? controller.getPreferredLanguage() : { code: code, label: code };
+            var available = controller.getVoices();
+            var selected = controller.getPreferredVoice();
+            setLanguageOptions(controller.getLanguages ? controller.getLanguages() : languageOptions);
+            setVoices(available);
+            setSelectedLanguage(preferredLanguage.code || code);
+            setSelectedUri(selected ? selected.uri : '');
+            setStatus('Preferred read-aloud language set to ' + (preferredLanguage.label || code) + '. The platform will use the most realistic available device voice.');
+            dispatchAssistantStatus('Preferred read-aloud language set to ' + (preferredLanguage.label || code) + '.', 'ready');
+        }
+
         function previewVoice() {
             var controller = window.ndohAssistantVoice;
             if (!controller || !controller.isSupported()) {
                 setStatus('Voice preview is not available in this browser.');
                 return;
             }
-            controller.speak('Hello. I am your PNG Regulatory Bodies AI Assistant. I am ready when you are.');
+            var preferredLanguage = controller.getPreferredLanguage ? controller.getPreferredLanguage() : { code: 'en' };
+            var sample = preferredLanguage.code === 'tpi-PG'
+                ? 'Gut de. Mi stap olsem PNG Regulatory Bodies AI Assistant. Mi redi long helpim yu.'
+                : 'Hello. I am your PNG Regulatory Bodies AI Assistant. I am ready when you are.';
+            controller.speak(sample);
             setStatus('Playing the selected assistant voice.');
         }
 
@@ -140,9 +171,23 @@
 
         return h('div', { className: 'react-voice-controls' }, [
             h('div', { className: 'react-voice-controls__copy', key: 'copy' }, [
-                h('strong', { key: 'title' }, icon('headphones'), 'Preferred female AI voice'),
-                h('span', { key: 'description' }, 'Uses voices installed in this browser or device. No assistant text is sent to a voice service.')
+                h('strong', { key: 'title' }, icon('headphones'), 'Preferred AI voice and language'),
+                h('span', { key: 'description' }, 'Choose English or Tok Pisin. The platform uses the most realistic voice installed in this browser or device; no assistant text is sent to a voice service.')
             ]),
+            h('label', { className: 'sr-only', htmlFor: 'react-assistant-language' }, 'Preferred read-aloud language'),
+            h('select', {
+                id: 'react-assistant-language',
+                className: 'custom-select custom-select-sm react-voice-controls__select',
+                value: selectedLanguage,
+                onChange: chooseLanguage,
+                disabled: !languageOptions.length,
+                key: 'language'
+            }, languageOptions.length
+                ? languageOptions.map(function (language) {
+                    return h('option', { value: language.code, key: language.code }, language.label);
+                })
+                : h('option', { value: 'en' }, 'English')
+            ),
             h('label', { className: 'sr-only', htmlFor: 'react-assistant-voice' }, 'Preferred AI voice'),
             h('select', {
                 id: 'react-assistant-voice',

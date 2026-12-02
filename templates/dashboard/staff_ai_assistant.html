@@ -7,7 +7,12 @@
     <div class="col-12">
         <div class="card card-outline card-primary">
             <div class="card-header">
-                <h3 class="card-title mb-0">{{ agent_label }}</h3>
+                <div class="d-flex flex-wrap justify-content-between align-items-center">
+                    <h3 class="card-title mb-0">{{ agent_label }}</h3>
+                    <a href="{% url 'staff_ai_history' %}" class="btn btn-sm btn-outline-primary">
+                        <i class="fas fa-clock-rotate-left mr-1"></i> Chat History
+                    </a>
+                </div>
             </div>
             <div class="card-body">
                 <p class="text-muted mb-3">
@@ -362,6 +367,9 @@ document.addEventListener('DOMContentLoaded', function () {
         node.className = 'helpdesk-message ' + (type || 'assistant');
         node.innerHTML = html;
         messages.appendChild(node);
+        if (window.ndohReadableContent) {
+            window.ndohReadableContent.enhance(node);
+        }
         messages.scrollTop = messages.scrollHeight;
     }
 
@@ -780,10 +788,18 @@ document.addEventListener('DOMContentLoaded', function () {
                 speakText(lastAssistantText);
             }
             updateReactAssistantStatus('Answer ready. Verify the cited platform sources before taking official action.', 'ready');
-        }).catch(function () {
+        }).catch(function (error) {
             waitingNode.remove();
-            appendMessage('<p>Sorry, the staff assistant could not answer right now. Please try again or open Staff Inbox & Chat.</p>', 'assistant');
-            updateReactAssistantStatus('The assistant request failed. Please try again or use Staff Inbox & Chat.', 'error');
+            const failureMessage = (error && error.message) ? error.message : 'The assistant request failed.';
+            appendMessage(
+                '<strong>Assistant Request Failed</strong>'
+                + '<p>The AI assistant could not complete that request right now. The question was not used to make any record change.</p>'
+                + '<ul class="mb-2"><li>Try the question again, preferably with an exact registration or practitioner number.</li>'
+                + '<li>For urgent staff follow-up, open Staff Inbox &amp; Chat and send the request to the registrar or reviewer.</li></ul>'
+                + '<div class="small text-muted">' + window.ndohEscapeHtml(failureMessage) + '</div>',
+                'assistant'
+            );
+            updateReactAssistantStatus('Assistant request failed. Try again or use Staff Inbox & Chat for staff follow-up.', 'error');
         });
     }
 
@@ -872,7 +888,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
                 voiceStopRequested = false;
                 const recognition = window.ndohStartVoiceRecognition({
-                    language: 'en',
+                    language: (window.ndohAssistantVoice && window.ndohAssistantVoice.getPreferredLanguage ? window.ndohAssistantVoice.getPreferredLanguage().speechLang : 'en'),
                     onStart: function () {
                         setVoiceInputState(true);
                         setVoiceStatus('Listening - speak your staff question now.', false);

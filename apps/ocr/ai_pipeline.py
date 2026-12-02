@@ -11,7 +11,13 @@ FORM_TEMPLATE_SCHEMAS = {
     "NC6": {"required": ("applicant_name", "employer_name"), "template": "nursing-competency"},
     "MD1": {"required": ("applicant_name", "registration_number"), "template": "medical-initial-registration"},
     "MD2": {"required": ("applicant_name", "registration_number"), "template": "medical-renewal"},
+    "HEO1": {"required": ("applicant_name", "registration_number"), "template": "heo-registration"},
     "CHW1": {"required": ("applicant_name", "registration_number"), "template": "chw-registration"},
+    "MBSP": {"required": ("applicant_name", "registration_number"), "template": "medical-specialist"},
+    "MBRN": {"required": ("applicant_name", "registration_number"), "template": "medical-board-renewal"},
+    "MBAC": {"required": ("applicant_name",), "template": "medical-facility-accreditation"},
+    "MBPF": {"required": ("applicant_name",), "template": "medical-private-facility"},
+    "MBTC": {"required": ("applicant_name",), "template": "medical-training-college"},
     "MEDICAL_BOARD": {"required": ("applicant_name", "registration_number"), "template": "medical-generic"},
 }
 
@@ -99,7 +105,8 @@ def build_field_confidences(fields, ocr_result, average_confidence):
 
 
 def evaluate_import_readiness(form_type, fields, field_confidences, review_status):
-    required_fields = FORM_TEMPLATE_SCHEMAS.get(form_type, {}).get("required", ())
+    schema = FORM_TEMPLATE_SCHEMAS.get(form_type)
+    required_fields = schema.get("required", ()) if schema else ()
     missing = [field for field in required_fields if not fields.get(field)]
     low_confidence = [
         field for field in required_fields
@@ -107,6 +114,8 @@ def evaluate_import_readiness(form_type, fields, field_confidences, review_statu
     ]
     mandatory_review = sorted(MANDATORY_HUMAN_REVIEW_FIELDS & set(fields))
     ready = (
+        schema is not None
+        and
         review_status == "corrected"
         and not missing
         and not low_confidence

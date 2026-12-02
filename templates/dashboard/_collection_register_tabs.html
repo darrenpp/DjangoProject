@@ -1,0 +1,7 @@
+<nav class="atp-register-actions mb-3" aria-label="Collection registers">
+<a class="btn btn-outline-primary btn-sm" href="{% url 'atp_collection_register' %}">ATP</a>
+<a class="btn btn-outline-primary btn-sm {% if register_type == 'full' %}active{% endif %}" href="{% url 'licence_collection_register' 'full' %}">Full Licence</a>
+<a class="btn btn-outline-primary btn-sm {% if register_type == 'provisional' %}active{% endif %}" href="{% url 'licence_collection_register' 'provisional' %}">Provisional Licence</a>
+<a class="btn btn-outline-primary btn-sm {% if register_type == 'overseas' %}active{% endif %}" href="{% url 'licence_collection_register' 'overseas' %}">Overseas Licence</a>
+<a class="btn btn-outline-primary btn-sm {% if register_type == 'temporary' %}active{% endif %}" href="{% url 'licence_collection_register' 'temporary' %}">Temporary Licence</a>
+</nav>

@@ -19,3 +19,18 @@ def send_application_notification(application_id):
     from .views import send_application_status_email
 
     return send_application_status_email(app)
+
+
+@shared_task
+def sync_inbound_regulatory_email():
+    """Poll approved inboxes; inbound messages only create routed enquiries."""
+    from apps.notifications.inbound_email import InboundEmailError, sync_mailbox
+    from apps.notifications.models import InboundEmailMailbox
+
+    results = []
+    for mailbox in InboundEmailMailbox.objects.filter(is_active=True):
+        try:
+            results.append(sync_mailbox(mailbox))
+        except InboundEmailError as exc:
+            results.append({"mailbox": mailbox.email_address, "error": str(exc)})
+    return results

@@ -1,0 +1,10 @@
+# Reuse the verified local dependency image when package registries are unreachable.
+# The standard docker/Dockerfile remains the full-from-source build path.
+ARG RUNTIME_IMAGE=regulatory-platform:browser-uat-runtime
+FROM ${RUNTIME_IMAGE}
+USER root
+COPY --chown=appuser:appuser . /app
+RUN mkdir -p /app/media /app/private_collections /app/backups /app/staticfiles && chown appuser:appuser /app/media /app/private_collections /app/backups /app/staticfiles
+USER appuser
+ENTRYPOINT ["python", "docker/start.py"]
+CMD ["gunicorn", "NDOH_regulatory_bodies.wsgi:application", "--bind", "0.0.0.0:8000"]

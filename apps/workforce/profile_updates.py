@@ -12,6 +12,7 @@ from datetime import date
 from django import forms
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.dashboard.access import professional_domain
@@ -25,10 +26,12 @@ from .models import (
     MedicalDoctor,
     ProfessionalProfileUpdateRequest,
     Qualification,
+    Application,
 )
 
 
 PROFILE_UPDATE_LABELS = {
+    "identity": "Legal identity or registration correction",
     "contact": "Contact details",
     "workplace": "Current workplace",
     "qualification": "Qualification or specialist credential",
@@ -43,6 +46,24 @@ class ProfessionalProfileUpdateRequestForm(forms.Form):
     update_type = forms.ChoiceField(
         choices=ProfessionalProfileUpdateRequest.UPDATE_TYPE_CHOICES,
         label="What would you like reviewed?",
+    )
+    legal_first_name = forms.CharField(max_length=100, required=False, label="Legal first name")
+    legal_middle_name = forms.CharField(max_length=100, required=False, label="Legal middle name")
+    legal_last_name = forms.CharField(max_length=100, required=False, label="Legal last name")
+    corrected_registration_no = forms.CharField(
+        max_length=50,
+        required=False,
+        label="Council / Board registration or licence number",
+    )
+    national_identifier = forms.CharField(
+        max_length=50,
+        required=False,
+        label="National ID or passport reference",
+    )
+    corrected_applicant_type = forms.ChoiceField(
+        choices=[("", "Keep current applicant type"), *MedicalDoctor.APPLICANT_TYPE_CHOICES],
+        required=False,
+        label="National / overseas applicant type",
     )
     primary_phone = forms.CharField(max_length=20, required=False, label="Phone")
     email = forms.EmailField(required=False, label="Professional email")
@@ -81,6 +102,21 @@ class ProfessionalProfileUpdateRequestForm(forms.Form):
         cleaned = super().clean()
         update_type = cleaned.get("update_type")
 
+        if update_type == "identity":
+            identity_values = (
+                "legal_first_name",
+                "legal_middle_name",
+                "legal_last_name",
+                "corrected_registration_no",
+                "national_identifier",
+                "corrected_applicant_type",
+            )
+            if not any(cleaned.get(name) for name in identity_values):
+                raise forms.ValidationError("Provide at least one corrected legal identity or registration value for review.")
+            if not cleaned.get("evidence"):
+                self.add_error("evidence", "Identity corrections require supporting evidence for registrar verification.")
+            if not cleaned.get("reason"):
+                self.add_error("reason", "Explain the legal identity or registration correction for the registrar.")
         if update_type == "contact" and not any(cleaned.get(name) for name in ("primary_phone", "email", "province")):
             raise forms.ValidationError("Provide at least one contact or location value for review.")
         if update_type == "workplace" and not any(cleaned.get(name) for name in ("employer_name", "workplace_name", "position_title")):
@@ -100,6 +136,14 @@ class ProfessionalProfileUpdateRequestForm(forms.Form):
         """Return only non-empty, defined fields; never persist form internals."""
 
         keys = {
+            "identity": (
+                "legal_first_name",
+                "legal_middle_name",
+                "legal_last_name",
+                "corrected_registration_no",
+                "national_identifier",
+                "corrected_applicant_type",
+            ),
             "contact": ("primary_phone", "email", "province"),
             "workplace": ("employer_name", "workplace_name", "position_title", "province", "employment_sector"),
             "qualification": ("credential_type", "qualification_name", "institution_name", "specialty"),
@@ -205,6 +249,90 @@ def build_professional_identity_context(professional):
     }
 
 
+def build_linked_practitioner_profile_context(user):
+    """Build the compact, private self-service workspace for a linked user.
+
+    This deliberately uses the linked generic relation rather than matching
+    names or identifiers. A profile must never show an application, licence,
+    or update request that merely looks like it belongs to the signed-in user.
+    """
+
+    professional = None
+    if getattr(user, "professional_record_status", "") == "linked":
+        professional = getattr(user, "professional_record", None)
+    domain = professional_domain(professional) if professional is not None else ""
+    if professional is None or domain not in {"nursing", "medical"}:
+        return {
+            "linked_practitioner": False,
+            "professional_passport": None,
+            "recent_profile_applications": [],
+            "recent_profile_update_requests": [],
+        }
+
+    relation = _relation_kwargs(professional)
+    applications = Application.objects.filter(**relation).order_by("-submitted_date", "-pk")
+    latest_application = applications.first()
+    latest_atp_application = applications.exclude(atp_number__isnull=True).exclude(atp_number="").first()
+    expiry_date = getattr(professional, "license_expiry_date", None)
+    today = timezone.localdate()
+    days_left = (expiry_date - today).days if expiry_date else None
+
+    if not getattr(professional, "is_active", True):
+        licence_status = "Inactive"
+        status_theme = "secondary"
+    elif expiry_date and days_left is not None and days_left < 0:
+        licence_status = "Expired"
+        status_theme = "danger"
+    elif expiry_date and days_left is not None and days_left <= 90:
+        licence_status = "Expiring"
+        status_theme = "warning"
+    elif expiry_date:
+        licence_status = "Current"
+        status_theme = "success"
+    else:
+        licence_status = "Expiry requires confirmation"
+        status_theme = "info"
+
+    if domain == "nursing":
+        renewal_url = reverse("public_nurse_renewal")
+        renewal_label = "Renew licence / ATP"
+    else:
+        renewal_url = reverse("medical_board_register")
+        renewal_label = "Open Medical Board renewal"
+
+    renewal_action_label = renewal_label
+    if licence_status == "Expired":
+        renewal_action_label = "Renew now"
+    elif licence_status == "Expiring":
+        renewal_action_label = "Renew before expiry"
+
+    return {
+        "linked_practitioner": True,
+        "professional_passport": {
+            "domain": domain,
+            "registration_number": getattr(professional, "registration_no", "") or getattr(professional, "registration_number", ""),
+            "platform_id": getattr(professional, "platform_id", ""),
+            "licence_status": licence_status,
+            "status_theme": status_theme,
+            "expiry_date": expiry_date,
+            "days_left": days_left,
+            "atp_number": getattr(latest_atp_application, "atp_number", "") or "",
+            "latest_application": latest_application,
+            "renewal_url": renewal_url,
+            "renewal_label": renewal_action_label,
+            "renewal_detail": (
+                f"{abs(days_left)} day{'s' if abs(days_left) != 1 else ''} overdue"
+                if days_left is not None and days_left < 0
+                else f"{days_left} day{'s' if days_left != 1 else ''} remaining"
+                if days_left is not None
+                else "The registrar has not recorded an expiry date yet"
+            ),
+        },
+        "recent_profile_applications": list(applications[:5]),
+        "recent_profile_update_requests": list(profile_update_requests_for(professional)[:3]),
+    }
+
+
 def create_profile_update_request(*, professional, requested_by, form):
     if not form.is_valid():
         raise ValueError("A valid update request form is required.")
@@ -239,7 +367,89 @@ def _apply_profile_update(request_obj, actor):
     changes = request_obj.proposed_changes or {}
     relation = _relation_kwargs(professional)
 
-    if request_obj.update_type == "contact":
+    if request_obj.update_type == "identity":
+        if not request_obj.reviewer_note:
+            raise ValueError("Record a registrar verification note before approving an identity correction.")
+
+        # The request is made by the account that is linked to this record.
+        # Do not copy a national identifier into a second account merely
+        # because it points to the same professional record: that field is
+        # deliberately unique at account level.
+        from apps.accounts.models import User
+
+        linked_user = (
+            User.objects.select_for_update()
+            .filter(
+                pk=request_obj.requested_by_id,
+                professional_content_type=relation["content_type"],
+                professional_object_id=professional.pk,
+            )
+            .first()
+        )
+        previous_registration_no = getattr(professional, "registration_no", "") or ""
+        corrected_registration_no = (changes.get("corrected_registration_no") or "").strip()
+        if corrected_registration_no:
+            same_registration = type(professional).objects.exclude(pk=professional.pk).filter(
+                registration_no__iexact=corrected_registration_no,
+            )
+            if same_registration.exists():
+                raise ValueError("That Council/Board registration number is already assigned to another professional record.")
+        national_identifier = (changes.get("national_identifier") or "").strip()
+        if national_identifier and linked_user and User.objects.exclude(pk=linked_user.pk).filter(
+            national_id__iexact=national_identifier,
+        ).exists():
+            raise ValueError("That national ID or passport reference is already assigned to another portal account.")
+
+        fields = []
+        field_map = {
+            "legal_first_name": "first_name",
+            "legal_middle_name": "middle_name",
+            "legal_last_name": "last_name",
+            "corrected_registration_no": "registration_no",
+            "corrected_applicant_type": "applicant_type",
+        }
+        for proposed_name, model_name in field_map.items():
+            if proposed_name in changes:
+                setattr(professional, model_name, changes[proposed_name])
+                fields.append(model_name)
+        if fields:
+            professional.save(update_fields=[*fields, "updated_at"])
+
+        # Keep the requester's linked portal account aligned only after the
+        # registrar has authorised the official record correction.  A
+        # national ID belongs to the account identity record, not the generic
+        # professional model.
+        if linked_user:
+            user_fields = []
+            for proposed_name, user_field in (
+                ("legal_first_name", "first_name"),
+                ("legal_middle_name", "middle_name"),
+                ("legal_last_name", "last_name"),
+                ("corrected_applicant_type", "applicant_type"),
+                ("national_identifier", "national_id"),
+            ):
+                if proposed_name in changes:
+                    setattr(linked_user, user_field, changes[proposed_name])
+                    user_fields.append(user_field)
+            if corrected_registration_no:
+                if linked_user.license_number == previous_registration_no or (
+                    linked_user.role in {"nurse", "doctor", "chw"} and not linked_user.license_number
+                ):
+                    if User.objects.exclude(pk=linked_user.pk).filter(license_number=corrected_registration_no).exists():
+                        raise ValueError("That licence number is already assigned to another portal account.")
+                    linked_user.license_number = corrected_registration_no
+                    user_fields.append("license_number")
+                if linked_user.registration_number == previous_registration_no or (
+                    linked_user.role in {"graduand", "nurse_aide"} and not linked_user.registration_number
+                ):
+                    if User.objects.exclude(pk=linked_user.pk).filter(registration_number=corrected_registration_no).exists():
+                        raise ValueError("That registration number is already assigned to another portal account.")
+                    linked_user.registration_number = corrected_registration_no
+                    user_fields.append("registration_number")
+            if user_fields:
+                linked_user.save(update_fields=[*dict.fromkeys(user_fields)])
+
+    elif request_obj.update_type == "contact":
         fields = []
         for field in ("primary_phone", "email", "province"):
             if field in changes:

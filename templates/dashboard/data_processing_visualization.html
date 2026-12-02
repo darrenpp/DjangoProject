@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% load static %}
+{% block title %}Data Visualization{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/analytics-workspace.css' %}?v=20261129-cleansing"><link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
+{% block content %}
+{{ analytics_config|json_script:'analytics-config' }}
+<div id="analytics-workspace"><p role="status">Loading analytics workspace…</p><noscript>JavaScript is needed for interactive analytics. Use the office reports for server-generated tables.</noscript></div>
+<form hidden id="analytics-csrf">{% csrf_token %}</form>
+<details class="analytics-journey mt-4"><summary>Follow the data journey · How source records become evidence</summary>
+{{ processing_metrics|json_script:'processing-initial-metrics' }}
+{% include 'dashboard/_data_processing_flow.html' %}</details>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script><script src="{% static 'js/analytics-workspace.js' %}?v=20261129-cleansing"></script>{% endblock %}

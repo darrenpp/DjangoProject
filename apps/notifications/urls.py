@@ -4,6 +4,8 @@ from . import views
 
 urlpatterns = [
     path('helpdesk/', views.helpdesk, name='helpdesk'),
+    path('helpdesk/history/', views.helpdesk_history, name='helpdesk_history'),
+    path('helpdesk/history/<int:conversation_id>/', views.helpdesk_history_detail, name='helpdesk_history_detail'),
     path('helpdesk/api/', views.helpdesk_api, name='helpdesk_api'),
     path('communications/', views.staff_communications, name='staff_communications'),
     path('history/', views.notification_history, name='notification_history'),

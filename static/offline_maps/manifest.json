@@ -1,0 +1,18 @@
+{
+  "minZoom": 0,
+  "maxNativeZoom": 8,
+  "bounds": [
+    [
+      -13,
+      138
+    ],
+    [
+      1,
+      160
+    ]
+  ],
+  "tile_count": 342,
+  "source": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson",
+  "attribution": "Natural Earth (public domain)",
+  "description": "Regional coastlines and country boundaries; no street-level detail. Global coverage through zoom 3, PNG coverage through zoom 8."
+}

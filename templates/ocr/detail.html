@@ -195,6 +195,41 @@
             </div>
         </div>
 
+        <div class="card card-outline {% if ocr_document.profile_update_request %}card-success{% elif ocr_account_matches %}card-warning{% else %}card-secondary{% endif %}">
+            <div class="card-header">
+                <h3 class="card-title mb-0">Existing Account and Profile Update Review</h3>
+            </div>
+            <div class="card-body">
+                {% if not can_review_ocr_profile_update %}
+                    <p class="text-muted mb-0">Profile matching is available only to authorised staff in the matching regulatory office.</p>
+                {% elif ocr_document.profile_update_request %}
+                    <div class="alert alert-success mb-0">
+                        This scan is linked to <strong>{{ ocr_document.matched_user.get_full_name }}</strong> and profile update request #{{ ocr_document.profile_update_request.pk }}. The official record changes only after registrar approval.
+                    </div>
+                {% elif can_stage_ocr_profile_update %}
+                    <p class="small text-muted">A strong match uses an exact identifier, email, or phone. Review the scan and the selected record before staging the proposal.</p>
+                    <form method="post" action="{% url 'ocr_stage_profile_update' ocr_document.pk %}">
+                        {% csrf_token %}
+                        {% for field in ocr_profile_update_form %}
+                            <div class="form-group">
+                                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {{ field }}
+                                {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
+                                {% for error in field.errors %}<small class="text-danger d-block">{{ error }}</small>{% endfor %}
+                            </div>
+                        {% endfor %}
+                        <button type="submit" class="btn btn-warning">
+                            <i class="fas fa-link mr-1"></i> Link Scan and Stage Profile Update
+                        </button>
+                    </form>
+                {% elif ocr_document.processing_status == 'completed' %}
+                    <p class="text-muted mb-0">No safe existing-account match was found. OCR never uses a name alone to link or update a regulatory record.</p>
+                {% else %}
+                    <p class="text-muted mb-0">A profile update can be reviewed after OCR processing completes.</p>
+                {% endif %}
+            </div>
+        </div>
+
         <div class="d-flex flex-wrap gap-2">
             <a href="{% url 'ocr_import' %}" class="btn btn-outline-primary">
                 <i class="fas fa-file-upload mr-1"></i> Process Another OCR File

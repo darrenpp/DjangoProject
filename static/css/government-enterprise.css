@@ -606,6 +606,21 @@ body.public-body .content-wrapper .small {
     margin-top: -66px;
 }
 
+.profile-avatar-button {
+    background: transparent;
+    border: 0;
+    cursor: zoom-in;
+    display: block;
+    padding: 0;
+    position: relative;
+}
+
+.profile-avatar-button:focus-visible {
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.42);
+    outline: 0;
+}
+
 .profile-avatar {
     background: #ffffff;
     border: 5px solid #ffffff;
@@ -614,6 +629,155 @@ body.public-body .content-wrapper .small {
     height: 144px;
     object-fit: cover;
     width: 144px;
+}
+
+.profile-avatar-view-label {
+    align-items: center;
+    background: rgba(15, 35, 54, 0.88);
+    border: 2px solid #ffffff;
+    border-radius: 999px;
+    bottom: 2px;
+    color: #ffffff;
+    display: inline-flex;
+    font-size: .68rem;
+    font-weight: 900;
+    gap: 4px;
+    left: 50%;
+    padding: 4px 8px;
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+
+.profile-card-kicker {
+    color: var(--gov-teal);
+    font-size: .7rem;
+    font-weight: 950;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+}
+
+.profile-passport-card,
+.profile-alert-summary,
+.profile-application-card,
+.profile-verified-update-card {
+    border: 1px solid var(--gov-line);
+    border-radius: 10px;
+    box-shadow: 0 10px 24px rgba(15, 35, 54, 0.07);
+    overflow: hidden;
+}
+
+.profile-passport-card .card-header,
+.profile-alert-summary .card-header,
+.profile-application-card .card-header {
+    background: #ffffff;
+    border-bottom: 1px solid var(--gov-line);
+    padding: 14px 18px;
+}
+
+.profile-passport-grid {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.profile-passport-grid > div {
+    background: #f8fafc;
+    border: 1px solid var(--gov-line);
+    border-radius: 8px;
+    min-width: 0;
+    padding: 13px;
+}
+
+.profile-passport-grid span,
+.profile-passport-grid small {
+    color: #526275;
+    display: block;
+    font-size: .74rem;
+    font-weight: 800;
+    line-height: 1.35;
+}
+
+.profile-passport-grid span {
+    letter-spacing: .035em;
+    margin-bottom: 5px;
+    text-transform: uppercase;
+}
+
+.profile-passport-grid strong {
+    color: var(--gov-ink);
+    display: block;
+    font-size: 1rem;
+    line-height: 1.28;
+    overflow-wrap: anywhere;
+}
+
+.profile-passport-grid small {
+    margin-top: 5px;
+}
+
+.profile-passport-status-success { border-left: 4px solid #198754 !important; }
+.profile-passport-status-warning { border-left: 4px solid #d58900 !important; }
+.profile-passport-status-danger { border-left: 4px solid #b4233c !important; }
+.profile-passport-status-info { border-left: 4px solid #1769aa !important; }
+.profile-passport-status-secondary { border-left: 4px solid #64748b !important; }
+
+.profile-passport-countdown {
+    background: #edf6ff !important;
+}
+
+.profile-alert-item {
+    border-left: 4px solid transparent !important;
+    display: grid;
+    gap: 3px;
+}
+
+.profile-alert-item strong { color: var(--gov-ink); }
+.profile-alert-item span,
+.profile-alert-item small { color: #526275; font-size: .83rem; }
+.profile-alert-item small { color: var(--gov-blue); font-weight: 850; margin-top: 2px; }
+.profile-alert-danger { border-left-color: #b4233c !important; }
+.profile-alert-warning { border-left-color: #d58900 !important; }
+.profile-alert-info { border-left-color: #1769aa !important; }
+.profile-alert-secondary { border-left-color: #64748b !important; }
+
+.profile-application-item {
+    align-items: center;
+    display: grid;
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.profile-application-main { min-width: 0; }
+.profile-application-main strong,
+.profile-application-main small { display: block; }
+.profile-application-main strong { color: var(--gov-ink); overflow-wrap: anywhere; }
+.profile-application-main small { color: #526275; font-size: .78rem; margin-top: 3px; }
+
+.profile-verified-update-card {
+    background: linear-gradient(110deg, #f1f8f7 0%, #ffffff 58%);
+}
+
+.profile-photo-modal .modal-content {
+    border: 1px solid var(--gov-line);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.profile-photo-modal .modal-header,
+.profile-photo-modal .modal-footer {
+    background: #ffffff;
+    border-color: var(--gov-line);
+}
+
+.profile-photo-modal-image {
+    background: #f8fafc;
+    border: 4px solid #ffffff;
+    border-radius: 12px;
+    box-shadow: 0 12px 28px rgba(15, 35, 54, 0.18);
+    max-height: min(54vh, 340px);
+    max-width: 100%;
+    object-fit: contain;
 }
 
 .profile-hero-main {
@@ -1105,6 +1269,31 @@ body.modal-open .page-section-navigator {
 }
 
 @media (max-width: 768px) {
+    .profile-hero-body {
+        gap: 14px;
+        padding: 0 16px 18px;
+    }
+
+    .profile-avatar-wrap { margin-top: -48px; }
+
+    .profile-avatar {
+        height: 104px;
+        width: 104px;
+    }
+
+    .profile-avatar-view-label span { display: none; }
+    .profile-avatar-view-label { padding: 5px 7px; }
+
+    .profile-passport-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+    .profile-passport-card .card-header,
+    .profile-alert-summary .card-header,
+    .profile-application-card .card-header { padding: 13px; }
+
+    .profile-application-item { gap: 8px; padding: 12px; }
+
+    .profile-verified-update-card .card-body { padding: 16px; }
+
     .profile-settings-dialog {
         max-width: calc(100vw - 1rem) !important;
         margin: 0.5rem auto;

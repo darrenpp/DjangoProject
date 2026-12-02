@@ -42,15 +42,19 @@
             <tbody>
                 {% for row in facility_sector_rows %}
                 <tr>
-                    <td><strong>{{ row.label }}{% if row.key == "church" %} (CHS){% elif row.key == "catholic" %} (CCHS){% endif %}</strong></td>
                     <td>
-                        <div>{{ row.facility_count }} master / {{ row.imported_facility_count }} imported workplace</div>
+                        <a href="{{ row.detail_url }}">
+                            <strong>{{ row.label }}{% if row.key == "church" %} (CHS){% elif row.key == "catholic" %} (CCHS){% endif %}</strong>
+                        </a>
+                    </td>
+                    <td>
+                        <div><a href="{{ row.detail_url }}">{{ row.facility_count }} master / {{ row.imported_facility_count }} imported workplace</a></div>
                         <div class="small text-muted">{{ row.institution_count }} training institutions</div>
                     </td>
-                    <td><strong>{{ row.practitioner_count }}</strong></td>
+                    <td><a href="{{ row.detail_url }}#workers-list"><strong>{{ row.practitioner_count }}</strong></a></td>
                     <td>
                         {% for cadre in row.cadre_summary %}
-                        <span class="badge badge-light border mr-1 mb-1">{{ cadre.label }}: {{ cadre.count }}</span>
+                        <a class="badge badge-light border mr-1 mb-1" href="{{ row.detail_url }}&amp;cadre={{ cadre.label|urlencode }}#workers-list">{{ cadre.label }}: {{ cadre.count }}</a>
                         {% empty %}<span class="text-muted small">No workforce cadre mapped yet.</span>{% endfor %}
                     </td>
                     <td>

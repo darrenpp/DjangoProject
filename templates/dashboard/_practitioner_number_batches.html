@@ -1,0 +1,115 @@
+<div class="row mt-4" id="practitioner-number-batches">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-dark text-white">
+                <h3 class="card-title mb-0"><i class="fas fa-id-badge mr-2"></i>Practitioner Number Batches</h3>
+            </div>
+            <div class="card-body">
+                <div class="row mb-3">
+                    <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="small text-muted">Generated prefix</div>
+                        <div class="font-weight-bold">{{ practitioner_number_prefix }}-{{ practitioner_number_current_year }}</div>
+                    </div>
+                    <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="small text-muted">Professional records</div>
+                        <div class="font-weight-bold">{{ practitioner_number_professional_present }} / {{ practitioner_number_professional_total }}</div>
+                    </div>
+                    <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="small text-muted">Imported records</div>
+                        <div class="font-weight-bold">{{ practitioner_number_imported_present }} / {{ practitioner_number_imported_total }}</div>
+                    </div>
+                    <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="small text-muted">Remaining blanks</div>
+                        <div class="font-weight-bold">{{ practitioner_number_professional_missing|add:practitioner_number_imported_missing }}</div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-lg-7 mb-3 mb-lg-0">
+                        <h4 class="h6 text-uppercase text-muted">Records by Year</h4>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover {% if practitioner_number_year_rows %}datatable{% endif %}">
+                                <thead>
+                                    <tr>
+                                        <th>Year</th>
+                                        <th>Imported Rows</th>
+                                        <th>With Practitioner No</th>
+                                        <th>Generated</th>
+                                        <th>Missing</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in practitioner_number_year_rows %}
+                                    <tr>
+                                        <td>{{ row.year }}</td>
+                                        <td>{{ row.total }}</td>
+                                        <td>{{ row.present }}</td>
+                                        <td>{{ row.generated }}</td>
+                                        <td>{{ row.missing }}</td>
+                                    </tr>
+                                    {% empty %}
+                                    <tr><td colspan="5" class="text-center text-muted">No imported records available.</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="col-lg-5">
+                        <h4 class="h6 text-uppercase text-muted">Latest Assignment Batches</h4>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>Batch Year</th>
+                                        <th>Assigned</th>
+                                        <th>Generated</th>
+                                        <th>Matched</th>
+                                        <th>Completed</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for batch in practitioner_number_batch_rows %}
+                                    <tr>
+                                        <td>{{ batch.batch_year }}</td>
+                                        <td>{{ batch.assigned_count }}</td>
+                                        <td>{{ batch.generated_count }}</td>
+                                        <td>{{ batch.matched_existing_count }}</td>
+                                        <td>{{ batch.completed_at|date:"d M Y H:i"|default:"-" }}</td>
+                                    </tr>
+                                    {% empty %}
+                                    <tr><td colspan="5" class="text-center text-muted">No assignment batches yet.</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                {% if practitioner_number_sequence_rows %}
+                <div class="table-responsive mt-3">
+                    <table class="table table-sm table-borderless mb-0">
+                        <thead>
+                            <tr>
+                                <th>Sequence</th>
+                                <th>Year</th>
+                                <th>Next Number</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for sequence in practitioner_number_sequence_rows %}
+                            <tr>
+                                <td>{{ sequence.prefix }}</td>
+                                <td>{{ sequence.year }}</td>
+                                <td>{{ sequence.next_number }}</td>
+                                <td>{% if sequence.is_active %}Active{% else %}Inactive{% endif %}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>

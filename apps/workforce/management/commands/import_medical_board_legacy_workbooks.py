@@ -5,6 +5,7 @@ from apps.workforce.services.medical_board_legacy_import import (
     DEFAULT_MEDICAL_BOARD_LEGACY_WORKBOOKS,
     MedicalBoardLegacyWorkbookImporter,
 )
+from apps.workforce.services.import_conflict_review import queue_identifier_conflict_reviews
 
 
 class Command(BaseCommand):
@@ -43,6 +44,11 @@ class Command(BaseCommand):
             action="store_true",
             help="Skip missing-data audit for imported rows.",
         )
+        parser.add_argument(
+            "--skip-identifier-conflict-review",
+            action="store_true",
+            help="Skip queueing manual review for imported rows with conflicting identifiers.",
+        )
 
     def handle(self, *args, **options):
         paths = options["files"] or [str(path) for path in DEFAULT_MEDICAL_BOARD_LEGACY_WORKBOOKS]
@@ -73,6 +79,11 @@ class Command(BaseCommand):
             return
 
         import_audit = {"skipped": True} if options["skip_audit"] else audit_imported_license_rows(batch=batch)
+        identifier_conflicts = (
+            {"skipped": True}
+            if options["skip_identifier_conflict_review"]
+            else queue_identifier_conflict_reviews(batches=[batch])
+        )
         summary = batch.summary or {}
         self.stdout.write(self.style.SUCCESS(
             f"Imported Medical Board legacy workbook batch #{batch.id}: "
@@ -81,3 +92,4 @@ class Command(BaseCommand):
             f"{summary.get('other_rows', 0)} allied-health/other rows."
         ))
         self.stdout.write(f"Missing import-row audit: {import_audit}")
+        self.stdout.write(f"Identifier-conflict review: {identifier_conflicts}")

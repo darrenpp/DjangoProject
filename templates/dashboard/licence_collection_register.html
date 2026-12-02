@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+
+{% block title %}{{ register_label }} Licence Collection Register{% endblock %}
+{% block title_label %}{{ register_label }} Licence Collection Register{% endblock %}
+
+{% block extra_css %}
+<style>
+    .atp-register-hero {
+        background: linear-gradient(120deg, #063f63 0%, #0b7b72 100%);
+        border-radius: 14px;
+        box-shadow: 0 12px 28px rgba(7, 63, 99, .16);
+        color: #fff;
+        padding: 24px;
+    }
+    .atp-register-hero h2 { color: #fff !important; -webkit-text-fill-color: #fff !important; font-weight: 800; margin: 0 0 6px; }
+    .atp-register-hero p { color: rgba(255,255,255,.92) !important; -webkit-text-fill-color: rgba(255,255,255,.92) !important; margin: 0; max-width: 830px; }
+    .atp-register-note { border-left: 4px solid #0b7b72; }
+    .atp-register-table th { background: #e8f3f1; color: #103553; font-size: .76rem; text-transform: uppercase; white-space: nowrap; }
+    .atp-register-table td { vertical-align: middle; }
+    .atp-register-number { color: #075e55; font-weight: 800; white-space: nowrap; }
+    .atp-register-signature { color: #264c69; font-family: cursive; font-size: 1.05rem; }
+    .atp-record-search-panel {
+        background: #f5fbfa;
+        border: 1px solid #cfe5e1;
+        border-radius: 8px;
+        padding: 14px;
+    }
+    .atp-record-picker {
+        min-height: 13rem;
+        max-height: 16rem;
+        overflow-y: auto;
+    }
+    @media print {
+        .app-sidebar, .main-header, .content-header, .page-toolbar, .app-footer, .atp-register-form, .atp-register-actions, .platform-resilience-banner { display: none !important; }
+        .content-wrapper { margin-left: 0 !important; }
+        .atp-register-hero { color: #000 !important; -webkit-text-fill-color: #000 !important; background: #fff; border: 1px solid #000; box-shadow: none; }
+        .atp-register-hero h2, .atp-register-hero p { color: #000 !important; -webkit-text-fill-color: #000 !important; }
+        .card { box-shadow: none !important; border: 0 !important; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+{% include "dashboard/_collection_register_tabs.html" %}
+<div class="atp-register-hero ndoh-dark-surface mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start">
+        <div>
+            <div class="text-uppercase small font-weight-bold mb-1">PNG Nursing Council</div>
+            <h2><i class="fas fa-book-open mr-2"></i>{{ register_label }} Licence Collection Register</h2>
+            <p>Digital register book for recording who collected an issued {{ register_label }} licence, their contact details, signatures, collection date, and the PNG Nursing Council officer confirmation.</p>
+        </div>
+        <div class="mt-3 mt-md-0 atp-register-actions">
+            <a href="{% url 'nursing_council_portal' %}" class="btn btn-light btn-sm mr-1"><i class="fas fa-house mr-1"></i>Nursing Dashboard</a>
+            {% if print_mode %}<button type="button" class="btn btn-outline-light btn-sm" onclick="window.print()">Print all matching entries</button>{% else %}<a class="btn btn-outline-light btn-sm" href="{{ register_url }}?print=1&amp;q={{ search_query|urlencode }}">Print Register</a>{% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="alert alert-info atp-register-note mb-4">
+    <strong>Collection record only.</strong> This digital book mirrors the paper licence collection register. It records handover or collection of an already-issued {{ register_label }} licence; it does not approve, renew, or alter a licence.
+</div>
+
+{% if can_manage_register and not print_mode %}
+<div class="card table-card atp-register-form mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+        <h3 class="card-title mb-0">{% if editing_entry %}Edit {{ register_label }} licence collection entry {{ editing_entry.register_year }}-{{ editing_entry.entry_number }}{% else %}Add {{ register_label }} licence collection entry{% endif %}</h3>
+        {% if editing_entry %}<a class="btn btn-sm btn-outline-secondary" href="{{ register_url }}">New entry</a>{% endif %}
+    </div>
+    <div class="card-body">
+        <form method="get" class="atp-record-search-panel mb-3">
+            <label class="font-weight-bold" for="atp-record-search">Find issued {{ register_label }} licence record</label>
+            <div class="input-group">
+                <input id="atp-record-search" class="form-control" name="record_q" value="{{ record_query }}" placeholder="Name, registration no., practitioner no., facility, institute, source sheet, or year">
+                <div class="input-group-append">
+                    <button class="btn btn-primary" type="submit"><i class="fas fa-search mr-1"></i>Search</button>
+                    <a class="btn btn-outline-secondary" href="{% if editing_entry %}{% url 'licence_collection_register_edit' register_type editing_entry.pk %}{% else %}{{ register_url }}{% endif %}">Clear</a>
+                </div>
+            </div>
+            <div class="small text-muted mt-2">
+                {% if record_query %}
+                    Showing matches for "{{ record_query }}".
+                    {% if form.record_total_matches > 80 %}Only the first 80 matches are shown; refine the search if the record is not visible.{% endif %}
+                {% else %}
+                    Showing the latest 80 matching Nursing Council {{ register_label }} licence records. Search to narrow the list.
+                {% endif %}
+            </div>
+        </form>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {{ form.non_field_errors }}
+            <input type="hidden" name="_record_search" value="{{ record_query }}">
+            <div class="row">
+                {% for field in form %}
+                <div class="{% if field.name == 'notes' or field.name == 'collection_evidence' or field.name == 'practicing_record' %}col-12{% else %}col-md-6{% endif %} mb-3">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+                    {{ field }}
+                    {% if field.name == 'practicing_record' %}
+                    <small class="form-text text-muted">
+                        {{ form.record_total_matches }} matching {{ register_label }} licence record{% if form.record_total_matches != 1 %}s{% endif %} found{% if form.record_total_matches > 80 %}; first 80 shown{% endif %}.
+                    </small>
+                    {% endif %}
+                    {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
+                    {% if field.errors %}<div class="invalid-feedback d-block">{{ field.errors|join:", " }}</div>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            <button class="btn btn-primary" type="submit"><i class="fas fa-bookmark mr-1"></i>Save collection entry</button>
+            <a class="btn btn-outline-secondary" href="{{ register_url }}">Cancel</a>
+        </form>
+    </div>
+</div>
+{% elif not can_manage_register %}
+<div class="alert alert-secondary mb-4"><i class="fas fa-eye mr-1"></i>You have view-only access to this register. A registrar or authorised operations reviewer records collection entries.</div>
+{% endif %}
+
+<div class="card table-card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+        <h3 class="card-title mb-0">Register entries</h3>
+        <form method="get" class="form-inline mt-2 mt-md-0">
+            <label class="sr-only" for="atp-register-search">Search register</label>
+            <input id="atp-register-search" class="form-control form-control-sm mr-2" name="q" value="{{ search_query }}" placeholder="Applicant or registration no.">
+            <button class="btn btn-sm btn-outline-primary" type="submit"><i class="fas fa-search mr-1"></i>Search</button>
+        </form>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover table-bordered mb-0 atp-register-table">
+                <thead>
+                    <tr>
+                        <th>No.</th>
+                        <th>Applicant name</th>
+                        <th>Hospital, clinic or institution</th>
+                        <th>Certificate number</th><th>Submitted / screened</th><th>Collected by</th>
+                        <th>Contact details</th>
+                        <th>Signature</th>
+                        <th>Date collected</th>
+                        <th>PNGNC office signature</th>
+                        <th>Evidence</th>
+                        {% if can_manage_register %}<th>Action</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in entries %}
+                    <tr>
+                        <td class="atp-register-number">{{ entry.register_year }}-{{ entry.entry_number }}</td>
+                        <td>
+                            <strong>{{ entry.applicant_name }}</strong><br>
+                            {% if entry.practicing_record %}<small class="text-muted">{{ entry.practicing_record.registration_no|default:entry.practicing_record.practitioner_number|default:"No registration" }}</small>{% else %}<small class="text-muted">Paper-issued certificate</small>{% endif %}
+                        </td>
+                        <td>{{ entry.hospital_clinic_or_institution|default:"-" }}</td>
+                        <td>{{ entry.certificate_number }}</td><td>{{ entry.date_submitted|date:"d M Y"|default:"-" }} / {{ entry.date_screened|date:"d M Y"|default:"-" }}</td><td>{{ entry.collected_by }}</td>
+                        <td>{{ entry.collector_contact_details|default:"-" }}</td>
+                        <td class="atp-register-signature">{{ entry.applicant_signature|default:"-" }}</td>
+                        <td>{{ entry.date_collected|date:"d M Y" }}</td>
+                        <td class="atp-register-signature">{{ entry.pngnc_office_signature|default:"-" }}</td>
+                        <td>{% if entry.collection_evidence %}<a href="{% url 'licence_collection_evidence' entry.pk %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">View</a>{% else %}-{% endif %}</td>
+                        {% if can_manage_register %}<td><a href="{% url 'licence_collection_register_edit' register_type entry.pk %}" class="btn btn-sm btn-outline-secondary">Edit</a></td>{% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="{% if can_manage_register %}12{% else %}11{% endif %}" class="text-center text-muted py-4">No {{ register_label }} licence collection entries have been recorded yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% if page_obj.has_other_pages and not print_mode %}<nav class="mt-3 atp-register-actions" aria-label="Register pages">
+{% if page_obj.has_previous %}<a href="?q={{ search_query|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} entries)</span>
+{% if page_obj.has_next %}<a href="?q={{ search_query|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+</nav>{% endif %}
+{% endblock %}

@@ -28,6 +28,7 @@ from apps.dashboard.assistant_rag import (
     rag_status,
     retrieve_vector_sources,
 )
+from apps.dashboard.context_processors import _dashboard_platform_header_variant, _dashboard_platform_title
 from apps.dashboard.models import (
     AssistantConversation,
     AssistantFeedback,
@@ -51,6 +52,7 @@ from apps.dashboard.models import (
     Receipt,
 )
 from apps.dashboard.nhwa_toolkit import _cell_style
+from apps.dashboard.nursing_analytics_operations import pathway_facts_for_fact
 from apps.dashboard.reference_breakdown import build_reference_breakdown
 from apps.dashboard.registry_archive import active_professional_count, sync_registry_archives
 from apps.dashboard.staff_ai import build_staff_ai_chat_response, staff_ai_question_needs_knowledge_search
@@ -99,6 +101,55 @@ def contrast_ratio(foreground_hex, background_hex):
 
 
 class DashboardHeaderTitleTests(TestCase):
+    def test_nursing_registrar_dashboard_uses_formal_welcome_title(self):
+        user_model = get_user_model()
+        user = user_model.objects.create_user(
+            username='romanah.kuaisombi',
+            password='StrongPass123!',
+            first_name='Romanah',
+            middle_name='D',
+            last_name='Kuaisombi',
+            job_title='Nursing Council Registrar',
+            role='registrar',
+            department='Nursing Council',
+        )
+        request = SimpleNamespace(path='/dashboard/registrar/')
+
+        title = _dashboard_platform_title(request, user)
+
+        self.assertEqual(
+            title,
+            'Welcome, Registrar Ms. Romanah D Kuaisombi to your PNG Nursing Council Platform dashboard',
+        )
+        self.assertEqual(_dashboard_platform_header_variant(title), 'nursing')
+        self.assertNotIn('Online Platform Dashboard', title)
+        self.assertNotIn('To Your', title)
+
+    def test_staff_greetings_use_job_titles_not_shared_registrar_access(self):
+        user_model = get_user_model()
+        user = user_model(username='NC_Staff', first_name='Joyce', last_name='Mahuvu',
+                          role='registrar', job_title='Data Officer', department='Nursing Council')
+        for path in ['/dashboard/registrar/', '/dashboard/nursing-council/']:
+            with self.subTest(path=path):
+                title = _dashboard_platform_title(SimpleNamespace(path=path), user)
+                self.assertIn('Welcome, Data Officer Joyce Mahuvu', title)
+                self.assertNotIn('Registrar Ms.', title)
+        self.assertEqual(user.role, 'registrar')
+
+    def test_staff_with_no_job_title_are_greeted_by_name(self):
+        user = get_user_model()(username='staff', first_name='Other', last_name='Staff',
+                                role='registrar', department='Nursing Council')
+        title = _dashboard_platform_title(SimpleNamespace(path='/dashboard/registrar/'), user)
+        self.assertIn('Welcome, Other Staff', title)
+        self.assertNotIn('Registrar Ms.', title)
+
+    def test_other_registrars_are_not_assigned_a_gendered_honorific(self):
+        user = get_user_model()(username='registrar.other', first_name='Alex', last_name='Example',
+                                role='registrar', job_title='Registrar', department='Nursing Council')
+        title = _dashboard_platform_title(SimpleNamespace(path='/dashboard/registrar/'), user)
+        self.assertIn('Welcome, Registrar Alex Example', title)
+        self.assertNotIn('Ms.', title)
+
     def test_clinical_dashboards_show_board_specific_welcome_title(self):
         user_model = get_user_model()
         cases = [
@@ -520,6 +571,7 @@ class DashboardSearchNursingAnalyticsTests(TestCase):
             full_name='Henny Sakatias',
             person_group_key='HENNY SAKATIAS',
             registration_no='GD 5360',
+            dob=date(1988, 4, 16),
             cadre='Registered Nurse',
             institution='Tuna Bay School of Nursing',
             facility='East Sepik Provincial Health Authority',
@@ -554,11 +606,48 @@ class DashboardSearchNursingAnalyticsTests(TestCase):
         self.assertContains(detail_response, 'Nursing Analytics Record')
         self.assertContains(detail_response, 'Henny Sakatias')
         self.assertContains(detail_response, 'GD 5360')
+        self.assertContains(detail_response, '16 April 1988')
         self.assertContains(detail_response, 'Clean_Full_Licence')
         self.assertContains(detail_response, 'Why there are no direct CRUD controls here:')
         self.assertContains(
             detail_response,
             reverse('nursing_analytics_pathway_detail', args=[fact.pk]),
+        )
+
+    def test_unscoped_staff_search_does_not_show_blocked_analytics_open_links(self):
+        unscoped_registrar = get_user_model().objects.create_user(
+            username='unscoped.analytics.search',
+            password='StrongPass123!',
+            role='registrar',
+            department='Health',
+        )
+        snapshot = NursingAnalyticsSnapshot.objects.create(
+            source_file_name='PNG_Nursing_Council_Integrated_Dashboard_Model.xlsx',
+            source_file_hash='snapshot-unscoped-search-hash',
+            is_active=True,
+        )
+        fact = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id='FULL-UNSCOPED-001',
+            lifecycle_stage='Full Licence',
+            lifecycle_order=2,
+            cycle_year=2024,
+            full_name='Blocked Analytics Nurse',
+            person_group_key='BLOCKED ANALYTICS NURSE',
+            registration_no='GD 9090',
+            source_sheet='Clean_Full_Licence',
+            source_row=1,
+            record_quality='High',
+        )
+
+        self.client.force_login(unscoped_registrar)
+        response = self.client.get(reverse('dashboard_search'), {'q': 'Blocked Analytics Nurse'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Nursing Analytics Snapshot Records')
+        self.assertNotContains(
+            response,
+            reverse('nursing_analytics_fact_detail', args=[fact.pk]),
         )
 
 
@@ -663,6 +752,88 @@ class DashboardSearchNursingAnalyticsTests(TestCase):
         self.assertContains(detail_response, 'PRO 3100')
         self.assertContains(detail_response, 'GD 2293')
         self.assertContains(detail_response, 'GD 2229')
+
+    def test_name_only_pathway_does_not_expand_through_tba_placeholder(self):
+        snapshot = NursingAnalyticsSnapshot.objects.create(
+            source_file_name='nursing-placeholder-link.xlsx',
+            source_file_hash='snapshot-placeholder-link-hash',
+            is_active=True,
+        )
+        selected = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id='ATP-SELECTED',
+            lifecycle_stage='Authority to Practice',
+            lifecycle_order=3,
+            cycle_year=2026,
+            full_name='Mary Noglai',
+            person_group_key='MARY NOGLAI',
+            identity_confidence='Low - name only',
+            registration_no='GD 4002',
+            practitioner_no='TBA',
+            registration_link_key='PRAC:TBA',
+            source_sheet='ATP RECORD 2026',
+            source_row=1,
+        )
+        exact_match = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id='FULL-EXACT-MATCH',
+            lifecycle_stage='Full Licence',
+            lifecycle_order=2,
+            cycle_year=2024,
+            full_name='Mary N.',
+            person_group_key='MARY N',
+            identity_confidence='High',
+            registration_no='GD 4002',
+            practitioner_no='TBA',
+            registration_link_key='PRAC:TBA',
+            source_sheet='Clean_Full_Licence',
+            source_row=2,
+        )
+        same_name_different_identifier = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id='ATP-SAME-NAME',
+            lifecycle_stage='Authority to Practice',
+            lifecycle_order=3,
+            cycle_year=2026,
+            full_name='Mary Noglai',
+            person_group_key='MARY NOGLAI',
+            identity_confidence='Low - name only',
+            registration_no='GD 9999',
+            practitioner_no='TBA',
+            registration_link_key='PRAC:TBA',
+            source_sheet='ATP RECORD 2026',
+            source_row=3,
+        )
+        unrelated = NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id='ATP-UNRELATED-TBA',
+            lifecycle_stage='Authority to Practice',
+            lifecycle_order=3,
+            cycle_year=2026,
+            full_name='Another Person',
+            person_group_key='ANOTHER PERSON',
+            identity_confidence='Low - name only',
+            registration_no='GD 1234',
+            practitioner_no='TBA',
+            registration_link_key='PRAC:TBA',
+            source_sheet='ATP RECORD 2026',
+            source_row=4,
+        )
+
+        self.assertEqual(
+            set(pathway_facts_for_fact(selected).values_list('pk', flat=True)),
+            {selected.pk, exact_match.pk},
+        )
+
+        self.client.force_login(self.nursing_registrar)
+        response = self.client.get(
+            reverse('nursing_analytics_pathway_detail', args=[selected.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Manual identity check required.')
+        self.assertContains(response, 'FULL-EXACT-MATCH')
+        self.assertNotContains(response, same_name_different_identifier.record_id)
+        self.assertNotContains(response, unrelated.record_id)
 
     def _full_to_atp_pathway(self, *, registration_no='GD 4001', name='Lara Sakan'):
         snapshot = NursingAnalyticsSnapshot.objects.create(
@@ -1452,29 +1623,19 @@ class EngagementPlatformTests(TestCase):
         self.assertEqual(forum_response.status_code, 200)
         self.assertContains(forum_response, 'Public Questions')
         self.assertEqual(map_response.status_code, 200)
-        self.assertContains(map_response, 'Mapped Schools, Institutions and Facilities')
-        self.assertContains(map_response, reverse('public_nursing_register_search_root'))
+        self.assertContains(map_response, 'Facilities, PHA and Workforce Map')
         self.assertContains(map_response, 'Tuna Bay School of Nursing')
-        self.assertContains(map_response, 'API key missing')
-        self.assertContains(map_response, 'manage.py geocode_mapped_entities --limit 100')
+        self.assertContains(map_response, 'workforce-map-data')
+        self.assertIsNotNone(map_response.context['map_data']['tiles'])
 
     @override_settings(GOOGLE_MAPS_API_KEY='test-maps-key')
-    def test_workforce_map_renders_google_maps_embed_iframe(self):
+    def test_workforce_map_works_without_exposing_configured_google_key(self):
         response = self.client.get(reverse('workforce_map'), {'q': 'Space Needle, Seattle WA'})
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Google Maps Embed Layer')
-        self.assertContains(response, '<iframe', html=False)
-        self.assertContains(response, 'width="600"', html=False)
-        self.assertContains(response, 'height="450"', html=False)
-        self.assertContains(response, 'loading="lazy"', html=False)
-        self.assertContains(response, 'allowfullscreen', html=False)
-        self.assertContains(response, 'referrerpolicy="no-referrer-when-downgrade"', html=False)
-        self.assertContains(
-            response,
-            'https://www.google.com/maps/embed/v1/place?key=test-maps-key&amp;q=Space+Needle%2C+Seattle+WA',
-            html=False,
-        )
+        self.assertContains(response, 'Live Facility Map')
+        self.assertContains(response, 'workforce-map-data')
+        self.assertNotContains(response, 'test-maps-key')
 
     @override_settings(GOOGLE_MAPS_API_KEY='')
     def test_geocode_command_requires_google_maps_api_key(self):
@@ -1659,7 +1820,8 @@ class ReferenceBreakdownTests(TestCase):
     def test_reference_breakdown_separates_png_nursing_school_categories(self):
         breakdown = build_reference_breakdown()
 
-        self.assertEqual(breakdown['png_nursing_school_count'], 20)
+        self.assertEqual(breakdown['png_nursing_school_count'], 16)
+        self.assertEqual(breakdown['private_pending_school_count'], 4)
         self.assertEqual(breakdown['mapped_nursing_reference_count'], 4)
         self.assertEqual(breakdown['chw_training_reference_count'], 1)
         self.assertEqual(breakdown['medical_board_chw_training_reference_count'], 1)
@@ -2108,11 +2270,13 @@ class NursingCouncilAnalyticsSnapshotTests(TestCase):
         self.assertContains(response, 'analyticsLifecycleChart')
         self.assertContains(response, 'analyticsProvinceHeatmapChart')
         self.assertContains(response, reverse('nursing_council_analytics_drilldown'))
-        self.assertEqual(response.context['institutions_count'], 20)
-        self.assertEqual(response.context['reference_breakdown']['png_nursing_school_count'], 20)
-        self.assertEqual(response.context['reference_breakdown']['government_nursing_school_count'], 9)
+        self.assertEqual(response.context['institutions_count'], 16)
+        self.assertEqual(response.context['reference_breakdown']['png_nursing_school_count'], 16)
+        self.assertEqual(response.context['reference_breakdown']['government_nursing_school_count'], 0)
+        self.assertEqual(response.context['reference_breakdown']['review_nursing_school_count'], 16)
+        self.assertEqual(response.context['reference_breakdown']['private_pending_school_count'], 4)
         self.assertContains(response, 'Recognised Schools')
-        self.assertContains(response, '<tr><th>Recognised PNG nursing schools</th><td>20</td></tr>', html=True)
+        self.assertContains(response, '<tr><th>Recognised PNG nursing schools</th><td>16</td></tr>', html=True)
         self.assertNotContains(response, '<tr><th>CHW training references</th>', html=True)
         self.assertContains(response, 'CHW training references are handled in the Medical Board dashboard')
 
@@ -2235,6 +2399,10 @@ class PlatformStandardsAlignmentTests(TestCase):
         self.assertContains(response, 'NHWA primary model')
         self.assertContains(response, 'FHIR-ready practitioner roles')
         self.assertContains(response, 'DHIS2/HMIS integration path')
+        self.assertContains(response, 'Ministry of Health / National Department of Health')
+        self.assertContains(response, 'AOPI Building Centre, Waigani Drive, Tower One')
+        self.assertNotContains(response, '{{ platform_standards_summary.title }}')
+        self.assertNotContains(response, '{{ official_ndoh_contact.address_line_1 }}')
         self.assertContains(response, 'id="page-top"')
         self.assertContains(response, 'data-page-section-navigator')
         self.assertContains(response, 'data-page-section-drag-handle')
@@ -2266,6 +2434,22 @@ class PlatformStandardsAlignmentTests(TestCase):
             'Discipline',
             'Policy &amp; Advice',
             'Partnerships',
+            'Council Information Posters',
+            'annex_1_poster_1.png',
+            'annex_2_poster_1.png',
+            'annex_3_poster_1.png',
+            'Open full poster',
+            'Core Values',
+            'Ethical Governance',
+            'Continuous Improvement',
+            'Governance Structure',
+            'Minister for Health',
+            'PNG Nursing Council Board',
+            'Registrar and Support Staff',
+            'Regulatory Profile Information',
+            'Source: Annex 3, Core Values.',
+            'Source: Annex 5, Organizational Structure.',
+            'Source: Annex 7, Regulatory Profile.',
             'Strong Regulation. Safe Practice. Quality Care. Healthy People.',
             'Our Vision. Our Mandate. Our Commitment.',
         ]:
@@ -2310,6 +2494,11 @@ class PlatformStandardsAlignmentTests(TestCase):
         self.assertIn('window.speechSynthesis.cancel();', base_template)
         self.assertIn('window.ndohVoiceRecognitionAvailability = function ()', base_template)
         self.assertIn('window.ndohStartVoiceRecognition = function (options)', base_template)
+        self.assertIn('window.ndohReadableContent = (function ()', base_template)
+        self.assertIn('ndoh-read-aloud-control', base_template)
+        self.assertIn('ndoh-page-read-aloud', base_template)
+        self.assertIn('Read page', base_template)
+        self.assertIn('window.ndohReadableContent.enhance(document)', base_template)
         self.assertIn('recognition.onerror = function (event)', base_template)
         self.assertIn('Voice input needs HTTPS when the platform is opened through a Wi-Fi or hotspot address.', base_template)
         self.assertIn("setHelpdeskVoiceInputStatus('Listening - speak your staff question now.'", base_template)
@@ -2348,10 +2537,15 @@ class PlatformStandardsAlignmentTests(TestCase):
         self.assertIn('ReactDOM.createRoot', islands_script)
         self.assertIn('ndoh:assistant-status', islands_script)
         self.assertIn('data-create-url', records_template)
-        self.assertIn('Preferred female AI voice', islands_script)
+        self.assertIn('Preferred AI voice and language', islands_script)
         self.assertIn('Turn auto voice on', islands_script)
         self.assertIn('window.ndohAssistantVoice', base_template)
         self.assertIn('femaleVoiceHints', base_template)
+        self.assertIn("label: 'Tok Pisin'", base_template)
+        self.assertIn('getPreferredLanguage', base_template)
+        self.assertIn('setPreferredLanguage', base_template)
+        self.assertIn('react-assistant-language', islands_script)
+        self.assertIn('Preferred AI voice and language', islands_script)
 
     def test_staff_ai_dashboard_renders_the_react_workspace_island(self):
         user = get_user_model().objects.create_user(
@@ -3094,6 +3288,15 @@ class RegistrarIndividualRecordsTests(TestCase):
         self.assertIn('Medical Scoped Person', names)
         self.assertNotIn('Nursing Scoped Person', names)
 
+    def test_medical_registrar_dashboard_shows_pha_statistics_report_button(self):
+        self.client.force_login(self.medical_registrar)
+
+        response = self.client.get(reverse('registrar_dashboard'), follow=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'PHA Statistics Report')
+        self.assertContains(response, reverse('export_monthly_analytics_pdf') + '?office=medical')
+
     def test_frequent_nursing_records_drilldown_shows_individuals_and_edit_actions(self):
         current_year = timezone.localdate().year
         batch = DataImportBatch.objects.create(
@@ -3250,8 +3453,12 @@ class RegistrarIndividualRecordsTests(TestCase):
         self.assertEqual(row['recent_date'], payment_date.strftime('%d %b %Y'))
         self.assertIn('Quality Table Nurse', row['name'])
         self.assertIn('Suspected misinformation', row['issues'])
+        self.assertIn('dq-missing-field-chip', row['issues'])
+        self.assertIn('Correct these field', row['issues'])
         self.assertIn('ATP QUALITY, row 21', row['source'])
         self.assertIn('badge-danger', row['severity'])
+        self.assertIn('View record', row['actions'])
+        self.assertIn('Correct record', row['actions'])
         self.assertIn(reverse('record_update', args=['practicinglicenserecord', record.pk]), row['actions'])
 
         filtered_response = self.client.get(reverse('data_quality_reviews_table'), {
@@ -4053,6 +4260,12 @@ class MedicalBoardScreenScopeTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Medical Board Facility and Institution Breakdown')
+        self.assertContains(response, 'PHA Facility and Institution Breakdown')
+        self.assertContains(response, 'Generate PHA Statistics Report')
+        self.assertContains(response, 'Medical Board Reports')
+        self.assertContains(response, '#medical-reports')
+        self.assertContains(response, 'National Capital District PHA')
+        self.assertContains(response, 'Competency and full-licence pathway')
         self.assertContains(response, 'Provincial Health Authority (PHA)')
         self.assertContains(response, 'Church Health Services')
         self.assertContains(response, 'Catholic Health Services')
@@ -4077,6 +4290,26 @@ class MedicalBoardScreenScopeTests(TestCase):
         self.assertIn('Catholic Health Services', sector_labels)
         self.assertIn('Private facilities', sector_labels)
         self.assertIn('NGO facilities', sector_labels)
+        pha_rows = response.context['medical_pha_breakdown_rows']
+        ncd_row = next(row for row in pha_rows if row['pha'] == 'National Capital District PHA')
+        self.assertGreaterEqual(ncd_row['facility_count'], 3)
+        self.assertGreaterEqual(ncd_row['institution_count'], 1)
+        self.assertTrue(any(item['label'] == 'Medical Practitioner' for item in ncd_row['cadre_summary']))
+        pha_url = reverse('facility_group_worker_detail') + '?scope=medical&amp;province=National+Capital+District'
+        self.assertContains(response, pha_url)
+        self.assertContains(
+            response,
+            pha_url + '&amp;cadre=Medical%20Practitioner#workers-list',
+        )
+
+        pha_detail_response = self.client.get(
+            reverse('facility_group_worker_detail'),
+            {'scope': 'medical', 'province': 'National Capital District'},
+        )
+        self.assertEqual(pha_detail_response.status_code, 200)
+        self.assertContains(pha_detail_response, 'National Capital District PHA - individual totals')
+        self.assertContains(pha_detail_response, 'Facility Doctor')
+        self.assertContains(pha_detail_response, 'Facility CHW')
 
         detail_response = self.client.get(reverse('facility_worker_detail', args=[private_facility.pk]), {'scope': 'medical'})
         self.assertEqual(detail_response.status_code, 200)
@@ -4154,6 +4387,19 @@ class MedicalBoardScreenScopeTests(TestCase):
         self.assertContains(directory_response, 'Medical Board Facilities and Institutions')
         self.assertContains(directory_response, 'National Facility Group Breakdown')
         self.assertContains(directory_response, 'Community Health Worker')
+        group_url = reverse('facility_group_worker_detail') + '?scope=medical&amp;group=public'
+        self.assertContains(directory_response, group_url)
+        self.assertContains(
+            directory_response,
+            group_url + '&amp;cadre=Community%20Health%20Worker#workers-list',
+        )
+
+        group_response = self.client.get(reverse('facility_group_worker_detail'), {'scope': 'medical', 'group': 'public'})
+        self.assertEqual(group_response.status_code, 200)
+        self.assertContains(group_response, 'Public / National Facilities - individual totals')
+        self.assertContains(group_response, 'Community Health Worker')
+        self.assertContains(group_response, 'Scoped Facility Worker')
+        self.assertNotContains(group_response, 'Nursing Leakage Row')
 
     def test_medical_board_portal_handles_recent_application_without_linked_record(self):
         Application.objects.create(
@@ -4785,6 +5031,98 @@ class StaffAIProviderModeTests(TestCase):
         self.assertTrue(any(link['url'].endswith('#institution-facility-breakdown') for link in response['links']))
         self.assertTrue(any(source['label'] == 'Quality-approved imported workplace records' for source in response['sources']))
 
+    @override_settings(
+        AI_ASSISTANT_PROVIDER='local',
+        AI_ASSISTANT_OLLAMA_ENABLED=False,
+        AI_ASSISTANT_LOCALAI_ENABLED=False,
+    )
+    def test_staff_ai_answers_live_nursing_scope_analytic_report(self):
+        user_model = get_user_model()
+        user = user_model.objects.create_user(
+            username='nursing.scope.analytics.registrar',
+            password='StrongPass123!',
+            role='registrar',
+            department='Nursing Council',
+        )
+        current_year = timezone.localdate().year
+        batch = DataImportBatch.objects.create(
+            source_file_name='nursing-scope-analytics.xlsx',
+            source_kind='ndata_workbook',
+            status='completed',
+            completed_at=timezone.now(),
+        )
+        PracticingLicenseRecord.objects.create(
+            batch=batch,
+            record_type='practicing_license',
+            target_model='nursingprofessional',
+            source_sheet_name='ATP',
+            source_row=1,
+            record_year=current_year,
+            full_name='Scope Analytics Nurse',
+            registration_no='NC-SCOPE-1',
+            category='Registered Nurse',
+            workplace_address='Port Moresby General Hospital',
+            institution_name='Pacific Adventist University',
+            province='NCD',
+            date_of_birth=date(1994, 3, 1),
+        )
+        PracticingLicenseRecord.objects.create(
+            batch=batch,
+            record_type='full_approved',
+            target_model='midwife',
+            source_sheet_name='Full Licence',
+            source_row=2,
+            record_year=current_year,
+            full_name='Scope Analytics Midwife',
+            practitioner_number='NC-SCOPE-2',
+            category='Midwife',
+            workplace_address='Port Moresby General Hospital',
+            institution_name='Pacific Adventist University',
+            province='NCD',
+            date_of_birth=date(1986, 5, 8),
+        )
+        PracticingLicenseRecord.objects.create(
+            batch=batch,
+            record_type='payment',
+            target_model='medicaldoctor',
+            source_sheet_name='Medical Payment',
+            source_row=3,
+            record_year=current_year,
+            full_name='Scoped Out Medical Doctor',
+            registration_no='MB-SCOPE-OUT',
+            province='NCD',
+        )
+
+        response = build_staff_ai_chat_response(
+            user,
+            'can you give an analytic report on the current Nursing Council Scope?',
+            persist=False,
+        )
+
+        self.assertEqual(response['title'], 'Nursing Council Scope Analytic Report')
+        self.assertIn('2 Nursing Council imported/licence activity rows', response['answer'])
+        self.assertTrue(any('National Capital District PHA' in bullet for bullet in response['bullets']))
+        self.assertTrue(any('Port Moresby General Hospital' in bullet and '2 distinct worker' in bullet for bullet in response['bullets']))
+        self.assertTrue(any('Pacific Adventist University' in bullet for bullet in response['bullets']))
+        self.assertTrue(any('Competency met / full licence approved' in bullet for bullet in response['bullets']))
+        self.assertTrue(any(link['url'].endswith('?office=nursing') for link in response['links']))
+        self.assertTrue(any(source['label'] == 'Live Nursing Council PHA analytics' for source in response['sources']))
+        self.assertFalse(response['model_generated'])
+
+        medical_user = user_model.objects.create_user(
+            username='medical.scope.analytics.blocked',
+            password='StrongPass123!',
+            role='registrar',
+            department='Medical Board',
+        )
+        denied_response = build_staff_ai_chat_response(
+            medical_user,
+            'can you give an analytic report on the current Nursing Council Scope?',
+            persist=False,
+        )
+        self.assertEqual(denied_response['title'], 'Office Scope Boundary')
+        self.assertNotIn('2 Nursing Council imported/licence activity rows', denied_response['answer'])
+
     def test_staff_ai_blocks_medical_question_in_nursing_scope(self):
         user_model = get_user_model()
         user = user_model.objects.create_user(
@@ -4877,7 +5215,29 @@ class StaffAIProviderModeTests(TestCase):
         self.assertEqual(response['title'], 'Nursing Council Platform Scope')
         self.assertIn('Darren Nursing', response['answer'])
         self.assertIn('Nursing Council scope', response['answer'])
+        self.assertTrue(any('National Department of Health' in bullet for bullet in response['bullets']))
+        self.assertTrue(any('NC1' in bullet and 'NC3' in bullet for bullet in response['bullets']))
         self.assertTrue(any('Medical Board' in bullet and 'separate' in bullet for bullet in response['bullets']))
+
+    @override_settings(
+        AI_ASSISTANT_PROVIDER='local',
+        AI_ASSISTANT_OLLAMA_ENABLED=False,
+        AI_ASSISTANT_LOCALAI_ENABLED=False,
+    )
+    def test_staff_ai_answers_natural_platform_question_from_widget(self):
+        user_model = get_user_model()
+        user = user_model.objects.create_user(
+            username='nursing.platform.widget',
+            password='StrongPass123!',
+            role='registrar',
+            department='Nursing Council',
+        )
+
+        response = build_staff_ai_chat_response(user, 'can explain what the platform is')
+
+        self.assertEqual(response['title'], 'Nursing Council Platform Scope')
+        self.assertIn('regulatory operations system', response['answer'])
+        self.assertTrue(any('National Department of Health' in bullet for bullet in response['bullets']))
 
     @override_settings(
         AI_ASSISTANT_PROVIDER='local',
@@ -4900,7 +5260,32 @@ class StaffAIProviderModeTests(TestCase):
         self.assertEqual(response['title'], 'Medical Board Platform Scope')
         self.assertIn('Darren Medical', response['answer'])
         self.assertIn('Medical Board scope', response['answer'])
+        self.assertTrue(any('National Department of Health' in bullet for bullet in response['bullets']))
+        self.assertTrue(any('specialists' in bullet and 'Community Health Workers' in bullet for bullet in response['bullets']))
         self.assertTrue(any('Nursing Council' in bullet and 'separate' in bullet for bullet in response['bullets']))
+
+    @override_settings(
+        AI_ASSISTANT_PROVIDER='local',
+        AI_ASSISTANT_OLLAMA_ENABLED=False,
+        AI_ASSISTANT_LOCALAI_ENABLED=False,
+    )
+    def test_staff_ai_explains_full_regulatory_system_for_admin(self):
+        user_model = get_user_model()
+        user = user_model.objects.create_user(
+            username='platform.admin',
+            password='StrongPass123!',
+            first_name='Darren',
+            last_name='Admin',
+            role='admin',
+        )
+
+        response = build_staff_ai_chat_response(user, 'Explain the full regulatory system and how it helps NDOH')
+
+        self.assertEqual(response['title'], 'All Regulatory Offices Platform Scope')
+        self.assertIn('shared regulatory operations system', response['answer'])
+        self.assertTrue(any('Nursing Council scope' in bullet for bullet in response['bullets']))
+        self.assertTrue(any('Medical Board scope' in bullet for bullet in response['bullets']))
+        self.assertTrue(any('NDOH leadership' in bullet for bullet in response['bullets']))
 
     @override_settings(
         AI_ASSISTANT_PROVIDER='localai',
@@ -5101,7 +5486,7 @@ class FacilityInstitutionDetailTests(TestCase):
             is_active=True,
         )
         self.recognised_school = TrainingInstitution.objects.create(
-            name='Goroka School of Nursing',
+            name='Highlands Regional School of Nursing',
             type='National Nursing School',
             is_active=True,
         )
@@ -5386,6 +5771,56 @@ class FacilityInstitutionDetailTests(TestCase):
             reverse('imported_facility_worker_detail') + '?name=Port+Moresby+General+Hospital&amp;scope=nursing',
         )
 
+    def test_nursing_facility_group_detail_opens_private_group(self):
+        PracticingLicenseRecord.objects.create(
+            batch=self.batch,
+            record_type='practicing_license',
+            target_model='nursingprofessional',
+            source_sheet_name='ATP RECORD 2026',
+            source_row=18,
+            record_year=2026,
+            full_name='Private Facility Nurse',
+            registration_no='RN-PRIVATE-001',
+            category='General Nurse',
+            workplace_address='Paradise Private Hospital',
+            province='NCD',
+        )
+
+        response = self.client.get(reverse('facility_group_worker_detail'), {
+            'scope': 'nursing',
+            'group': 'private',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Private facilities - individual totals')
+        self.assertContains(response, 'Private Facility Nurse')
+
+    def test_nursing_facility_group_detail_keeps_legacy_named_facility_links_working(self):
+        PracticingLicenseRecord.objects.create(
+            batch=self.batch,
+            record_type='practicing_license',
+            target_model='nursingprofessional',
+            source_sheet_name='ATP RECORD 2026',
+            source_row=19,
+            record_year=2026,
+            full_name='Catholic Health Services Nurse',
+            registration_no='RN-CHS-001',
+            category='General Nurse',
+            workplace_address='Catholic Health Services - individual totals',
+            province='NCD',
+        )
+
+        response = self.client.get(reverse('facility_group_worker_detail'), {
+            'scope': 'nursing',
+            'name': 'Catholic Health Services - individual totals',
+            'q': 'Catholic',
+            'sort': 'name',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Catholic Health Services - individual totals')
+        self.assertContains(response, 'Catholic Health Services Nurse')
+
 
 class NursingWorkbookImportSelectionTests(TestCase):
     def setUp(self):
@@ -5413,6 +5848,7 @@ class NursingWorkbookImportSelectionTests(TestCase):
                 {
                     'atp_workbook': upload,
                     'sheet_name': 'ATP RECORD 2026',
+                    'confirmed': '1',
                 },
             )
             self.assertEqual(response.status_code, 200)
@@ -5447,6 +5883,7 @@ class NursingWorkbookImportSelectionTests(TestCase):
                 {
                     'workbook': upload,
                     'sheet_name': 'FULL REGO 2009 - current',
+                    'confirmed': '1',
                 },
             )
             self.assertEqual(response.status_code, 200)
@@ -5480,6 +5917,7 @@ class NursingWorkbookImportSelectionTests(TestCase):
                 {
                     'workbook': upload,
                     'sheet_name': 'Provisional_License_Data2009_26',
+                    'confirmed': '1',
                 },
             )
             self.assertEqual(response.status_code, 200)
@@ -5506,11 +5944,31 @@ class NursingWorkbookImportSelectionTests(TestCase):
         with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
             response = self.client.post(
                 reverse('upload_atp_workbook_import'),
-                {'atp_workbook': upload},
+                {'atp_workbook': upload, 'confirmed': '1'},
             )
 
         self.assertEqual(response.status_code, 400)
         self.assertIn('Excel ATP workbook', response.json()['error'])
+        popen_mock.assert_not_called()
+
+    @mock.patch('apps.dashboard.views.subprocess.Popen')
+    def test_upload_selected_workbook_requires_confirmation(self, popen_mock):
+        upload = SimpleUploadedFile(
+            '2026 Current ATP-DATA Statistics & Tracking latest.xlsx',
+            b'selected atp workbook bytes',
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            response = self.client.post(
+                reverse('upload_atp_workbook_import'),
+                {'atp_workbook': upload},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        payload = response.json()
+        self.assertTrue(payload['confirmation_required'])
+        self.assertIn('Confirm the ATP import', payload['error'])
         popen_mock.assert_not_called()
 
     @mock.patch('apps.dashboard.views.subprocess.Popen')
@@ -5780,7 +6238,9 @@ class FinanceOfficerAccessTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Finance Officer users have read-only finance oversight access')
-        self.assertContains(response, 'Request Registrar/System Admin Approval')
+        self.assertContains(response, 'Request Data Entry Access')
+        self.assertContains(response, reverse('request_full_access'))
+        self.assertTrue(response.context['data_entry_access']['eligible'])
         self.assertContains(response, 'Create, update, delete, or upload practitioner')
         self.assertNotContains(response, 'AI Registrar Assistant')
 
@@ -5985,3 +6445,64 @@ class RegistryArchiveTests(TestCase):
         self.assertIn("excludes 1 records from active totals", response["answer"])
         self.assertIn("Current archive year", " ".join(response["bullets"]))
         self.assertTrue(any(link["url"] == reverse("registry_archive") for link in response["links"]))
+
+
+class DataQualityReviewQueueTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.nursing_registrar = user_model.objects.create_user(
+            username="data-quality.queue.registrar",
+            password="StrongPass123!",
+            role="registrar",
+            department="Nursing Council",
+        )
+        professional = NursingProfessional.objects.create(
+            first_name="Queue",
+            last_name="Nurse",
+            registration_no="NC-DQ-QUEUE-1",
+        )
+        MissingDataReview.objects.create(
+            content_type=ContentType.objects.get_for_model(NursingProfessional),
+            object_id=professional.pk,
+            full_name="Queue Nurse",
+            registration_no=professional.registration_no,
+            professional_type="Nursing Professional",
+            missing_fields=["Verified email address"],
+            missing_count=1,
+            severity="high",
+        )
+
+    def test_data_quality_open_queue_links_to_full_scoped_queue(self):
+        self.client.force_login(self.nursing_registrar)
+
+        review_centre_response = self.client.get(reverse("review_centre"), {"scope": "nursing"})
+
+        self.assertEqual(review_centre_response.status_code, 200)
+        data_quality_card = next(
+            card for card in review_centre_response.context["review_cards"]
+            if card["title"] == "Data Quality Reviews"
+        )
+        expected_queue_url = reverse("data_quality_review_queue") + "?scope=nursing"
+        self.assertEqual(data_quality_card["href"], expected_queue_url)
+
+        queue_response = self.client.get(expected_queue_url)
+
+        self.assertEqual(queue_response.status_code, 200)
+        self.assertContains(queue_response, "Data Quality Review Queue")
+        self.assertContains(
+            queue_response,
+            reverse("data_quality_reviews_table") + "?scope=nursing",
+        )
+        self.assertEqual(queue_response.context["missing_data_review_count"], 1)
+
+        table_response = self.client.get(reverse("data_quality_reviews_table"), {
+            "scope": "nursing",
+            "draw": "1",
+            "start": "0",
+            "length": "10",
+        })
+        table_payload = table_response.json()
+        self.assertEqual(table_payload["recordsTotal"], 1)
+        self.assertIn("Queue Nurse", table_payload["data"][0]["name"])
+        self.assertIn("Verified email address", table_payload["data"][0]["issues"])
+        self.assertIn("dq-missing-field-chip", table_payload["data"][0]["issues"])

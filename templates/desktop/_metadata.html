@@ -1,0 +1,4 @@
+{% load static %}
+<meta name="theme-color" content="#18324a">
+<link rel="manifest" href="{% url 'desktop_manifest' %}{% if portal == 'medical' or portal == 'nursing' %}?office={{ portal }}{% endif %}">
+<link rel="icon" type="image/png" href="{% static 'desktop/icon-192.png' %}">

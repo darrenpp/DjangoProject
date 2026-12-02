@@ -13,10 +13,54 @@ from apps.workforce.services.reference_normalization import (
     canonical_institution_label,
     infer_reference_scope,
 )
+from apps.workforce.platform_identifiers import (
+    platform_id_for_import,
+    platform_id_for_profile,
+)
 
 
 def current_calendar_year():
     return date.today().year
+
+
+PROFESSIONAL_PLATFORM_ID_PREFIXES = {
+    "NursingProfessional": "NC-NUR",
+    "Midwife": "NC-MID",
+    "NurseAide": "NC-NA",
+    "HealthStudent": "NC-GRD",
+    "MedicalDoctor": "MB-MD",
+    "CommunityHealthWorker": "MB-CHW",
+}
+
+NURSING_IMPORT_TARGET_MODELS = {"nursingprofessional", "midwife", "nurseaide", "healthstudent"}
+MEDICAL_IMPORT_TARGET_MODELS = {"medicaldoctor", "communityhealthworker", "other"}
+
+
+def professional_platform_id_for(instance):
+    return platform_id_for_profile(instance._meta.model_name, instance.pk)
+
+
+def practicing_record_platform_id_for(instance):
+    return platform_id_for_import(instance.target_model, instance.pk)
+
+
+class PlatformIdentifierManager(models.Manager):
+    """Assign IDs for trusted bulk imports, which intentionally bypass ``save``."""
+
+    def bulk_create(self, objs, **kwargs):
+        created = super().bulk_create(objs, **kwargs)
+        pending = []
+        for obj in created:
+            if not obj.pk or obj.platform_id:
+                continue
+            if obj._meta.model_name == "practicinglicenserecord":
+                obj.platform_id = platform_id_for_import(obj.target_model, obj.pk)
+            else:
+                obj.platform_id = platform_id_for_profile(obj._meta.model_name, obj.pk)
+            pending.append(obj)
+        if pending:
+            super().bulk_update(pending, ["platform_id"], batch_size=1000)
+        return created
 
 
 # ====================== LOOKUP MODELS ======================
@@ -299,6 +343,8 @@ class BaseHealthProfessional(models.Model):
         ('other', 'Other'),
     ]
 
+    objects = PlatformIdentifierManager()
+
     class Meta:
         abstract = True
         indexes = [
@@ -307,6 +353,14 @@ class BaseHealthProfessional(models.Model):
         ]
 
     title = models.CharField(max_length=20, choices=TITLE_CHOICES, blank=True)
+    platform_id = models.CharField(
+        max_length=32,
+        unique=True,
+        blank=True,
+        null=True,
+        editable=False,
+        help_text="Platform-generated unique record ID. This is separate from legal registration or practitioner numbers.",
+    )
     first_name = models.CharField(max_length=100)
     middle_name = models.CharField(max_length=100, blank=True)
     last_name = models.CharField(max_length=100)
@@ -336,6 +390,14 @@ class BaseHealthProfessional(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        needs_platform_id = not self.platform_id
+        result = super().save(*args, **kwargs)
+        if needs_platform_id and self.pk:
+            self.platform_id = professional_platform_id_for(self)
+            type(self).objects.filter(pk=self.pk).update(platform_id=self.platform_id)
+        return result
 
     def __str__(self):
         return f"{self.first_name} {self.last_name}"
@@ -572,6 +634,7 @@ class ProfessionalProfileUpdateRequest(GenericProfessionalRelation):
         ('medical', 'Medical Board'),
     ]
     UPDATE_TYPE_CHOICES = [
+        ('identity', 'Legal identity or registration correction'),
         ('contact', 'Contact details'),
         ('workplace', 'Current workplace'),
         ('qualification', 'Qualification or specialist credential'),
@@ -626,6 +689,7 @@ class Application(GenericProfessionalRelation):
     FORM_CHOICES = [
         ('MD1', 'MD1 - Medical Registration'),
         ('MD2', 'MD2 - Medical Renewal'),
+        ('HEO1', 'HEO1 - Health Extension Officer Registration'),
         ('CHW1', 'CHW1 - CHW Registration'),
         ('CHWP', 'CHWP - CHW Provisional Licence'),
         ('CHWF', 'CHWF - CHW Full Licence'),
@@ -682,6 +746,27 @@ class Application(GenericProfessionalRelation):
     approved_date = models.DateField(null=True, blank=True)
     expiry_date = models.DateField(null=True, blank=True)
     payload = models.JSONField(default=dict, blank=True)
+    identity_verification_status = models.CharField(
+        max_length=30,
+        choices=[
+            ("pending", "Pending"),
+            ("verified", "Verified"),
+            ("rejected", "Rejected"),
+            ("manual_review", "Manual review"),
+        ],
+        default="pending",
+        db_index=True,
+    )
+    identity_risk_score = models.PositiveIntegerField(default=0)
+    identity_risk_snapshot = models.JSONField(default=dict, blank=True)
+    identity_verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="identity_verified_workforce_applications",
+    )
+    identity_verified_at = models.DateTimeField(null=True, blank=True)
     paper_application = models.FileField(
         upload_to="applications/nursing/full_licence/%Y/%m/",
         blank=True,
@@ -713,6 +798,122 @@ class ATPNumberSequence(models.Model):
 
     def __str__(self):
         return f"ATP sequence {self.year}: {self.next_number}"
+
+
+class NursingIdentifierSequence(models.Model):
+    SEQUENCE_TYPE_CHOICES = [
+        ("registration", "Registration number"),
+        ("practitioner", "Practitioner number"),
+    ]
+
+    sequence_type = models.CharField(max_length=30, choices=SEQUENCE_TYPE_CHOICES)
+    prefix = models.CharField(max_length=20)
+    next_number = models.PositiveIntegerField(default=1)
+    is_active = models.BooleanField(default=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("sequence_type", "prefix")
+        indexes = [
+            models.Index(fields=["sequence_type", "prefix", "is_active"]),
+        ]
+
+    def __str__(self):
+        return f"{self.get_sequence_type_display()} {self.prefix}: {self.next_number}"
+
+
+class PractitionerNumberSequence(models.Model):
+    REGULATORY_SCOPE_CHOICES = [
+        ("nursing", "Nursing Council"),
+        ("medical", "Medical Board"),
+    ]
+
+    regulatory_scope = models.CharField(max_length=20, choices=REGULATORY_SCOPE_CHOICES, db_index=True)
+    year = models.PositiveIntegerField(db_index=True)
+    prefix = models.CharField(max_length=20)
+    next_number = models.PositiveIntegerField(default=1)
+    is_active = models.BooleanField(default=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["regulatory_scope", "-year", "prefix"]
+        unique_together = ("regulatory_scope", "year", "prefix")
+        indexes = [
+            models.Index(fields=["regulatory_scope", "year", "is_active"]),
+        ]
+
+    def __str__(self):
+        return f"{self.get_regulatory_scope_display()} {self.prefix}-{self.year}: {self.next_number}"
+
+
+class PractitionerNumberAssignmentBatch(models.Model):
+    REGULATORY_SCOPE_CHOICES = PractitionerNumberSequence.REGULATORY_SCOPE_CHOICES
+
+    regulatory_scope = models.CharField(max_length=20, choices=REGULATORY_SCOPE_CHOICES, db_index=True)
+    batch_year = models.PositiveIntegerField(db_index=True)
+    source_label = models.CharField(max_length=255, blank=True)
+    assigned_count = models.PositiveIntegerField(default=0)
+    generated_count = models.PositiveIntegerField(default=0)
+    matched_existing_count = models.PositiveIntegerField(default=0)
+    skipped_count = models.PositiveIntegerField(default=0)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="practitioner_number_assignment_batches",
+    )
+    started_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-batch_year", "-started_at"]
+        indexes = [
+            models.Index(fields=["regulatory_scope", "batch_year", "completed_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.get_regulatory_scope_display()} practitioner numbers {self.batch_year}"
+
+
+class PractitionerNumberAssignment(models.Model):
+    SOURCE_CHOICES = [
+        ("generated", "Generated"),
+        ("matched_existing", "Matched existing"),
+    ]
+
+    batch = models.ForeignKey(
+        PractitionerNumberAssignmentBatch,
+        on_delete=models.CASCADE,
+        related_name="assignments",
+    )
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    object_id = models.PositiveIntegerField(db_index=True)
+    source_object = GenericForeignKey("content_type", "object_id")
+    source_model = models.CharField(max_length=120, db_index=True)
+    source_reference = models.CharField(max_length=255, blank=True)
+    record_year = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    full_name = models.CharField(max_length=255, blank=True)
+    registration_no = models.CharField(max_length=100, blank=True, db_index=True)
+    practitioner_number = models.CharField(max_length=100, db_index=True)
+    assignment_source = models.CharField(max_length=30, choices=SOURCE_CHOICES, db_index=True)
+    identity_key = models.CharField(max_length=255, db_index=True)
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["source_model", "full_name", "id"]
+        indexes = [
+            models.Index(fields=["content_type", "object_id"]),
+            models.Index(fields=["record_year", "assignment_source"]),
+        ]
+
+    def __str__(self):
+        return f"{self.source_model} {self.object_id} - {self.practitioner_number}"
 
 
 class ApplicationFormResponse(models.Model):
@@ -1145,6 +1346,13 @@ class DataImportBatch(models.Model):
 
     source_file_name = models.CharField(max_length=255)
     source_file_path = models.TextField(blank=True)
+    source_sha256 = models.CharField(
+        max_length=64,
+        blank=True,
+        null=True,
+        unique=True,
+        help_text="Immutable SHA-256 of a controlled source workbook, when available.",
+    )
     source_kind = models.CharField(max_length=50, blank=True, default='workbook')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     total_sheets = models.PositiveIntegerField(default=0)
@@ -1216,7 +1424,17 @@ class PracticingLicenseRecord(models.Model):
         ('other', 'Other'),
     ]
 
+    objects = PlatformIdentifierManager()
+
     batch = models.ForeignKey(DataImportBatch, on_delete=models.CASCADE, related_name='records')
+    platform_id = models.CharField(
+        max_length=32,
+        unique=True,
+        blank=True,
+        null=True,
+        editable=False,
+        help_text="Platform-generated unique imported-row ID. This is separate from source registration and practitioner numbers.",
+    )
     sheet = models.ForeignKey(
         ImportedWorkbookSheet,
         on_delete=models.SET_NULL,
@@ -1239,6 +1457,11 @@ class PracticingLicenseRecord(models.Model):
     applicant_type = models.CharField(max_length=20, blank=True)
     nationality = models.CharField(max_length=100, blank=True)
     qualification_name = models.CharField(max_length=255, blank=True)
+    specialty = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="Recognised specialty recorded after the practitioner receives it.",
+    )
     category = models.CharField(max_length=150, blank=True, db_index=True)
     institution_name = models.CharField(max_length=255, blank=True)
     workplace_address = models.TextField(blank=True)
@@ -1253,12 +1476,26 @@ class PracticingLicenseRecord(models.Model):
     reference_number = models.CharField(max_length=120, blank=True)
     payment_method = models.CharField(max_length=120, blank=True)
     raw_payload = models.JSONField(default=dict, blank=True)
+    import_identity_key = models.CharField(
+        max_length=64,
+        blank=True,
+        null=True,
+        db_index=True,
+        help_text="Stable controlled-import identity key. Existing legacy rows are intentionally blank.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['-record_year', 'source_sheet_name', 'source_row']
         unique_together = ('batch', 'source_sheet_name', 'source_row', 'record_type')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['import_identity_key'],
+                condition=models.Q(import_identity_key__isnull=False),
+                name='workforce_unique_import_identity_key',
+            ),
+        ]
         indexes = [
             models.Index(fields=['record_year', 'record_type']),
             models.Index(fields=['source_sheet_name', 'record_type']),
@@ -1271,6 +1508,7 @@ class PracticingLicenseRecord(models.Model):
         Source values remain available in ``raw_payload`` when a correction is
         made, so data stewards can always trace the import spelling.
         """
+        needs_platform_id = not self.platform_id
         source_kind = ""
         if self.batch_id:
             try:
@@ -1304,7 +1542,11 @@ class PracticingLicenseRecord(models.Model):
             update_fields = kwargs.get("update_fields")
             if update_fields:
                 kwargs["update_fields"] = set(update_fields) | set(changed)
-        return super().save(*args, **kwargs)
+        result = super().save(*args, **kwargs)
+        if needs_platform_id and self.pk:
+            self.platform_id = practicing_record_platform_id_for(self)
+            type(self).objects.filter(pk=self.pk).update(platform_id=self.platform_id)
+        return result
 
     def __str__(self):
         return f"{self.full_name} - {self.record_type} - {self.record_year or 'n/a'}"
@@ -1451,6 +1693,46 @@ class IssuedLicenceDocument(models.Model):
         return f"{self.get_document_type_display()} {self.document_number}"
 
 
+class NursingImportReviewRow(models.Model):
+    """Source rows held separately from the practitioner and licence registers."""
+
+    STATUS_CHOICES = [
+        ('under_review', 'Data quality review required'),
+        ('cleared', 'Review completed'),
+        ('duplicate_skipped', 'Duplicate skipped'),
+    ]
+    batch = models.ForeignKey(DataImportBatch, on_delete=models.PROTECT, related_name='nursing_review_rows')
+    source_sheet = models.CharField(max_length=255)
+    source_row = models.PositiveIntegerField()
+    full_name = models.CharField(max_length=255, blank=True)
+    registration_no = models.CharField(max_length=100, blank=True, db_index=True)
+    cadre = models.CharField(max_length=150, blank=True)
+    cycle_year = models.PositiveIntegerField(null=True, blank=True)
+    status = models.CharField(max_length=24, choices=STATUS_CHOICES, default='under_review', db_index=True)
+    review_reason = models.TextField(blank=True)
+    raw_payload = models.JSONField(default=dict)
+    match_evidence = models.JSONField(default=list, blank=True)
+    screening_case = models.ForeignKey(
+        'workforce.NursingScreeningCase', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='import_rows',
+    )
+    imported_record = models.OneToOneField(
+        PracticingLicenseRecord, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='nursing_import_review',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-batch_id', 'source_row']
+        constraints = [models.UniqueConstraint(
+            fields=['batch', 'source_sheet', 'source_row'], name='unique_nursing_review_source_row',
+        )]
+
+    def __str__(self):
+        return f'{self.full_name} — {self.get_status_display()}'
+
+
 class MissingDataReview(models.Model):
     STATUS_CHOICES = [
         ('under_review', 'Under Review'),
@@ -1493,3 +1775,53 @@ class MissingDataReview(models.Model):
 
     def __str__(self):
         return f"{self.full_name or self.registration_no or self.object_id} - {self.get_status_display()}"
+
+
+class LicenceCollectionSequence(models.Model):
+    register_type = models.CharField(max_length=20)
+    register_year = models.PositiveIntegerField()
+    last_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['register_type', 'register_year'], name='licence_collection_sequence_unique')]
+
+
+class LicenceCollectionRegister(models.Model):
+    """Certificate handover ledger; saving never issues or approves a licence."""
+    from .collection_storage import CollectionEvidenceStorage
+
+    REGISTER_TYPES = [('full', 'Full'), ('provisional', 'Provisional'), ('overseas', 'Overseas'), ('temporary', 'Temporary')]
+    register_type = models.CharField(max_length=20, choices=REGISTER_TYPES)
+    register_year = models.PositiveIntegerField(default=current_calendar_year)
+    entry_number = models.PositiveIntegerField(editable=False)
+    practicing_record = models.ForeignKey(PracticingLicenseRecord, null=True, blank=True, on_delete=models.PROTECT, related_name='licence_collections')
+    applicant_name = models.CharField(max_length=255)
+    hospital_clinic_or_institution = models.CharField('Employment address / organisation / institution', max_length=255, blank=True)
+    certificate_number = models.CharField(max_length=100)
+    date_submitted = models.DateField('Date of submission', null=True, blank=True)
+    date_screened = models.DateField('Date of screening', null=True, blank=True)
+    collected_by = models.CharField(max_length=255)
+    collector_contact_details = models.CharField('Collector phone / email address', max_length=255, blank=True)
+    applicant_signature = models.CharField('Collector signature name / reference', max_length=255, blank=True)
+    date_collected = models.DateField(default=date.today)
+    pngnc_office_signature = models.CharField('PNGNC officer signature name / reference', max_length=255, blank=True)
+    collection_evidence = models.FileField(upload_to='%Y/%m/', storage=CollectionEvidenceStorage(), blank=True, validators=[FileExtensionValidator(['pdf', 'jpg', 'jpeg', 'png', 'tif', 'tiff'])])
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='recorded_licence_collections')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-register_year', '-entry_number']
+        constraints = [
+            models.UniqueConstraint(fields=['register_type', 'register_year', 'entry_number'], name='licence_collection_number_unique'),
+            models.UniqueConstraint(fields=['register_type', 'register_year', 'certificate_number'], name='licence_collection_certificate_unique'),
+        ]
+
+    def __str__(self):
+        return f'{self.get_register_type_display()} {self.register_year}-{self.entry_number}: {self.applicant_name}'
+
+
+from .screening_models import NursingScreeningCase, NursingScreeningDocument, NursingScreeningPayment  # noqa: E402,F401
+
+from .medical_models import (MedicalImportReviewRow, MedicalImportPeriod, MedicalWorkflowPolicy, MedicalBoardCase, MedicalCaseTask, MedicalCaseEvent)

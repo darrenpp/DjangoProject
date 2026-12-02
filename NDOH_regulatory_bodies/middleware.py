@@ -13,6 +13,7 @@ from apps.accounts.security import (
 
 class StaffMFAMiddleware:
     MFA_ALLOWED_PREFIXES = (
+        '/correspondence/sign-in/',
         '/accounts/mfa/',
         '/accounts/logout/',
         '/accounts/password-reset/',
@@ -66,7 +67,8 @@ class IdleSessionTimeoutMiddleware:
             if request.path.startswith("/accounts/") or (user and user.is_authenticated):
                 add_never_cache_headers(response)
 
-        if user and user.is_authenticated:
+        is_presence_poll = request.path == "/accounts/presence/" and request.method == "GET"
+        if user and user.is_authenticated and not is_presence_poll:
             request.session["last_activity"] = timezone.now().timestamp()
             request.session.modified = True
 

@@ -1572,3 +1572,7 @@ class Receipt(models.Model):
     def __str__(self):
         owner = self.user.username if self.user else "Unassigned"
         return f"{self.receipt_number} - {owner}"
+
+from .analytics_models import AnalyticsEvidence, AnalyticsSavedView, AnalyticsSnapshot, AnalyticsAlert, AnalyticsRelease, AnalyticsIdentityLink
+
+from .cleansing_models import CleansingRun, CleansingProposal, CleansingChange, CleansingRelationship, CleansingDocument

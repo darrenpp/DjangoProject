@@ -191,7 +191,7 @@ class PublicUserRegistrationForm(UserCreationForm):
         self.fields['username'].help_text = "Use your portal username or professional number."
         self.fields['employee_details'].widget = forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': 'Department, job title, employer or other employee details'})
         self.fields['employee_details'].required = False
-        self.fields['cadre_name'].choices = self._cadre_choices(self.signup_scope)
+        self.fields['cadre_name'].choices = self._cadre_choices('nursing' if self.signup_scope == 'graduand' else self.signup_scope)
         self.fields['cadre_name'].help_text = "Used with your name and professional number to link your account to the correct registry record."
         self.fields['license_number'].help_text = "Required for nurses, doctors, and CHWs who already hold a professional licence."
         self.fields['registration_number'].help_text = "Required for nurse aides. Graduands without a provisional licence can leave this blank and follow the graduand pathway after account creation."
@@ -279,26 +279,52 @@ class StaffUserRegistrationForm(UserCreationForm):
             'is_staff': False,
             'message': 'System Admin request submitted. Registrar and System Admin approval are both required before login.',
         },
-        'nursing_council_staff': {
-            'label': 'Nursing Council Registrar / Staff',
+        'nursing_council_registrar': {
+            'label': 'Nursing Council Registrar',
             'role': 'registrar',
             'department': 'Nursing Council',
-            'job_title': 'Nursing Council Registrar / Staff',
+            'job_title': 'Nursing Council Registrar',
             'main_access': 'Nursing Council dashboard, applications, records, reports, finance, documents, and data-quality tools.',
             'privacy_position': 'Should not access private Medical Board records unless explicitly authorised.',
             'role_approved': False,
             'system_admin_approved': False,
             'is_active': True,
             'is_staff': False,
+            'message': 'Nursing Council Registrar request submitted. Registrar and System Admin approval are both required before login.',
+        },
+        'nursing_council_staff': {
+            'label': 'Nursing Council Staff',
+            'role': 'reviewer',
+            'department': 'Nursing Council',
+            'job_title': 'Nursing Council Staff',
+            'main_access': 'Nursing Council staff access with limited review permissions. Operational work requires separate approval.',
+            'privacy_position': 'Does not grant Registrar authority or private Medical Board access.',
+            'role_approved': False,
+            'system_admin_approved': False,
+            'is_active': True,
+            'is_staff': False,
             'message': 'Nursing Council staff request submitted. Registrar and System Admin approval are both required before login.',
         },
-        'medical_board_staff': {
-            'label': 'Medical Board Registrar / Staff',
+        'medical_board_registrar': {
+            'label': 'Medical Board Registrar',
             'role': 'registrar',
             'department': 'Medical Board',
-            'job_title': 'Medical Board Registrar / Staff',
+            'job_title': 'Medical Board Registrar',
             'main_access': 'Medical Board dashboard, doctor/CHW records, medical workflows, medical reports, and finance.',
             'privacy_position': 'Should not access private Nursing Council records unless explicitly authorised.',
+            'role_approved': False,
+            'system_admin_approved': False,
+            'is_active': True,
+            'is_staff': False,
+            'message': 'Medical Board Registrar request submitted. Registrar and System Admin approval are both required before login.',
+        },
+        'medical_board_staff': {
+            'label': 'Medical Board Staff',
+            'role': 'reviewer',
+            'department': 'Medical Board',
+            'job_title': 'Medical Board Staff',
+            'main_access': 'Medical Board staff access with limited review permissions. Operational work requires separate approval.',
+            'privacy_position': 'Does not grant Registrar authority or private Nursing Council access.',
             'role_approved': False,
             'system_admin_approved': False,
             'is_active': True,
@@ -358,10 +384,12 @@ class StaffUserRegistrationForm(UserCreationForm):
             'message': 'Finance Officer request submitted. Registrar and System Admin approval are both required before login.',
         },
     }
-    STAFF_GROUP_CHOICES = [(key, value['label']) for key, value in STAFF_GROUP_CONFIG.items()]
+    STAFF_GROUP_CHOICES = [('', 'Select role and office')] + [
+        (key, value['label']) for key, value in STAFF_GROUP_CONFIG.items()
+    ]
     LEGACY_ROLE_MAP = {
         'admin': 'system_admin',
-        'registrar': 'nursing_council_staff',
+        'registrar': 'nursing_council_registrar',
     }
     NON_STAFF_ACCESS_GROUPS = [
         {
@@ -386,8 +414,7 @@ class StaffUserRegistrationForm(UserCreationForm):
     staff_group = forms.ChoiceField(
         label='Role / user group',
         choices=STAFF_GROUP_CHOICES,
-        initial='nursing_council_staff',
-        help_text='Select the access group. The platform maps this to the safe backend role and office scope.',
+        help_text='Choose your office and role. Staff access is separate from Registrar authority.',
     )
     department = forms.CharField(max_length=100, required=False)
     job_title = forms.CharField(max_length=120, required=False)
@@ -439,7 +466,7 @@ class StaffUserRegistrationForm(UserCreationForm):
         self.fields['first_name'].label = 'First Name'
         self.fields['last_name'].label = 'Last Name'
         self.fields['profile_image'].label = 'Profile Picture'
-        self.fields['department'].help_text = 'Optional. Leave blank to use the default department for the selected group.'
+        self.fields['department'].help_text = 'Optional. Leave blank to use your selected office. Any department entered must belong to that office.'
         self.fields['job_title'].help_text = 'Optional. Leave blank to use the selected group title.'
 
     def clean_staff_group(self):
@@ -448,8 +475,30 @@ class StaffUserRegistrationForm(UserCreationForm):
             raise forms.ValidationError('Select a valid staff access group.')
         return staff_group
 
+    def clean(self):
+        cleaned_data = super().clean()
+        department = cleaned_data.get('department', '')
+        config = self.STAFF_GROUP_CONFIG.get(cleaned_data.get('staff_group'), {})
+        office = config.get('department', '')
+        if department and office in {'Nursing Council', 'Medical Board'}:
+            other_office = 'Medical Board' if office == 'Nursing Council' else 'Nursing Council'
+            if office.lower() not in department.lower() or other_office.lower() in department.lower():
+                self.add_error('department', f'Use a department within {office}, or leave this blank.')
+        return cleaned_data
+
+    def apply_error_classes(self):
+        for name in self.errors:
+            field = self.fields.get(name)
+            if not field:
+                continue
+            existing_class = field.widget.attrs.get('class', '')
+            classes = existing_class.split()
+            if 'is-invalid' not in classes:
+                classes.append('is-invalid')
+            field.widget.attrs['class'] = ' '.join(classes)
+
     def selected_group_config(self):
-        staff_group = self.cleaned_data.get('staff_group') or 'nursing_council_staff'
+        staff_group = self.cleaned_data['staff_group']
         return self.STAFF_GROUP_CONFIG[staff_group]
 
     def apply_staff_group(self, user):
@@ -583,21 +632,19 @@ class BoardMemberRegistrationForm(UserCreationForm):
 
 
 class UserProfileUpdateForm(forms.ModelForm):
+    # Legal names, identity-document references and Council/Board registration
+    # identifiers are evidence-backed registry data.  They intentionally do
+    # not appear in this self-service model form: accepting them here would
+    # make a normal account-settings save an unreviewed official correction.
+    # See ``ProfessionalProfileUpdateRequestForm`` for the staged, registrar
+    # reviewed correction path.
     class Meta:
         model = User
         fields = [
-            'first_name',
-            'middle_name',
-            'last_name',
             'email',
             'phone',
             'secondary_email',
             'postal_address',
-            'applicant_type',
-            'license_number',
-            'registration_number',
-            'cadre_name',
-            'national_id',
             'department',
             'job_title',
             'workplace_name',
@@ -619,18 +666,10 @@ class UserProfileUpdateForm(forms.ModelForm):
             'profile_image',
         ]
         widgets = {
-            'first_name': forms.TextInput(attrs={'class': 'form-control'}),
-            'middle_name': forms.TextInput(attrs={'class': 'form-control'}),
-            'last_name': forms.TextInput(attrs={'class': 'form-control'}),
             'email': forms.EmailInput(attrs={'class': 'form-control'}),
             'phone': forms.TextInput(attrs={'class': 'form-control'}),
             'secondary_email': forms.EmailInput(attrs={'class': 'form-control'}),
             'postal_address': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
-            'applicant_type': forms.Select(attrs={'class': 'form-control'}),
-            'license_number': forms.TextInput(attrs={'class': 'form-control'}),
-            'registration_number': forms.TextInput(attrs={'class': 'form-control'}),
-            'cadre_name': forms.TextInput(attrs={'class': 'form-control'}),
-            'national_id': forms.TextInput(attrs={'class': 'form-control'}),
             'department': forms.TextInput(attrs={'class': 'form-control'}),
             'job_title': forms.TextInput(attrs={'class': 'form-control'}),
             'workplace_name': forms.TextInput(attrs={'class': 'form-control'}),
@@ -649,18 +688,16 @@ class UserProfileUpdateForm(forms.ModelForm):
             'show_email_on_profile': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'show_phone_on_profile': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'allow_profile_contact': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
-            'profile_image': forms.ClearableFileInput(attrs={'class': 'form-control-file'}),
+            'profile_image': forms.ClearableFileInput(attrs={
+                'class': 'form-control-file',
+                'accept': 'image/jpeg,image/png,image/webp',
+            }),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['email'].required = True
-        self.fields['first_name'].required = True
-        self.fields['last_name'].required = True
-        self.fields['middle_name'].label = "Middle Name"
         self.fields['phone'].help_text = "Primary contact number used by the regulatory offices."
-        self.fields['cadre_name'].label = "Cadre"
-        self.fields['cadre_name'].help_text = "Your professional cadre or pathway, used for registry matching and registrar review."
         self.fields['secondary_email'].help_text = "Optional backup email for professional contact."
         self.fields['department'].help_text = "Council, board, unit, or current department."
         self.fields['job_title'].label = "Current Position / Job Title"

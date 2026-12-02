@@ -42,6 +42,7 @@ MEDICAL_RENEWAL_FORM_CODES = ("MD2", "MBRN")
 MEDICAL_APPLICATION_FORM_CODES = (
     "MD1",
     "MD2",
+    "HEO1",
     "CHW1",
     "CHWP",
     "CHWF",

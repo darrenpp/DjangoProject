@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title_label %}Nursing Council | Full Licence Screening{% endblock %}
+{% block title %}Full Licence Screening | Nursing Council{% endblock %}
+{% block extra_css %}{% include 'dashboard/_screening_style.html' %}{% endblock %}
+{% block content %}
+<div class="scr">
+  <div class="scr-hero scr-top"><div><div class="small text-uppercase mb-2">PNG Nursing Council · Applications and screening</div><h1 class="h2">Full Licence Screening</h1><p>Review applications, resolve source issues and follow each applicant through the registration process.</p></div><span class="scr-badge">Staff register</span></div>
+  <nav class="scr-nav" aria-label="Screening navigation">
+    <a class="btn btn-outline-secondary" href="{% url 'nursing_council_portal' %}">Nursing Council dashboard</a>
+    {% if can_manage %}<a class="btn btn-primary" href="{% url 'nursing_screening_upload' %}">Import workbook</a><a class="btn btn-outline-primary" href="{% url 'nursing_screening_new' %}">New application</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{% url 'nursing_import_review' %}">Import review</a>
+    <a class="btn btn-outline-secondary" href="?{{ page_query }}&amp;export=xlsx">Export matching records</a>
+    <button class="btn btn-outline-secondary" type="button" onclick="window.print()">Print this page</button>
+  </nav>
+  {% if not can_manage %}<p class="scr-note">You have view-only access. An authorised Nursing Council officer can import and update screening records.</p>{% endif %}
+  <form class="scr-panel scr-filter" method="get">
+    <div><label for="scr-q">Name, provisional number or comment</label><input class="form-control" id="scr-q" name="q" value="{{ filters.q }}"></div>
+    <div><label for="scr-batch">Import batch</label><select class="form-control" id="scr-batch" name="batch"><option value="">All batches</option>{% for batch in batches %}<option value="{{ batch.pk }}" {% if filters.batch == batch.pk|stringformat:'s' %}selected{% endif %}>#{{ batch.pk }} · {{ batch.summary.cycle_date }} · {{ batch.source_file_name }}</option>{% endfor %}</select></div>
+    <div><label for="scr-status">Review status</label><select class="form-control" id="scr-status" name="status"><option value="">All statuses</option>{% for key,label in states %}<option value="{{ key }}" {% if filters.status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label for="scr-approved">Source approved list</label><select class="form-control" id="scr-approved" name="approved"><option value="">All</option><option value="yes" {% if filters.approved == 'yes' %}selected{% endif %}>On list</option><option value="no" {% if filters.approved == 'no' %}selected{% endif %}>Not on list</option><option value="unknown" {% if filters.approved == 'unknown' %}selected{% endif %}>Not recorded</option></select></div>
+    <div><label for="scr-province">Residential province</label><select class="form-control" id="scr-province" name="province"><option value="">All provinces</option>{% for p in provinces %}<option {% if filters.province == p %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></div>
+    <div><label for="scr-sex">Sex</label><select class="form-control" id="scr-sex" name="sex"><option value="">All</option><option {% if filters.sex == 'Female' %}selected{% endif %}>Female</option><option {% if filters.sex == 'Male' %}selected{% endif %}>Male</option><option {% if filters.sex == 'Other' %}selected{% endif %}>Other</option><option {% if filters.sex == 'Unknown' %}selected{% endif %}>Unknown</option></select></div>
+    <div><label for="scr-year">Reporting year</label><input id="scr-year" class="form-control" name="year" type="number" min="1950" max="2100" value="{{ filters.year }}"></div>
+    <div><label for="scr-quality">Review focus</label><select class="form-control" id="scr-quality" name="quality"><option value="">All records</option><option value="follow_up" {% if filters.quality == 'follow_up' %}selected{% endif %}>Follow-up comments</option><option value="core" {% if filters.quality == 'core' %}selected{% endif %}>Data issues / inferred values</option></select></div>
+    <button class="btn btn-primary" type="submit">Apply filters</button><a href="{% url 'nursing_screening_register' %}">Reset</a>
+  </form>
+  <div class="scr-kpis">
+    <div class="scr-kpi"><strong>{{ stats.total }}</strong><span>Screening applications</span></div>
+    <div class="scr-kpi"><strong>{{ stats.approved }}</strong><span>On source approved list</span></div>
+    <div class="scr-kpi"><strong>{{ stats.not_approved }}</strong><span>Not on source approved list</span></div>
+    <div class="scr-kpi"><strong>{{ stats.follow_up }}</strong><span>Source follow-up comments</span></div>
+    <div class="scr-kpi"><strong>K{{ stats.recorded|floatformat:2 }}</strong><span>Combined recorded payments</span></div>
+    <div class="scr-kpi"><strong>K{{ stats.verified|floatformat:2 }}</strong><span>Verified receipts · separate measure</span></div>
+    <div class="scr-kpi"><strong>{{ stats.accepted }}</strong><span>Linked to application workflow</span></div>
+    <div class="scr-kpi"><strong>{{ stats.unallocated }}</strong><span>Payment entries awaiting individual amounts</span></div>
+  </div>
+  <p class="scr-note">Source approved-list membership is separate from platform approval and licence issuance. Recorded payment amounts are not verified collections. Staged applications are excluded from issued-licence and active-workforce totals.</p>
+  <p class="scr-muted"><strong>Receipt checks in this selection:</strong> {{ stats.missing_reference }} missing or placeholder numbers · {{ stats.duplicate_references }} repeated receipt-number entries · {{ stats.invalid_date }} missing or invalid dates. Open an applicant to reconcile the evidence.</p>
+  <div class="scr-grid">{% for group in groups %}<section class="scr-panel"><h2>{{ group.title }} <span class="scr-muted">· top 8</span></h2>{% for row in group.rows %}<div class="scr-bar"><span>{{ row.label }}</span><div class="scr-bar-track"><div class="scr-bar-fill" style="width:{{ row.width }}%"></div></div><strong>{{ row.total }}</strong></div>{% empty %}<p class="scr-muted">No matching records.</p>{% endfor %}</section>{% endfor %}</div>
+  <section class="scr-panel"><div class="scr-top"><h2>Application register</h2><span class="scr-muted">{{ cases.paginator.count }} matching records · {{ stats.core }} with data issues or inferred values</span></div>
+  <div class="table-responsive"><table class="table scr-table table-hover"><thead><tr><th>Applicant / case</th><th>Provisional no.</th><th>Institution / year</th><th>Source list</th><th>Screening comment</th><th>Review / application</th><th>Recorded PGK</th></tr></thead><tbody>
+  {% for case in cases %}<tr><td><a href="{% url 'nursing_screening_detail' case.pk %}">{{ case.full_name }}</a><div class="scr-muted">{{ case.label }} · {{ case.cycle_date|date:'d M Y' }}</div></td><td>{{ case.provisional_number|default:'Missing' }}</td><td>{{ case.institution|default:'Not recorded' }}<div class="scr-muted">{{ case.graduation_year|default:'—' }}</div></td><td>{% if case.on_approved_list == True %}<span class="scr-badge">On approved list</span>{% elif case.on_approved_list == False %}<span class="scr-badge scr-warn">Not on approved list</span>{% else %}Not recorded{% endif %}</td><td>{{ case.screening_comment|default:'No comment recorded' }}</td><td>{{ case.get_review_status_display }}{% if case.application_id %}<br><a href="{% url 'application_detail' case.application_id %}">NC2 #{{ case.application_id }}</a>{% endif %}</td><td>{{ case.recorded_total|default_if_none:'—' }}</td></tr>
+  {% empty %}<tr><td colspan="7">No screening applications match these filters. Import a workbook or add an application to begin.</td></tr>{% endfor %}
+  </tbody></table></div><nav class="scr-top" aria-label="Register pages">{% if cases.has_previous %}<a href="?{{ page_query }}&amp;page={{ cases.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ cases.number }} of {{ cases.paginator.num_pages }}</span>{% if cases.has_next %}<a href="?{{ page_query }}&amp;page={{ cases.next_page_number }}">Next</a>{% endif %}</nav></section>
+</div>
+{% endblock %}

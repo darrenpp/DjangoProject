@@ -6,15 +6,16 @@
 
 {% block content %}
 {% if nursing_records_panels %}
-<div class="card card-outline card-success mb-4">
+<div class="card card-outline card-success mb-4 records-cockpit records-cockpit--nursing">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
         <div>
             <h3 class="card-title mb-1">Nursing Council Register Cockpit</h3>
             <div class="text-muted small">Regulator view for public verification, ATP/practising authority, CPD, education pathways, conditions, and ICMS.</div>
         </div>
-        <div class="mt-2 mt-md-0">
+        <div class="mt-2 mt-md-0 records-cockpit-actions" aria-label="Nursing Council register tools">
+            <a href="{% url 'nursing_screening_register' %}" class="btn btn-sm records-cockpit-action mb-1"><i class="fas fa-clipboard-check mr-1"></i>Full Licence Screening</a>
             {% for action in nursing_records_actions %}
-            <a href="{{ action.href }}" class="btn btn-sm btn-outline-primary mb-1">
+            <a href="{{ action.href }}" class="btn btn-sm records-cockpit-action mb-1">
                 <i class="{{ action.icon }} mr-1"></i>{{ action.label }}
             </a>
             {% endfor %}
@@ -45,15 +46,15 @@
 {% endif %}
 
 {% if medical_records_panels %}
-<div class="card card-outline card-danger mb-4">
+<div class="card card-outline card-danger mb-4 records-cockpit records-cockpit--medical">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
         <div>
             <h3 class="card-title mb-1">Medical Board Register Cockpit</h3>
             <div class="text-muted small">Regulator view for public verification, practising certificates, CPD/CME, conditions, facilities, training institutions, and ICMS.</div>
         </div>
-        <div class="mt-2 mt-md-0">
+        <div class="mt-2 mt-md-0 records-cockpit-actions" aria-label="Medical Board register tools">
             {% for action in medical_records_actions %}
-            <a href="{{ action.href }}" class="btn btn-sm btn-outline-primary mb-1">
+            <a href="{{ action.href }}" class="btn btn-sm records-cockpit-action mb-1">
                 <i class="{{ action.icon }} mr-1"></i>{{ action.label }}
             </a>
             {% endfor %}

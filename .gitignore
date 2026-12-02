@@ -59,6 +59,8 @@ notebooks/cleaned_combined_*.csv
 # Accidental shell artifacts
 -p/
 .codex_tmp/
+desktop/dist/
+private_collections/
 
 # Local AI runtime state and generated operational evidence
 my_agent/.adk/
@@ -68,3 +70,22 @@ docs/presentation/assets/html/
 ~$*.docx
 ~$*.xlsx
 ~$*.pptx
+
+# Generated operational reporting packs stay on the authorised local system.
+docs/prof_michelle_update_pack/
+docs/prof_michelle_update_20261129/
+docs/prof_rumsey_all_visualisations_20261130/
+docs/prof_rumsey_dashboard_update_20261130/
+docs/prof_rumsey_finance_forecast_20261130/
+docs/phase1_atp_renewal/
+docs/platform_guides/
+docs/platform_sop/
+docs/training/
+docs/excel_data_collection_brief/
+docs/*.zip
+*.eml
+
+# Approved issuance artwork and local desktop network profiles are provisioned privately.
+apps/workforce/certificate_templates/*.pdf
+apps/workforce/certificate_templates/nc3_atp_template.json
+desktop/servers.local.json

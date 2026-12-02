@@ -146,6 +146,24 @@
                     <h3 class="card-title mb-0">{{ flow_title|default:"Submit Medical Board Application" }}</h3>
                 </div>
                 <div class="card-body">
+                    {% if form_usage_guidance %}
+                        <article class="alert alert-info border ndoh-form-usage-guide" data-read-aloud data-read-aloud-label="Read form instructions" data-read-aloud-text="{{ form_usage_guidance.read_aloud_text }}">
+                            <h5 class="mb-2"><i class="fas fa-circle-info mr-1" aria-hidden="true"></i> How to use this form</h5>
+                            <p class="mb-2">{{ form_usage_guidance.purpose }}</p>
+                            <p class="mb-1"><strong>Before you start, prepare:</strong></p>
+                            <ul class="mb-2">
+                                {% for item in form_usage_guidance.prepare %}
+                                    <li>{{ item }}</li>
+                                {% endfor %}
+                            </ul>
+                            <p class="mb-1"><strong>Steps:</strong></p>
+                            <ol class="mb-0">
+                                {% for item in form_usage_guidance.steps %}
+                                    <li>{{ item }}</li>
+                                {% endfor %}
+                            </ol>
+                        </article>
+                    {% endif %}
                     {% if form %}
                         <form method="post" enctype="multipart/form-data">
                             {% csrf_token %}

@@ -20,6 +20,29 @@ class HelpdeskAnswer:
 
 HELPDESK_KNOWLEDGE = (
     HelpdeskAnswer(
+        title="About the regulatory platform",
+        keywords=(
+            "what is this platform",
+            "explain the platform",
+            "what does this platform do",
+            "full regulatory system",
+            "regulatory system",
+            "platform functions",
+            "help regulatory bodies",
+            "help ndoh",
+            "national department of health",
+        ),
+        answer=(
+            "This is the PNG Regulatory Bodies Online Platform for health workforce regulation. "
+            "It supports applicant registration, Nursing Council forms, Medical Board forms, document uploads, "
+            "receipt review, registrar review, public register verification, data-quality checks, duplicate screening, "
+            "reports, and auditable regulatory workflows. It helps the Nursing Council, Medical Board, and the National "
+            "Department of Health move from scattered paper and spreadsheet records toward cleaner, safer, and more "
+            "traceable regulatory data."
+        ),
+        links=(("Nursing Forms", "public_nurse_register"), ("Medical Board Forms", "medical_board_register"), ("Public FAQs", "public_faqs")),
+    ),
+    HelpdeskAnswer(
         title="Create an applicant account",
         keywords=("register account", "create account", "sign up", "new user", "login", "password"),
         answer=(
@@ -127,9 +150,10 @@ DEFAULT_ANSWER = HelpdeskAnswer(
     title="General help",
     keywords=(),
     answer=(
-        "I can help with account registration, Nursing Council forms, Medical Board forms, required documents, "
-        "payments, application status, missing data alerts, and licence renewal. Try asking something like "
-        "'Which form is for full licence?' or 'What documents do I upload?'."
+        "I can explain what the PNG Regulatory Bodies Online Platform is for and help with account registration, "
+        "Nursing Council forms, Medical Board forms, required documents, payments, application status, missing data "
+        "alerts, and licence renewal. Try asking something like 'What does this platform do?', 'Which form is for "
+        "full licence?', or 'What documents do I upload?'."
     ),
     links=(("Nursing Forms", "public_nurse_register"), ("Create Enquiry", "enquiry_create")),
 )
@@ -250,8 +274,10 @@ def maybe_generate_live_helpdesk_response(question: str, local_payload: dict, *,
 
     system_prompt = (
         "You are the public registration AI Helpdesk for a government health regulatory platform. "
-        "Answer only questions about account registration, Nursing Council forms, Medical Board forms, "
-        "documents, payments, application status, missing information alerts, renewals, and contacting a registrar. "
+        "Answer only questions about what the PNG Regulatory Bodies Online Platform is for, how it helps the "
+        "Nursing Council, Medical Board, National Department of Health, applicants, and the public, plus account "
+        "registration, Nursing Council forms, Medical Board forms, documents, payments, application status, "
+        "missing information alerts, renewals, and contacting a registrar. "
         "Do not expose private records, do not claim an application was approved, and do not invent requirements. "
         "Keep Nursing Council and Medical Board pathways separate. If a question is about nurses, midwives, "
         "nurse aides, graduands, NC forms, or ATP, answer as Nursing Council guidance. If it is about doctors, "

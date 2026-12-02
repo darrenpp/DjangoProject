@@ -16,6 +16,7 @@ from apps.workforce.forms import (
     GraduateNurseBatchListForm,
     GraduateNursesChecklistForm,
     GraduateVitaeForm,
+    HealthExtensionOfficerRegistrationForm,
     HealthStudentPublicRegistrationForm,
     MedicalBoardAccreditationChecklistForm,
     MedicalBoardChwRegistrationForm,
@@ -61,6 +62,7 @@ COMMON_IMPORT_COLUMNS = [
 
 MEDICAL_SHEETS = [
     ("MedicalDoctor", "MD1", MedicalDoctorPublicRegistrationForm),
+    ("HealthExtensionOfficer", "HEO1", HealthExtensionOfficerRegistrationForm),
     ("CommunityHealthWorker", "CHW1", ChwPublicRegistrationForm),
     ("MBSP_Specialist", "MBSP", MedicalBoardSpecialistApplicationForm),
     ("MBRN_Renewal", "MBRN", MedicalBoardRenewalRegistrationForm),

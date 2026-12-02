@@ -1,8 +1,10 @@
 from io import BytesIO
 from pathlib import Path
+from datetime import timedelta
 
 from PIL import Image
 from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.models import ContentType
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
@@ -16,9 +18,16 @@ from apps.dashboard.access import (
     is_data_quality_reviewer,
     is_finance_reviewer,
     is_medical_board_staff,
+    is_nursing_council_staff,
 )
 from apps.notifications.models import Notification
-from apps.workforce.models import Application, Cadre, HealthStudent, NursingProfessional
+from apps.workforce.models import (
+    Application,
+    Cadre,
+    HealthStudent,
+    NursingProfessional,
+    ProfessionalProfileUpdateRequest,
+)
 
 from .forms import PublicUserRegistrationForm, StaffUserRegistrationForm
 
@@ -127,6 +136,52 @@ class LoginPageContrastTests(TestCase):
         self.assertNotContains(response, 'Medical Board &amp; Nursing Council')
         self.assertNotContains(response, 'Nursing Council')
         self.assertNotContains(response, 'Create Nursing Council account')
+
+    def test_scoped_staff_sign_in_keeps_nursing_council_branding(self):
+        response = self.client.get(reverse('staff_login'), {'portal': 'nursing'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '<h1>Nursing Council Staff Sign In</h1>')
+        self.assertContains(response, 'Nursing Council staff sign in is for authorised Registrar, Admin, and Reviewer accounts only.')
+        self.assertContains(response, 'auth-page auth-nursing')
+        self.assertContains(response, 'img/nursing-council-logo.jpeg')
+        self.assertContains(response, reverse('nursing_portal_login'))
+
+    def test_scoped_staff_sign_in_keeps_medical_board_branding(self):
+        response = self.client.get(reverse('staff_login'), {'portal': 'medical'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '<h1>Medical Board Staff Sign In</h1>')
+        self.assertContains(response, 'Medical Board staff sign in is for authorised Registrar, Admin, and Reviewer accounts only.')
+        self.assertContains(response, 'auth-page auth-medical')
+        self.assertContains(response, 'img/medical-board-logo.jpeg')
+        self.assertContains(response, reverse('medical_board_portal_login'))
+
+    def test_named_council_and_board_login_paths_lock_the_selected_scope(self):
+        nursing_response = self.client.get(reverse('nursing_portal_login'), {'portal': 'medical'})
+        medical_response = self.client.get(reverse('medical_board_portal_login'), {'portal': 'nursing'})
+        nursing_staff_response = self.client.get(reverse('nursing_staff_login'))
+        medical_staff_response = self.client.get(reverse('medical_board_staff_login'))
+
+        self.assertContains(nursing_response, '<h1>Nursing Council Portal</h1>')
+        self.assertNotContains(nursing_response, '<h1>Medical Board Portal</h1>')
+        self.assertContains(medical_response, '<h1>Medical Board Portal</h1>')
+        self.assertNotContains(medical_response, '<h1>Nursing Council Portal</h1>')
+        self.assertContains(nursing_staff_response, '<h1>Nursing Council Staff Sign In</h1>')
+        self.assertContains(medical_staff_response, '<h1>Medical Board Staff Sign In</h1>')
+
+    def test_portal_selection_offers_scoped_staff_sign_in_with_both_logos(self):
+        response = self.client.get(reverse('portal_home'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Nursing Council Staff Sign In')
+        self.assertContains(response, 'Medical Board Staff Sign In')
+        self.assertContains(response, reverse('nursing_portal_login'))
+        self.assertContains(response, reverse('medical_board_portal_login'))
+        self.assertContains(response, reverse('nursing_staff_login'))
+        self.assertContains(response, reverse('medical_board_staff_login'))
+        self.assertContains(response, 'img/nursing-council-logo.jpeg')
+        self.assertContains(response, 'img/medical-board-logo.jpeg')
 
 
 class BoardLoginTests(TestCase):
@@ -597,6 +652,14 @@ class StaffRegistrationRoleTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, '<select name="staff_group"')
+        for value, label in (
+            ('nursing_council_registrar', 'Nursing Council Registrar'),
+            ('nursing_council_staff', 'Nursing Council Staff'),
+            ('medical_board_registrar', 'Medical Board Registrar'),
+            ('medical_board_staff', 'Medical Board Staff'),
+        ):
+            self.assertContains(response, f'<option value="{value}">{label}</option>')
+        self.assertNotContains(response, 'Registrar / Staff')
         self.assertContains(response, 'All staff requests require Registrar and System Admin approval before login.')
         for item in StaffUserRegistrationForm.staff_access_guide():
             self.assertContains(response, item['label'])
@@ -610,7 +673,25 @@ class StaffRegistrationRoleTests(TestCase):
         self.assertContains(response, reverse('public_nursing_register_search_root'))
         self.assertContains(response, reverse('public_medical_board_register_search_root'))
 
-    def test_medical_board_staff_registration_maps_to_medical_registrar_scope(self):
+    def test_staff_register_highlights_invalid_fields(self):
+        get_user_model().objects.create_user(
+            username='duplicate.staff',
+            email='duplicate.staff@gov.pg',
+            password='StrongerPass123!',
+        )
+
+        response = self.client.post(
+            reverse('staff_register'),
+            self._staff_payload('duplicate.staff', 'nursing_council_staff'),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Please correct the highlighted fields below.')
+        self.assertContains(response, 'name="username"')
+        self.assertContains(response, 'is-invalid')
+        self.assertContains(response, 'A user with that username already exists.')
+
+    def test_medical_board_staff_registration_maps_to_limited_medical_scope(self):
         response = self.client.post(
             reverse('staff_register'),
             self._staff_payload('medical.staff.registration', 'medical_board_staff'),
@@ -618,11 +699,120 @@ class StaffRegistrationRoleTests(TestCase):
 
         self.assertRedirects(response, reverse('staff_login'))
         user = get_user_model().objects.get(username='medical.staff.registration')
-        self.assertEqual(user.role, 'registrar')
+        self.assertEqual(user.role, 'reviewer')
         self.assertEqual(user.department, 'Medical Board')
-        self.assertEqual(user.job_title, 'Medical Board Registrar / Staff')
+        self.assertEqual(user.job_title, 'Medical Board Staff')
         self._assert_pending_staff_login(user)
         self.assertTrue(is_medical_board_staff(user))
+
+    def test_each_office_staff_selection_has_no_registrar_authority_after_login_approval(self):
+        from .staff_approval import can_registrar_approve_staff_account
+
+        for group, office, own_scope, other_scope in (
+            ('nursing_council_staff', 'Nursing Council', is_nursing_council_staff, is_medical_board_staff),
+            ('medical_board_staff', 'Medical Board', is_medical_board_staff, is_nursing_council_staff),
+        ):
+            with self.subTest(group=group):
+                response = self.client.post(reverse('staff_register'), self._staff_payload(group, group))
+                self.assertRedirects(response, reverse('staff_login'))
+                user = get_user_model().objects.get(username=group)
+                self.assertEqual(user.role, 'reviewer')
+                self.assertEqual(user.department, office)
+                self.assertEqual(user.job_title, f'{office} Staff')
+                self._assert_pending_staff_login(user)
+                self.assertTrue(own_scope(user))
+                self.assertFalse(other_scope(user))
+                user.role_approved = True
+                user.system_admin_approved = True
+                user.save()
+                user.refresh_from_db()
+                self.assertTrue(user.has_required_staff_login_approvals())
+                self.assertFalse(user.operations_approved)
+                self.assertFalse(can_manage_regulatory_operations(user))
+                target = get_user_model()(role='reviewer', department=office, role_approved=False)
+                self.assertFalse(can_registrar_approve_staff_account(user, target))
+
+    def test_registrar_selections_preserve_each_office_and_require_approval(self):
+        for group, office in (
+            ('nursing_council_registrar', 'Nursing Council'),
+            ('medical_board_registrar', 'Medical Board'),
+        ):
+            with self.subTest(group=group):
+                response = self.client.post(reverse('staff_register'), self._staff_payload(group, group))
+                self.assertRedirects(response, reverse('staff_login'))
+                user = get_user_model().objects.get(username=group)
+                self.assertEqual(user.role, 'registrar')
+                self.assertEqual(user.department, office)
+                self.assertEqual(user.job_title, f'{office} Registrar')
+                self._assert_pending_staff_login(user)
+
+    def test_staff_registration_requires_explicit_role_selection(self):
+        for choice in ('', 'invalid_group'):
+            with self.subTest(choice=choice):
+                response = self.client.post(reverse('staff_register'), self._staff_payload('no.role', choice))
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('staff_group', response.context['form'].errors)
+                self.assertFalse(get_user_model().objects.filter(username='no.role').exists())
+
+    def test_staff_department_cannot_override_selected_office(self):
+        for group, department in (
+            ('nursing_council_staff', 'Medical Board'),
+            ('medical_board_staff', 'Nursing Council'),
+            ('nursing_council_registrar', 'Medical Board and Nursing Council'),
+            ('medical_board_registrar', 'Health'),
+        ):
+            with self.subTest(group=group):
+                response = self.client.post(
+                    reverse('staff_register'),
+                    self._staff_payload('wrong.office', group, department=department),
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('department', response.context['form'].errors)
+                self.assertFalse(get_user_model().objects.filter(username='wrong.office').exists())
+
+    def test_legacy_explicit_registrar_request_remains_a_registrar_request(self):
+        payload = self._staff_payload('legacy.registrar', 'unused')
+        del payload['staff_group']
+        payload['role'] = 'registrar'
+        response = self.client.post(reverse('staff_register'), payload)
+        self.assertRedirects(response, reverse('staff_login'))
+        user = get_user_model().objects.get(username='legacy.registrar')
+        self.assertEqual(user.role, 'registrar')
+        self.assertEqual(user.job_title, 'Nursing Council Registrar')
+        self._assert_pending_staff_login(user)
+
+    def test_staff_scope_uses_approved_department_not_personal_profile_keywords(self):
+        user_model = get_user_model()
+        ambiguous_staff = user_model.objects.create_user(
+            username='medical.doctor.keyword',
+            email='medical.doctor@example.test',
+            password='StrongerPass123!',
+            role='registrar',
+            department='Health',
+            job_title='Medical Doctor Liaison',
+            employee_details='Supports CHW and Medical Board correspondence.',
+        )
+        medical_staff = user_model.objects.create_user(
+            username='medical.board.assigned',
+            email='medical.board.assigned@example.test',
+            password='StrongerPass123!',
+            role='registrar',
+            department='Medical Board Review Office',
+        )
+        nursing_staff = user_model.objects.create_user(
+            username='nursing.council.assigned',
+            email='nursing.council.assigned@example.test',
+            password='StrongerPass123!',
+            role='registrar',
+            department='Nursing Council',
+        )
+
+        self.assertFalse(is_medical_board_staff(ambiguous_staff))
+        self.assertFalse(is_nursing_council_staff(ambiguous_staff))
+        self.assertTrue(is_medical_board_staff(medical_staff))
+        self.assertFalse(is_nursing_council_staff(medical_staff))
+        self.assertTrue(is_nursing_council_staff(nursing_staff))
+        self.assertFalse(is_medical_board_staff(nursing_staff))
 
     def test_medical_board_staff_registration_notifies_medical_registrar_and_system_admin(self):
         user_model = get_user_model()
@@ -659,7 +849,7 @@ class StaffRegistrationRoleTests(TestCase):
         self.assertTrue(Notification.objects.filter(user=system_admin, subject=subject).exists())
         self.assertFalse(Notification.objects.filter(user=nursing_registrar, subject=subject).exists())
         notification = Notification.objects.get(user=medical_registrar, subject=subject)
-        self.assertIn('Medical Board Registrar / Staff access', notification.message)
+        self.assertIn('Medical Board Staff access', notification.message)
         self.assertIn(pending_user.department, notification.message)
         self._assert_pending_staff_login(pending_user)
 
@@ -747,6 +937,22 @@ class StaffRegistrationRoleTests(TestCase):
         user.refresh_from_db()
         self.assertTrue(user.is_staff)
         self.assertTrue(user.has_required_staff_login_approvals())
+
+    def test_staff_login_ignores_accidental_identifier_whitespace(self):
+        user = get_user_model().objects.create_user(
+            username='medical_registrar',
+            password='StrongStaffPass123!',
+            role='registrar',
+            department='Medical Board',
+        )
+
+        response = self.client.post(
+            reverse('staff_login'),
+            {'username': '  medical_registrar  ', 'password': 'StrongStaffPass123!'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('_auth_user_id', self.client.session)
 
     def test_medical_registrar_and_system_admin_can_approve_staff_account_from_inbox(self):
         user_model = get_user_model()
@@ -937,6 +1143,13 @@ class ProfileRoleAccessTests(TestCase):
             role='registrar',
             department='Nursing Council',
         )
+        self.medical_registrar = self.user_model.objects.create_user(
+            username='medical.registrar',
+            email='registrar@medical.gov.pg',
+            password='StrongPass123!',
+            role='registrar',
+            department='Medical Board',
+        )
         self.nursing_reviewer = self.user_model.objects.create_user(
             username='nurse_reviewer',
             email='reviewer@nursing.gov.pg',
@@ -984,7 +1197,17 @@ class ProfileRoleAccessTests(TestCase):
         self.assertContains(response, 'Reviewer - Nursing Council')
         self.assertContains(response, 'Limited Role-Based Access')
         self.assertContains(response, 'Nursing Council Operations or Medical Board Operations command buttons')
-        self.assertContains(response, 'Request Registrar/System Admin Approval')
+        self.assertContains(response, 'Request Data Entry Access')
+
+    def test_medical_registrar_profile_shows_pha_statistics_report_button(self):
+        self.client.force_login(self.medical_registrar)
+
+        response = self.client.get(reverse('user_profile'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Medical Board Reports')
+        self.assertContains(response, 'Generate PHA Statistics Report')
+        self.assertContains(response, reverse('export_monthly_analytics_pdf') + '?office=medical')
 
     def test_profile_settings_query_opens_hidden_settings_modal(self):
         self.client.force_login(self.nurse_user)
@@ -995,6 +1218,117 @@ class ProfileRoleAccessTests(TestCase):
         self.assertContains(response, 'profileSettingsModal')
         self.assertContains(response, 'new window.bootstrap.Modal(modalNode).show()')
 
+    def test_profile_photo_is_served_only_to_the_signed_in_owner(self):
+        self.nurse_user.profile_image = make_image_file('private-profile.png')
+        self.nurse_user.save(update_fields=['profile_image'])
+
+        self.client.force_login(self.nurse_user)
+        response = self.client.get(reverse('user_profile_image'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Cache-Control'], 'private, no-store, max-age=0')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+
+        self.client.logout()
+        response = self.client.get(reverse('user_profile_image'))
+        self.assertEqual(response.status_code, 302)
+
+    def test_linked_practitioner_profile_shows_private_passport_tracking_alerts_and_updates(self):
+        nurse = NursingProfessional.objects.create(
+            first_name='Clinical',
+            last_name='Nurse',
+            registration_no='NC-PROFILE-PASSPORT-1',
+            license_expiry_date=timezone.localdate() + timedelta(days=21),
+        )
+        nurse_content_type = ContentType.objects.get_for_model(nurse)
+        self.nurse_user.professional_content_type = nurse_content_type
+        self.nurse_user.professional_object_id = nurse.pk
+        self.nurse_user.professional_record_status = 'linked'
+        self.nurse_user.save(update_fields=[
+            'professional_content_type',
+            'professional_object_id',
+            'professional_record_status',
+        ])
+        application = Application.objects.create(
+            content_type=nurse_content_type,
+            object_id=nurse.pk,
+            form_code='NC3',
+            status='pending',
+            atp_number='ATP-PROFILE-001',
+        )
+        ProfessionalProfileUpdateRequest.objects.create(
+            content_type=nurse_content_type,
+            object_id=nurse.pk,
+            office_scope='nursing',
+            update_type='workplace',
+            proposed_changes={'workplace_name': 'Port Moresby General Hospital'},
+            requested_by=self.nurse_user,
+        )
+        Notification.objects.create(
+            user=self.nurse_user,
+            subject='Renewal evidence reminder',
+            message='Please check your renewal evidence.',
+        )
+
+        self.client.force_login(self.nurse_user)
+        response = self.client.get(reverse('user_profile'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Licence &amp; ATP Passport')
+        self.assertContains(response, '21 days left')
+        self.assertContains(response, 'Renew before expiry')
+        self.assertContains(response, 'ATP-PROFILE-001')
+        self.assertContains(response, 'Recent Applications &amp; Status')
+        self.assertContains(response, 'NC3 - Renewal of Licence')
+        self.assertContains(response, 'Renewal &amp; Notifications')
+        self.assertContains(response, 'Renewal due soon')
+        self.assertContains(response, 'Request a verified update')
+        self.assertContains(response, reverse('application_detail', args=[application.pk]))
+        self.assertContains(response, 'profilePhotoModal')
+        self.assertContains(response, 'profile-avatar-button')
+        self.assertContains(response, 'data-profile-photo-display')
+        self.assertContains(response, 'Selected photo previewed privately on this device.')
+
+    def test_incomplete_profile_shows_automatic_completion_warning(self):
+        self.client.force_login(self.nurse_user)
+
+        response = self.client.get(reverse('user_profile'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Profile update reminder')
+        self.assertContains(response, 'Your profile is')
+        self.assertContains(response, 'Please update missing information')
+        self.assertContains(response, 'Phone')
+        self.assertContains(response, 'Profile photo')
+        self.assertContains(response, reverse('user_profile') + '?settings=1')
+        self.assertNotContains(response, 'LinkedIn Profile')
+        self.assertNotContains(response, 'Facebook Profile')
+
+    def test_complete_profile_hides_automatic_completion_warning(self):
+        complete_user = self.user_model.objects.create_user(
+            username='complete.profile',
+            email='complete.profile@gov.pg',
+            password='StrongPass123!',
+            role='nurse',
+            first_name='Complete',
+            last_name='Profile',
+            phone='70000002',
+            profile_image=make_image_file('complete-profile.png'),
+            job_title='Registered Nurse',
+            workplace_name='Port Moresby General Hospital',
+            work_status='practicing',
+            professional_bio='Registered nurse supporting patient care and ward coordination.',
+            qualification_summary='Diploma in General Nursing',
+            specialty_area='General Nursing',
+            practice_country='Papua New Guinea',
+        )
+        self.client.force_login(complete_user)
+
+        response = self.client.get(reverse('user_profile'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Profile update reminder')
+        self.assertNotContains(response, 'Complete your professional profile.')
+
     def test_profile_settings_modal_styles_keep_settings_readable(self):
         css_path = Path(__file__).resolve().parents[2] / 'static' / 'css' / 'government-enterprise.css'
         css = css_path.read_text(encoding='utf-8')
@@ -1002,6 +1336,9 @@ class ProfileRoleAccessTests(TestCase):
         self.assertIn('.profile-settings-dialog', css)
         self.assertIn('.profile-settings-overview', css)
         self.assertIn('.profile-photo-upload', css)
+        self.assertIn('.profile-avatar-button', css)
+        self.assertIn('.profile-passport-grid', css)
+        self.assertIn('.profile-photo-modal-image', css)
         self.assertIn('.profile-settings-form .modal-form-footer', css)
         self.assertIn('-webkit-text-fill-color: #0f172a !important;', css)
         self.assertIn('.modal-backdrop', css)
@@ -1048,6 +1385,10 @@ class ProfileRoleAccessTests(TestCase):
         self.assertRedirects(response, reverse('user_profile'))
         self.nurse_user.refresh_from_db()
         self.assertEqual(self.nurse_user.email, 'clinical.nurse.updated@gov.pg')
+        # Forged official identity values are intentionally ignored by the
+        # account settings form and must use the registrar-reviewed path.
+        self.assertEqual(self.nurse_user.first_name, 'Clinical')
+        self.assertEqual(self.nurse_user.last_name, 'Nurse')
         self.assertEqual(self.nurse_user.job_title, 'Senior General Nurse')
         self.assertEqual(self.nurse_user.workplace_name, 'Port Moresby General Hospital')
         self.assertEqual(self.nurse_user.qualification_summary, 'Diploma in General Nursing')
@@ -1160,3 +1501,22 @@ class StaffMFATests(TestCase):
 
         self.assertRedirects(verify_response, reverse('registrar_dashboard'), fetch_redirect_response=False)
         self.assertTrue(SecurityAuditEvent.objects.filter(user=self.registrar, action='MFA_VERIFIED').exists())
+
+    @override_settings(
+        PLATFORM_DEPLOYMENT_MODE='offline_lan',
+        STAFF_MFA_LOCAL_LAN_CODE_DISPLAY=True,
+    )
+    def test_local_lan_mfa_code_is_visible_only_in_the_signed_in_test_session(self):
+        response = self.client.post(
+            reverse('staff_login'),
+            {'username': 'mfa.registrar', 'password': 'StrongPass123!'},
+        )
+
+        self.assertRedirects(response, reverse('staff_mfa_verify'), fetch_redirect_response=False)
+        self.assertEqual(len(mail.outbox), 0)
+        local_code = self.client.session.get('staff_mfa_local_code')
+        self.assertRegex(local_code, r'^\d{6}$')
+
+        verify_page = self.client.get(reverse('staff_mfa_verify'))
+        self.assertContains(verify_page, 'Local offline-LAN test code:')
+        self.assertContains(verify_page, local_code)

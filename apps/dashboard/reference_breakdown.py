@@ -10,107 +10,16 @@ from apps.workforce.services.institution_classification import (
 from apps.workforce.services.reference_normalization import canonical_facility_label
 
 
-PNG_NURSING_SCHOOL_RULES = (
-    {
-        "name": "APIASETS School of Nursing",
-        "ownership": "non_government",
-        "aliases": ("APIASETS", "ASIA PACIFIC INSTITUTE OF APPLIED SOCIAL"),
-    },
-    {
-        "name": "Atoifi Adventist College of Nursing",
-        "ownership": "non_government",
-        "aliases": ("ATOIFI ADVENTIST", "ATOIFI"),
-    },
-    {
-        "name": "Bougainville College of Nursing",
-        "ownership": "government",
-        "aliases": ("BOUGAINVILLE COLLEGE OF NURSING", "BOUGANINVILLE COLLEGE OF NURSING", "ARAWA SCHOOL OF NURSING", "ARAWA SON", "ASON AROB", "AWAWA SON"),
-    },
-    {
-        "name": "Divine Word University School of Nursing",
-        "ownership": "non_government",
-        "aliases": ("DIVINE WORD UNIVERSITY", "DWU SON", "DWU SCHOOL OF NURSING"),
-    },
-    {
-        "name": "East Sepik School of Nursing",
-        "ownership": "government",
-        "aliases": ("EAST SEPIK SCHOOL OF NURSING", "EAST SEPIK SON", "EAST SEPIK COLLEGE OF NURSING"),
-    },
-    {
-        "name": "Enga College of Nursing",
-        "ownership": "government",
-        "aliases": ("ENGA COLLEGE OF NURSING", "ENGA CON", "ENGA SON", "ENGAN CON"),
-    },
-    {
-        "name": "Goroka School of Nursing",
-        "ownership": "government",
-        "aliases": ("GOROKA SCHOOL OF NURSING", "GOROKA SON"),
-    },
-    {
-        "name": "Highlands Regional College of Nursing",
-        "ownership": "needs_review",
-        "aliases": ("HIGHLANDS REGIONAL COLLEGE OF NURSING", "HIGHLANDS REGIONAL CON", "HIGHLANDS REGIONAL COLLEGE", "HIGHLANDS REGINONAL COLLEGE", "HIGHLANDS REGIONAL", "HIGHLAND REGIONAL", "HIGHLANDS COLLEGE OF NURSING", "HIGHLAND COLLEGE OF NURSING"),
-    },
-    {
-        "name": "Kundiawa College of Nursing",
-        "ownership": "government",
-        "aliases": ("KUNDIAWA COLLEGE OF NURSING", "KUNDIAWA"),
-    },
-    {
-        "name": "Lae School of Nursing",
-        "ownership": "government",
-        "aliases": ("LAE SCHOOL OF NURSING", "LAE SON", "LEA SON"),
-    },
-    {
-        "name": "Lutheran School of Nursing",
-        "ownership": "non_government",
-        "aliases": ("LUTHERAN SCHOOL OF NURSING", "LUTHERAN SON", "LUSON", "LUSON", "LUSON"),
-    },
-    {
-        "name": "Madang School of Nursing",
-        "ownership": "government",
-        "aliases": ("MADANG SCHOOL OF NURSING", "MADANG SON"),
-    },
-    {
-        "name": "Mendi School of Nursing",
-        "ownership": "government",
-        "aliases": ("MENDI SCHOOL OF NURSING", "MENDI SON", "MENDI"),
-    },
-    {
-        "name": "Nazarene College of Nursing",
-        "ownership": "non_government",
-        "aliases": ("NAZARENE COLLEGE OF NURSING", "NAZARENE CON", "NAZERENE CON", "NARAZENE CON", "NAZARENE"),
-    },
-    {
-        "name": "Pacific Adventist University School of Nursing",
-        "ownership": "non_government",
-        "aliases": ("PACIFIC ADVENTIST", "PAU"),
-    },
-    {
-        "name": "Sacred Heart School of Nursing, Lemakot",
-        "ownership": "non_government",
-        "aliases": ("SACRED HEART", "LEMAKOT SON", "LEMAKOT SACRED HEART", "SCARED HEART"),
-    },
-    {
-        "name": "St Barnabas School of Nursing",
-        "ownership": "non_government",
-        "aliases": ("ST BARNABAS", "ST BARNBAS", "BARNABAS SON", "ST BANABAS", "ST BARBANAS", "ST BARANABAS"),
-    },
-    {
-        "name": "St Benedict's School of Nursing",
-        "ownership": "non_government",
-        "aliases": ("ST BENEDICT",),
-    },
-    {
-        "name": "St Mary's School of Nursing",
-        "ownership": "non_government",
-        "aliases": ("ST MARY", "ST MAY", "ST. MARY", "ST MARYS", "ST MARY'S"),
-    },
-    {
-        "name": "West New Britain School of Nursing",
-        "ownership": "government",
-        "aliases": ("WEST NEW BRITAIN SCHOOL OF NURSING", "WNB SCHOOL OF NURSING", "WNB SON"),
-    },
+# Recognition and campus identities come from the reviewed supplied list.
+from apps.workforce.services.nursing_school_reference import NURSING_SCHOOLS, match_nursing_school, SOURCE_REFERENCE
+
+PNG_NURSING_SCHOOL_RULES = tuple(
+    {**school, "ownership": "needs_review", "aliases": (school["name"], *school["aliases"])}
+    for school in NURSING_SCHOOLS if school["recognised"]
+)
+PENDING_NURSING_SCHOOL_RULES = tuple(
+    {**school, "ownership": "non_government", "aliases": (school["name"], *school["aliases"])}
+    for school in NURSING_SCHOOLS if not school["recognised"]
 )
 
 OVERSEAS_KEYWORDS = (
@@ -187,10 +96,8 @@ def _matches_any(text, options):
 
 
 def _match_png_nursing_school(normalized_name):
-    for rule in PNG_NURSING_SCHOOL_RULES:
-        if _matches_any(normalized_name, rule["aliases"]):
-            return rule
-    return None
+    school = match_nursing_school(normalized_name)
+    return school if school and school["recognised"] else None
 
 
 def build_reference_breakdown():
@@ -202,6 +109,7 @@ def build_reference_breakdown():
     raw_institution_total = len(institution_rows)
 
     school_matches = defaultdict(list)
+    pending_matches = defaultdict(list)
     national_rows = []
     unmapped_local_rows = []
     overseas_rows = []
@@ -231,6 +139,12 @@ def build_reference_breakdown():
             national_rows.append(name)
             continue
 
+        pending_school = match_nursing_school(name)
+        if pending_school and not pending_school["recognised"]:
+            pending_matches[pending_school["name"]].append(name)
+            national_rows.append(name)
+            continue
+
         if "NATIONAL" in normalized_type or _matches_any(normalized_name, LOCAL_NURSING_HINTS):
             national_rows.append(name)
             unmapped_local_rows.append(name)
@@ -247,8 +161,16 @@ def build_reference_breakdown():
                 "ownership": rule["ownership"],
                 "raw_reference_count": len(matched_rows),
                 "examples": matched_rows[:5],
+                "recognition_status": rule["status"],
+                "higher_education_recognised": True,
             }
         )
+
+    pending_school_rows = [
+        {"name": rule["name"], "ownership": "non_government", "raw_reference_count": len(pending_matches[rule["name"]]),
+         "examples": pending_matches[rule["name"]][:5], "recognition_status": rule["status"], "higher_education_recognised": False}
+        for rule in PENDING_NURSING_SCHOOL_RULES
+    ]
 
     grouped_facility_names = {
         _clean_facility_name(value)
@@ -267,7 +189,7 @@ def build_reference_breakdown():
         "government_nursing_school_count": sum(1 for row in nursing_school_rows if row["ownership"] == "government"),
         "non_government_nursing_school_count": sum(1 for row in nursing_school_rows if row["ownership"] == "non_government"),
         "review_nursing_school_count": sum(1 for row in nursing_school_rows if row["ownership"] == "needs_review"),
-        "mapped_nursing_reference_count": sum(len(rows) for rows in school_matches.values()),
+        "mapped_nursing_reference_count": sum(len(rows) for rows in school_matches.values()) + sum(len(rows) for rows in pending_matches.values()),
         "national_institution_reference_count": len(national_rows),
         "chw_training_reference_count": len(chw_rows),
         "medical_board_chw_training_reference_count": len(chw_rows),
@@ -275,6 +197,9 @@ def build_reference_breakdown():
         "unmapped_local_nursing_reference_count": len(unmapped_local_rows),
         "legacy_institution_reference_count": len(legacy_rows),
         "nursing_school_rows": nursing_school_rows,
+        "private_pending_school_rows": pending_school_rows,
+        "private_pending_school_count": len(pending_school_rows),
+        "nursing_school_source_reference": SOURCE_REFERENCE,
         "national_examples": national_rows[:12],
         "medical_board_chw_training_examples": chw_rows[:12],
         "unmapped_local_examples": unmapped_local_rows[:12],

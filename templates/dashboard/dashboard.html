@@ -23,6 +23,8 @@
         </div>
     </div>
 
+    {% include "dashboard/_scoped_kpis.html" %}
+
     <div class="row g-4">
         {% if dashboard_scope != 'nursing' %}
         <div class="col-md-3 col-sm-6">
@@ -636,8 +638,8 @@
         <a href="{% url 'export_monthly_analytics_excel' %}{% if dashboard_scope == 'medical' %}?office=medical{% elif dashboard_scope == 'nursing' %}?office=nursing{% endif %}" class="btn btn-success me-2" data-progress-link data-download-link data-success-redirect="{% url 'main_dashboard' %}" data-progress-text="Building the Excel analytics workbook with tables and charts.">
             Export Monthly Analytics Excel
         </a>
-        <a href="{% url 'export_monthly_analytics_pdf' %}{% if dashboard_scope == 'medical' %}?office=medical{% elif dashboard_scope == 'nursing' %}?office=nursing{% endif %}" class="btn btn-primary me-2" data-progress-link data-download-link data-success-redirect="{% url 'main_dashboard' %}" data-progress-text="Building the professional monthly analytics PDF report.">
-            Export Monthly Analytics PDF
+        <a href="{% url 'export_monthly_analytics_pdf' %}{% if dashboard_scope == 'medical' %}?office=medical{% elif dashboard_scope == 'nursing' %}?office=nursing{% endif %}" class="btn btn-primary me-2" data-progress-link data-download-link data-success-redirect="{% url 'main_dashboard' %}" data-progress-text="{% if dashboard_scope == 'medical' %}Building the Medical Board PHA statistics PDF report.{% elif dashboard_scope == 'nursing' %}Building the Nursing Council PHA statistics PDF report.{% else %}Building the professional monthly analytics PDF report.{% endif %}">
+            {% if dashboard_scope == 'medical' or dashboard_scope == 'nursing' %}Export PHA Statistics PDF{% else %}Export Monthly Analytics PDF{% endif %}
         </a>
         {% if dashboard_scope == 'medical' %}
         <a href="{% url 'medical_board_portal' %}" class="btn btn-outline-secondary">

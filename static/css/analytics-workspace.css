@@ -1,0 +1,30 @@
+﻿.analytics-shell{--a-ink:#10283d;--a-teal:#007f79;color:var(--a-ink);padding:12px;max-width:1600px;margin:auto}.analytics-hero{background:linear-gradient(120deg,#112b44,#0a4b56);color:white;padding:28px;border-radius:16px;margin-bottom:16px}.analytics-hero p{max-width:850px;color:#d9eeee}.analytics-actions,.analytics-filters,.analytics-tabs{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.analytics-filters{background:white;border:1px solid #d8e4eb;padding:16px;border-radius:12px;margin:14px 0}.analytics-filters label{display:flex;flex-direction:column;font-size:13px;gap:4px}.analytics-filters select,.analytics-filters input{min-width:155px;max-width:260px;padding:8px;border:1px solid #9aadb9;border-radius:6px}.analytics-tabs{padding:10px 0;border-bottom:1px solid #c8d9e3;margin-bottom:18px;align-items:center}.analytics-tabs button{border:0;background:#e7eff4;color:#193d50;padding:10px 14px;border-radius:7px;font-weight:600}.analytics-tabs button[aria-selected=true]{background:#007c77;color:white}.analytics-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));gap:16px}.analytics-card{background:white;border:1px solid #d8e4eb;border-radius:12px;padding:20px;min-width:0}.analytics-card h2{font-size:19px;margin-top:0}.analytics-card .chart-wrap{height:270px;position:relative}.analytics-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-bottom:20px}.analytics-kpi{background:white;border:1px solid #d8e4eb;border-top:4px solid #00867d;border-radius:8px;padding:16px}.analytics-kpi strong{display:block;font-size:28px;color:#006b65}.analytics-kpi small{display:block;color:#4d6071;margin-top:6px}.analytics-table-wrap{overflow:auto;max-height:430px}.analytics-shell table{width:100%;border-collapse:collapse;font-size:14px}.analytics-shell th,.analytics-shell td{padding:9px;text-align:left;border-bottom:1px solid #dce5eb}.analytics-shell caption{text-align:left;font-size:12px;color:#526777}.analytics-link-button{background:none;border:0;color:#006b68;text-decoration:underline;padding:0;text-align:left;cursor:pointer}.analytics-note{background:#edf5f6;border-left:4px solid #008278;padding:12px;margin:12px 0;border-radius:4px}.analytics-error{background:#fff0e9;border-left-color:#b94900}.analytics-offline{background:#fff0c7;border:2px solid #b77d00;padding:14px}.analytics-warning-list{font-size:13px}.analytics-journey>summary{padding:16px;background:#e6eff3;border-radius:8px;cursor:pointer;font-weight:bold}.analytics-map{height:360px}.analytics-shell button:focus-visible,.analytics-shell a:focus-visible{outline:3px solid #dc9200;outline-offset:3px}.analytics-scenario label{display:block;margin:12px 0}.analytics-scenario input{margin-left:12px;width:100px}.analytics-print-only{display:none}@media(max-width:650px){.analytics-shell{padding:2px}.analytics-hero{padding:18px}.analytics-filters label,.analytics-filters input,.analytics-filters select{width:100%;max-width:100%}.analytics-filters{align-items:stretch}.analytics-tabs{gap:6px}.analytics-tabs button{padding:8px;font-size:13px}}@media print{.main-sidebar,.main-header,.analytics-tabs,.analytics-filters,.analytics-actions,.analytics-journey{display:none!important}.analytics-grid{display:block}.analytics-card{break-inside:avoid;margin-bottom:16px}.analytics-print-only{display:block}.analytics-card details{display:block}.analytics-hero{background:white;color:black}}
+/* Office themes apply important foreground rules globally. Keep the dark
+   analytics banner and selected tabs readable without changing other pages. */
+#analytics-workspace .analytics-hero,
+#analytics-workspace .analytics-hero h1 {
+    color: #ffffff !important;
+    -webkit-text-fill-color: currentColor !important;
+}
+#analytics-workspace .analytics-hero p {
+    color: #d9eeee !important;
+    -webkit-text-fill-color: currentColor !important;
+    opacity: 1;
+}
+#analytics-workspace .analytics-hero .btn-light {
+    color: #10283d !important;
+    -webkit-text-fill-color: currentColor !important;
+    background-color: #ffffff;
+}
+#analytics-workspace .analytics-tabs button[aria-selected="true"] {
+    color: #ffffff !important;
+    -webkit-text-fill-color: currentColor !important;
+}
+@media print {
+    #analytics-workspace .analytics-hero,
+    #analytics-workspace .analytics-hero h1,
+    #analytics-workspace .analytics-hero p {
+        color: #10283d !important;
+        -webkit-text-fill-color: currentColor !important;
+    }
+}

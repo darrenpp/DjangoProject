@@ -1,3 +1,5 @@
+import re
+
 from django.db.models import Q
 from django.urls import NoReverseMatch, reverse
 
@@ -9,6 +11,7 @@ from apps.dashboard.access import (
     is_nursing_council_staff,
 )
 from apps.dashboard.registry_archive import active_import_record_queryset
+from apps.dashboard.models import NursingAnalyticsSnapshot, NursingLifecycleFact, NursingPractitionerIndex
 from apps.workforce.models import PracticingLicenseRecord
 
 
@@ -120,6 +123,35 @@ def _normalize_limit(value):
     return max(1, min(limit, MAX_STAFF_AI_RECORD_RESULTS))
 
 
+def _compact_identifier(value):
+    return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+
+
+def _legacy_identifier_variants(value):
+    """Return safe legacy identifier variants such as PRO 7812/PROV-007812."""
+    cleaned = _clean_text(value, max_length=80).upper()
+    compact = _compact_identifier(cleaned)
+    variants = {cleaned}
+    match = re.match(r"^(PROV?|ATP|PG|GD|DGN|BGN|PN|RN|RM|MW|NA)(\d{2,})$", compact)
+    if not match:
+        return {item for item in variants if item}
+    prefix, number = match.groups()
+    prefixes = [prefix]
+    if prefix == "PRO":
+        prefixes.append("PROV")
+    if prefix == "PROV":
+        prefixes.append("PRO")
+    padded = number.zfill(6)
+    for candidate_prefix in dict.fromkeys(prefixes):
+        for candidate_number in dict.fromkeys([number, padded]):
+            variants.update({
+                f"{candidate_prefix} {candidate_number}",
+                f"{candidate_prefix}-{candidate_number}",
+                f"{candidate_prefix}{candidate_number}",
+            })
+    return {item for item in variants if item}
+
+
 def _record_display(record):
     try:
         record_url = reverse(
@@ -162,6 +194,92 @@ def _record_display(record):
     }
 
 
+def _analytics_lifecycle_display(row):
+    return {
+        "id": row.id,
+        "record_url": reverse("nursing_analytics_fact_detail", args=[row.id]),
+        "source_reference": " - ".join(
+            str(part) for part in (row.source_sheet, f"row {row.source_row}" if row.source_row else "") if part
+        ),
+        "full_name": row.full_name,
+        "record_type": row.lifecycle_stage,
+        "record_type_code": "analytics_lifecycle",
+        "target": row.cadre or row.cadre_group or "Nursing Council analytics row",
+        "target_model": "nursing_lifecycle_fact",
+        "registration_no": row.registration_no,
+        "practitioner_number": row.practitioner_no,
+        "record_year": row.cycle_year,
+        "category": row.cadre,
+        "province": row.province,
+        "issued_date": row.event_date.isoformat() if row.event_date else "",
+        "source_file_name": row.source_workbook,
+        "source_kind": "nursing_analytics_snapshot",
+        "source_sheet_name": row.source_sheet,
+        "source_row": row.source_row,
+        "analytics_only": True,
+    }
+
+
+def _analytics_index_display(row):
+    return {
+        "id": row.id,
+        "record_url": reverse("nursing_council_dashboard"),
+        "source_reference": "Nursing practitioner index",
+        "full_name": row.representative_name,
+        "record_type": row.stages_present or "Nursing practitioner index",
+        "record_type_code": "analytics_index",
+        "target": row.latest_cadre or "Nursing Council analytics index",
+        "target_model": "nursing_practitioner_index",
+        "registration_no": row.registration_nos,
+        "practitioner_number": row.practitioner_nos,
+        "record_year": row.latest_year,
+        "category": row.latest_cadre,
+        "province": row.latest_province,
+        "issued_date": "",
+        "source_file_name": getattr(row.snapshot, "source_file_name", ""),
+        "source_kind": "nursing_analytics_snapshot",
+        "source_sheet_name": "",
+        "source_row": None,
+        "analytics_only": True,
+    }
+
+
+def _search_nursing_analytics_records(cleaned_query, bounded_limit):
+    variants = _legacy_identifier_variants(cleaned_query)
+    active_snapshot = NursingAnalyticsSnapshot.objects.filter(is_active=True).first()
+    if not active_snapshot:
+        return []
+    lifecycle_filter = Q(full_name__icontains=cleaned_query)
+    index_filter = Q(representative_name__icontains=cleaned_query)
+    for variant in variants:
+        lifecycle_filter |= (
+            Q(record_id__iexact=variant)
+            | Q(registration_no__iexact=variant)
+            | Q(practitioner_no__iexact=variant)
+            | Q(registration_link_key__iexact=variant)
+        )
+        compact_variant = _compact_identifier(variant)
+        if compact_variant:
+            lifecycle_filter |= Q(record_id__icontains=compact_variant[-6:])
+            index_filter |= Q(registration_nos__icontains=compact_variant[-6:]) | Q(practitioner_nos__icontains=compact_variant[-6:])
+    lifecycle_rows = [
+        _analytics_lifecycle_display(row)
+        for row in NursingLifecycleFact.objects.filter(snapshot=active_snapshot)
+        .filter(lifecycle_filter)
+        .order_by("-cycle_year", "full_name", "id")[:bounded_limit]
+    ]
+    remaining = max(0, bounded_limit - len(lifecycle_rows))
+    index_rows = []
+    if remaining:
+        index_rows = [
+            _analytics_index_display(row)
+            for row in NursingPractitionerIndex.objects.filter(snapshot=active_snapshot)
+            .filter(index_filter)
+            .order_by("-latest_year", "representative_name", "id")[:remaining]
+        ]
+    return lifecycle_rows + index_rows
+
+
 def search_staff_registry_records_for_user(
     user,
     *,
@@ -199,6 +317,7 @@ def search_staff_registry_records_for_user(
     queryset = active_import_record_queryset(queryset, scope=scope)
 
     if cleaned_query:
+        variants = _legacy_identifier_variants(cleaned_query)
         query_filter = (
             Q(full_name__icontains=cleaned_query)
             | Q(registration_no__icontains=cleaned_query)
@@ -210,6 +329,12 @@ def search_staff_registry_records_for_user(
             | Q(institution_name__icontains=cleaned_query)
             | Q(source_sheet_name__icontains=cleaned_query)
         )
+        for variant in variants:
+            query_filter |= (
+                Q(registration_no__iexact=variant)
+                | Q(practitioner_number__iexact=variant)
+                | Q(reference_number__iexact=variant)
+            )
         queryset = queryset.filter(query_filter)
     if normalized_record_type:
         queryset = queryset.filter(record_type=normalized_record_type)
@@ -225,6 +350,9 @@ def search_staff_registry_records_for_user(
         _record_display(record)
         for record in queryset.order_by("-record_year", "full_name", "-id")[:bounded_limit]
     ]
+    analytics_records = []
+    if scope == "nursing" and cleaned_query and not records:
+        analytics_records = _search_nursing_analytics_records(cleaned_query, bounded_limit)
     return {
         "status": "ok",
         "scope": scope,
@@ -237,9 +365,10 @@ def search_staff_registry_records_for_user(
             "province": cleaned_province,
             "limit": bounded_limit,
         },
-        "total_matches": total_matches,
-        "returned": len(records),
-        "records": records,
+        "total_matches": total_matches or len(analytics_records),
+        "returned": len(records or analytics_records),
+        "records": records or analytics_records,
+        "secondary_source": "nursing_analytics_snapshot" if analytics_records else "",
         "redactions": [
             "date_of_birth",
             "contact_details",

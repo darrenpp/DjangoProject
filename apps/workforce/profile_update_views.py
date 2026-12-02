@@ -2,10 +2,11 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
+import mimetypes
 
 from apps.dashboard.access import (
     can_access_staff_domain,
@@ -105,9 +106,22 @@ def professional_profile_update_queue(request):
     if status != "all":
         queryset = queryset.filter(status=status)
 
+    profile_update_requests = list(queryset[:100])
+    for item in profile_update_requests:
+        # A national-ID/passport reference may be needed by the assigned
+        # reviewer, but it does not need to be exposed in full in a queue
+        # table.  Preserve the source JSON and add a presentation-only copy.
+        display_changes = dict(item.proposed_changes or {})
+        national_identifier = str(display_changes.get("national_identifier") or "")
+        if national_identifier:
+            display_changes["national_identifier"] = (
+                f"••••{national_identifier[-4:]}" if len(national_identifier) > 4 else "••••"
+            )
+        item.display_proposed_changes = display_changes
+
     return render(request, "workforce/professional_profile_update_queue.html", {
         "office_scope": scope,
-        "profile_update_requests": queryset[:100],
+        "profile_update_requests": profile_update_requests,
         "selected_status": status,
         "status_choices": [("all", "All"), *ProfessionalProfileUpdateRequest.STATUS_CHOICES],
         "pending_profile_update_count": ProfessionalProfileUpdateRequest.objects.filter(
@@ -115,6 +129,39 @@ def professional_profile_update_queue(request):
             status__in=["submitted", "under_review"],
         ).count(),
     })
+
+
+@login_required
+def professional_profile_update_evidence(request, pk):
+    """Serve evidence through a permission check instead of a public media URL."""
+
+    update_request = get_object_or_404(ProfessionalProfileUpdateRequest, pk=pk)
+    is_requester = update_request.requested_by_id == request.user.pk
+    can_review = (
+        can_manage_regulatory_operations(request.user)
+        and can_access_staff_domain(request.user, update_request.office_scope)
+    )
+    if not is_requester and not can_review:
+        raise Http404("Profile-update evidence not available")
+
+    evidence = update_request.evidence
+    if not evidence or not evidence.name or not evidence.storage.exists(evidence.name):
+        raise Http404("Profile-update evidence not available")
+    try:
+        evidence_file = evidence.open("rb")
+    except (FileNotFoundError, OSError):
+        raise Http404("Profile-update evidence not available")
+
+    content_type, _encoding = mimetypes.guess_type(evidence.name)
+    response = FileResponse(
+        evidence_file,
+        as_attachment=False,
+        content_type=content_type or "application/octet-stream",
+    )
+    response["Cache-Control"] = "private, no-store, max-age=0"
+    response["Pragma"] = "no-cache"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @login_required

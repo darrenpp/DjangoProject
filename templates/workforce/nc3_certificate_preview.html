@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}ATP Certificate Preview{% endblock %}{% block title_label %}ATP Certificate Preview{% endblock %}
+{% block content %}
+<div class="card"><div class="card-header"><h3 class="card-title">ATP Certificate - Registrar Preview</h3></div><div class="card-body">
+<p><strong>{{ certificate.full_name }}</strong> | Registration: {{ certificate.registration_number }} | Valid from {{ certificate.valid_from }} until {{ certificate.valid_until }}.</p>
+<p class="text-muted">Draft only. The permanent ATP number and verification QR code are added when issued.</p>
+<iframe src="{% url 'nc3_certificate_preview_pdf' application.pk %}" title="Draft ATP certificate" style="width:100%;height:850px;border:1px solid #ccd5d1"></iframe>
+<a class="btn btn-outline-primary my-3" href="{% url 'nc3_certificate_prepare' application.pk %}">Edit Certificate Details</a>
+<form method="post" action="{% url 'application_issue_document' application.pk %}" class="border rounded p-3">{% csrf_token %}
+<input type="hidden" name="certificate_draft_version" value="{{ certificate.prepared_at }}">
+<label><input type="checkbox" name="certificate_issue_authorisation" required> I reviewed this preview and authorise final issuance with the Council seal, registrar signature and confirmed validity dates.</label>
+<div class="form-group"><label for="delivery_channel">Delivery</label><select id="delivery_channel" name="delivery_channel" class="form-control"><option value="both">Mailbox and email</option><option value="mailbox">Platform mailbox only</option><option value="email">Direct email only</option></select></div>
+<button type="submit" class="btn btn-success">Issue ATP Certificate</button>
+<a href="{% url 'application_detail' application.pk %}" class="btn btn-outline-secondary">Back to Application</a>
+</form></div></div>{% endblock %}

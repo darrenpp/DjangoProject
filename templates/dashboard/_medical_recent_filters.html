@@ -1,0 +1,24 @@
+<form method="get" action="#{{ section.anchor }}" class="mb-3">
+    {% for name, value in section.hidden_params %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <div class="form-row align-items-end">
+        <div class="col-md-4 mb-2">
+            <label for="{{ section.prefix }}_cadre">Cadre / applicant group</label>
+            <select class="form-control form-control-sm" id="{{ section.prefix }}_cadre" name="{{ section.prefix }}_cadre">
+                <option value="">All cadres and groups</option>
+                {% for value in section.options.cadre %}<option value="{{ value }}" {% if value == section.selected.cadre %}selected{% endif %}>{{ value }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4 mb-2">
+            <label for="{{ section.prefix }}_specialty">Specialty</label>
+            <select class="form-control form-control-sm" id="{{ section.prefix }}_specialty" name="{{ section.prefix }}_specialty">
+                <option value="">All specialties</option>
+                {% for value in section.options.specialty %}<option value="{{ value }}" {% if value == section.selected.specialty %}selected{% endif %}>{{ value }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4 mb-2">
+            <button class="btn btn-sm btn-primary" type="submit">Apply</button>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ section.reset_url }}">View all</a>
+        </div>
+    </div>
+    <p class="small text-muted mb-0">{{ section.page.paginator.count }} results. Newest added first.</p>
+</form>

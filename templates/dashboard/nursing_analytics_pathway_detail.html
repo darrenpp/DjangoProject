@@ -23,6 +23,11 @@
         <div class="alert alert-info mb-0">
             This is a read-only Nursing Council analytics pathway. It links cleansed workbook facts for review and does not change the legal operational registry.
         </div>
+        {% if name_only_identity %}
+            <div class="alert alert-warning mt-3 mb-0">
+                <strong>Manual identity check required.</strong> This source row has low, name-only identity confidence. The pathway is limited to usable exact registration or practitioner identifiers; rows are not joined just because their names match. Placeholder values such as <strong>TBA</strong> are never treated as registration numbers.
+            </div>
+        {% endif %}
     </div>
 </div>
 

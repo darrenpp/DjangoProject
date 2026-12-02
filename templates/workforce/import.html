@@ -28,17 +28,19 @@
                         {% endif %}
                     </div>
                 </div>
-                <form method="post" data-loading-text="{% if import_scope == 'medical' %}Starting the Medical Board CHW workbook import.{% else %}Starting the N-DATA workbook import and aligning all workbook sheets.{% endif %}" data-loading-meta="The status bar stays active while records, snapshots, and statistics tables are created.">
+                <form method="post" data-confirm-submit="{% if import_scope == 'medical' %}Import the default Medical Board workbook now? This will update Medical Board registry records and import batches.{% else %}Import the default N-DATA workbook now? This will update Nursing Council records, snapshots, and import batches.{% endif %}" data-loading-text="{% if import_scope == 'medical' %}Starting the Medical Board CHW workbook import.{% else %}Starting the N-DATA workbook import and aligning all workbook sheets.{% endif %}" data-loading-meta="The status bar stays active while records, snapshots, and statistics tables are created.">
                     {% csrf_token %}
                     <input type="hidden" name="import_mode" value="default_workbook">
+                    <input type="hidden" name="confirmed" value="0">
                     <button type="submit" class="btn btn-primary" {% if not default_workbook_exists %}disabled{% endif %}>
                         <i class="fas fa-database mr-1"></i> Import Default Workbook
                     </button>
                 </form>
                 <hr>
                 <h5 class="mb-3">Upload Workbook or CSV</h5>
-                <form method="post" enctype="multipart/form-data" data-loading-text="Uploading and processing the selected file." data-loading-meta="This indicator remains active while the file is copied, read, and matched against the database.">
+                <form method="post" enctype="multipart/form-data" data-confirm-submit="{% if import_scope == 'medical' %}Import the selected Medical Board workbook now? This will update Medical Board registry records and import batches.{% else %}Import the selected Nursing Council workbook or CSV now? This will update Nursing Council records and import batches.{% endif %}" data-loading-text="Uploading and processing the selected file." data-loading-meta="This indicator remains active while the file is copied, read, and matched against the database.">
                     {% csrf_token %}
+                    <input type="hidden" name="confirmed" value="0">
                     <div class="form-group">
                         <label for="{{ form.file.id_for_label }}">{{ form.file.label }}</label>
                         {{ form.file }}

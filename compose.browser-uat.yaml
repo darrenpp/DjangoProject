@@ -1,0 +1,146 @@
+name: regulatory-browser-uat
+networks:
+  backend:
+    internal: true
+  frontend:
+  tunnel:
+  quick:
+volumes:
+  database:
+  media:
+  private:
+  backups:
+secrets:
+  tls_certificate:
+    file: ./.codex_tmp/browser-uat/tls.crt
+  tls_key:
+    file: ./.codex_tmp/browser-uat/tls.key
+  cloudflare_token:
+    file: ./.codex_tmp/browser-uat/cloudflare-token
+services:
+  browser-db:
+    image: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+    env_file:
+      - path: .env.browser-uat-db
+        format: raw
+    volumes: [database:/var/lib/postgresql/data]
+    networks: [backend]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U regulatory_browser_uat -d regulatory_browser_uat']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  quick-proxy:
+    image: nginx:stable-alpine@sha256:901e593c95dc85f5a729f5765516321366ef4ac401821431d408897e95287d0a
+    profiles: [quick]
+    depends_on:
+      web: {condition: service_healthy}
+    volumes:
+      - ./docker/browser-uat-quick-nginx.conf:/etc/nginx/nginx.conf:ro
+    networks: [frontend, quick]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/health/ready/']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  quick-tunnel:
+    image: cloudflare/cloudflared:latest@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+    profiles: [quick]
+    # The launcher overrides the placeholder with explicit approved tester emails.
+    command: [tunnel, --no-autoupdate, --protocol, http2, --url, 'http://quick-proxy:8080', --allowed-mail, 'nobody@example.invalid']
+    depends_on:
+      quick-proxy: {condition: service_healthy}
+    networks: [quick]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    restart: unless-stopped
+  browser-redis:
+    image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    command: [redis-server, --save, '', --appendonly, 'no']
+    networks: [backend]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+  web:
+    image: regulatory-platform:browser-uat
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.browser-uat
+    env_file:
+      - path: .env.browser-uat
+        format: raw
+    depends_on:
+      browser-db: {condition: service_healthy}
+      browser-redis: {condition: service_healthy}
+    volumes:
+      - media:/app/media
+      - private:/app/private_collections
+      - backups:/app/backups
+    networks: [backend, frontend]
+    command: [gunicorn, NDOH_regulatory_bodies.wsgi:application, '--bind=0.0.0.0:8000', '--workers=2', '--threads=4', '--timeout=120', '--forwarded-allow-ips=*', '--error-logfile=-']
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/health/ready/',headers={'Host':'localhost','X-Forwarded-Proto':'https'}),timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      start_period: 180s
+      retries: 5
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    restart: unless-stopped
+  worker:
+    image: regulatory-platform:browser-uat
+    env_file:
+      - path: .env.browser-uat
+        format: raw
+    depends_on:
+      web: {condition: service_healthy}
+      browser-redis: {condition: service_healthy}
+    volumes:
+      - media:/app/media
+      - private:/app/private_collections
+      - backups:/app/backups
+    networks: [backend, frontend]
+    command: [celery, '-A', NDOH_regulatory_bodies, worker, '--hostname=browser-uat@%h', '--concurrency=2', '--loglevel=WARNING']
+    healthcheck:
+      test: [CMD-SHELL, 'celery -A NDOH_regulatory_bodies inspect ping -d browser-uat@$$HOSTNAME --timeout=5']
+      interval: 30s
+      timeout: 10s
+      start_period: 180s
+      retries: 5
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    restart: unless-stopped
+  proxy:
+    image: nginx:stable-alpine@sha256:901e593c95dc85f5a729f5765516321366ef4ac401821431d408897e95287d0a
+    depends_on:
+      web: {condition: service_healthy}
+    ports: ['127.0.0.1:8443:8443']
+    volumes:
+      - ./docker/browser-uat-nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./.codex_tmp/browser-uat/public-access.conf:/etc/nginx/public-access.conf:ro
+    secrets: [tls_certificate, tls_key]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, --no-check-certificate, 'https://127.0.0.1:8443/health/ready/']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks: [frontend, tunnel]
+    restart: unless-stopped
+  cloudflared:
+    image: cloudflare/cloudflared:latest@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+    profiles: [public]
+    command: [tunnel, --no-autoupdate, --protocol, http2, run, --token-file, /run/secrets/cloudflare_token]
+    secrets: [cloudflare_token]
+    depends_on:
+      proxy: {condition: service_started}
+    networks: [tunnel]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    restart: unless-stopped

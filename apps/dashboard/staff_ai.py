@@ -1,12 +1,14 @@
+from .atp_gender_ai import is_atp_gender_question, atp_gender_answer
+
 from collections import Counter
 from datetime import date
-from difflib import SequenceMatcher
 import re
 
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
-from django.db.models import Count, Q, Subquery
+from django.db.models import Count, Max, Q, Subquery
+from apps.dashboard.review_queries import open_data_quality_reviews
 from django.urls import NoReverseMatch, reverse
 
 from apps.common.models import DuplicateReviewQueue
@@ -42,6 +44,7 @@ from apps.dashboard.registry_archive import (
     archive_assistant_summary,
     current_archive_year,
 )
+from apps.dashboard.reports import build_monthly_analytics_payload
 from apps.dashboard.assistant_scope_context import (
     detect_cross_scope_question,
     nursing_cadre_answer_payload,
@@ -137,6 +140,8 @@ CHAT_SUGGESTIONS = [
 ]
 FOCUSED_CHAT_SUGGESTIONS = {
     "nursing": [
+        "Explain the Nursing Council platform and how it helps NDOH, with sources.",
+        "Can you give an analytic report on the current Nursing Council Scope?",
         "For Nursing Council, list the checks before approving an ATP renewal, with sources.",
         "For Nursing Council, explain the NC1, NC2, and NC3 pathway with sources.",
         "Show the Nursing workforce retirement outlook and facility staffing signals, with sources.",
@@ -147,6 +152,7 @@ FOCUSED_CHAT_SUGGESTIONS = {
         "Prepare a monthly analytics report draft.",
     ],
     "medical": [
+        "Explain the Medical Board platform and how it helps NDOH, with sources.",
         "For Medical Board, list the checks before approving a doctor or CHW application, with sources.",
         "Show Medical Board specialist, accreditation, credential, and clinical-privilege signals, with sources.",
         "How many cardiologists are in Western Province? Include sources.",
@@ -157,6 +163,7 @@ FOCUSED_CHAT_SUGGESTIONS = {
         "Prepare a monthly analytics report draft.",
     ],
     "all": [
+        "Explain the full regulatory platform and how it helps NDOH, with sources.",
         "For Nursing Council, list the checks before approving an ATP renewal, with sources.",
         "For Medical Board, list the checks before approving a doctor or CHW application, with sources.",
         "Show Nursing workforce retirement signals with sources.",
@@ -291,6 +298,145 @@ def _find_registry_metric(question_lower, stats):
         if any(token in question_lower for token in tokens):
             return label, dict(stats["registry_rows"]).get(label)
     return None, None
+
+
+def _format_staff_count(value):
+    try:
+        return f"{int(value):,}"
+    except (TypeError, ValueError):
+        return str(value or "0")
+
+
+def _top_analytics_row(rows, label_key="label", count_key="count"):
+    clean_rows = [row for row in rows or [] if int(row.get(count_key, 0) or 0) > 0]
+    if not clean_rows:
+        return None
+    return sorted(
+        clean_rows,
+        key=lambda row: (-int(row.get(count_key, 0) or 0), str(row.get(label_key, ""))),
+    )[0]
+
+
+def _question_requests_nursing_scope_analytics_report(question_lower, scope):
+    has_nursing_scope = any(
+        token in question_lower
+        for token in (
+            "nursing council",
+            "nursing scope",
+            "nursing council scope",
+            "nurse scope",
+            "nursing analytics",
+        )
+    ) or (scope == "nursing" and "current scope" in question_lower)
+    has_analytics_intent = any(
+        token in question_lower
+        for token in (
+            "analytic report",
+            "analytical report",
+            "analytics report",
+            "analytics",
+            "statistics report",
+            "statistic report",
+            "pha statistic",
+            "pha report",
+            "current nursing council scope",
+        )
+    )
+    return has_nursing_scope and has_analytics_intent
+
+
+def _nursing_scope_analytics_report_answer(context):
+    payload = build_monthly_analytics_payload("nursing")
+    data = payload["nursing"]
+    pha_statistics = data.get("pha_statistics") or {}
+    rows = pha_statistics.get("rows", [])
+    known_pha_rows = [row for row in rows if row.get("pha") != "Province not captured / review"]
+    top_pha = known_pha_rows[0] if known_pha_rows else (rows[0] if rows else None)
+    top_age = _top_analytics_row(pha_statistics.get("age_chart_rows", []))
+    top_competency = _top_analytics_row(pha_statistics.get("competency_status_rows", []))
+    top_licence = _top_analytics_row(pha_statistics.get("licence_status_rows", []))
+    top_facility = (pha_statistics.get("facility_rows") or [None])[0]
+    top_institution = (pha_statistics.get("institution_rows") or [None])[0]
+    registry_line = ", ".join(
+        f"{row['label']}: {_format_staff_count(row['current_count'])}"
+        for row in data.get("current_registry_rows", [])
+    ) or "No live Nursing Council registry rows captured."
+    latest_batch = data.get("latest_batch_row") or {}
+    source_line = (
+        f"Latest completed source: {latest_batch.get('source_file_name')} at {latest_batch.get('completed_at') or 'date not captured'}."
+        if latest_batch
+        else "No completed Nursing Council import batch is currently recorded."
+    )
+    top_pha_line = (
+        f"PHA concentration: {top_pha['pha']} has {_format_staff_count(top_pha['total_records'])} activity rows and {_format_staff_count(top_pha['unique_people_count'])} distinct people."
+        if top_pha
+        else "PHA concentration: no Nursing Council PHA rows are captured yet."
+    )
+    top_age_line = (
+        f"Age distribution: {top_age['label']} is the largest captured age band with {_format_staff_count(top_age['count'])} rows."
+        if top_age
+        else "Age distribution: no date-of-birth data is captured for graphing yet."
+    )
+    top_facility_line = (
+        f"Facility breakdown: {top_facility['facility']} in {top_facility['pha']} has {_format_staff_count(top_facility['worker_count'])} distinct worker keys from {_format_staff_count(top_facility['total_records'])} rows."
+        if top_facility
+        else "Facility breakdown: no facility or organisation references are captured yet."
+    )
+    top_institution_line = (
+        f"Training institute: {top_institution['institution']} has {_format_staff_count(top_institution['worker_count'])} people represented."
+        if top_institution
+        else "Training institute: no institute or school references are captured yet."
+    )
+    competency_line = (
+        f"Competency status: {top_competency['label']} is the largest inferred status with {_format_staff_count(top_competency['count'])} rows."
+        if top_competency
+        else "Competency status: no competency lifecycle signal is captured yet."
+    )
+    licence_line = (
+        f"Licence status: {top_licence['label']} is the largest status with {_format_staff_count(top_licence['count'])} rows."
+        if top_licence
+        else "Licence status: no licence lifecycle signal is captured yet."
+    )
+    return {
+        "title": "Nursing Council Scope Analytic Report",
+        "answer": (
+            f"The current Nursing Council scope has {_format_staff_count(data['current_registry_total'])} live registry people "
+            f"and {_format_staff_count(data['total_records'])} Nursing Council imported/licence activity rows in this live platform readout."
+        ),
+        "bullets": [
+            f"Current registry: {registry_line}",
+            top_pha_line,
+            top_age_line,
+            top_facility_line,
+            top_institution_line,
+            competency_line,
+            licence_line,
+            source_line,
+        ],
+        "links": [
+            {"label": "Nursing Council Portal", "url": reverse("nursing_council_portal")},
+            {"label": "Generate PHA Statistics Report", "url": f"{reverse('export_monthly_analytics_pdf')}?office=nursing"},
+            {"label": "Nursing Live Statistics", "url": reverse("nursing_regulatory_alignment")},
+        ],
+        "suggestions": [
+            "Show the Nursing Council PHA facility breakdown",
+            "What Nursing Council data-quality reviews should I clear before reporting?",
+            "Generate the Nursing Council PHA statistics report",
+        ],
+        "sources": [
+            {
+                "label": "Live Nursing Council PHA analytics",
+                "detail": "PracticingLicenseRecord filtered to Nursing Council target models only; Medical Board rows are excluded.",
+                "url": reverse("nursing_council_portal"),
+            },
+            {
+                "label": "Nursing Council report export",
+                "detail": "Single-office Nursing PDF export with PHA, age, facility, institute, competency, and licence breakdowns.",
+                "url": f"{reverse('export_monthly_analytics_pdf')}?office=nursing",
+            },
+        ],
+        "_skip_live_model": True,
+    }
 
 
 def _question_is_source_question(question_lower):
@@ -464,18 +610,7 @@ def _missing_review_queryset(scope):
     if scope == "all":
         return queryset
     if scope == "medical":
-        practicing_content_type = ContentType.objects.get_for_model(PracticingLicenseRecord)
-        practicing_record_ids = PracticingLicenseRecord.objects.filter(
-            batch__source_kind="medical_board_workbook",
-            target_model__in=["medicaldoctor", "communityhealthworker", "other"],
-            record_year__isnull=False,
-            record_year__lte=date.today().year,
-        ).values("id")
-        return queryset.filter(
-            Q(content_type__model__in=MEDICAL_BOARD_PROFESSIONAL_MODELS)
-            | Q(professional_type__in=["Medical Doctor", "Community Health Worker"])
-            | Q(content_type=practicing_content_type, object_id__in=Subquery(practicing_record_ids))
-        )
+        return open_data_quality_reviews('medical').order_by('-missing_count', 'full_name')
     if scope == "nursing":
         practicing_content_type = ContentType.objects.get_for_model(PracticingLicenseRecord)
         practicing_record_ids = PracticingLicenseRecord.objects.filter(
@@ -681,6 +816,12 @@ def _assistant_recommendations(scope, latest_import, missing_reviews, duplicate_
 def build_staff_ai_context(user, detailed=True):
     scope = _staff_scope(user)
     cache_key = f"staff-ai:{user.id}:{scope}:{'detailed' if detailed else 'profile'}"
+    if scope == 'medical':
+        # All workers observe the database change, including status updates made
+        # in another worker or by the reconciliation command.
+        state = open_data_quality_reviews('medical').aggregate(total=Count('pk'), latest=Max('updated_at'))
+        latest = state['latest'].isoformat() if state['latest'] else 'none'
+        cache_key += f":reviews:{state['total']}:{latest}"
     cached = cache.get(cache_key)
     if cached:
         return cached
@@ -746,10 +887,8 @@ def _score_staff_question(question, keywords):
     score = 0.0
     for keyword in keywords:
         keyword_text = keyword.lower()
-        if keyword_text in question:
+        if re.search(r"(?<!\w)" + re.escape(keyword_text) + r"(?!\w)", question):
             score += 3.0 + min(len(keyword_text), 18) / 18
-        else:
-            score += SequenceMatcher(None, question, keyword_text).ratio()
     return score
 
 
@@ -822,8 +961,13 @@ def _question_is_platform_scope_question(question_lower):
         for token in (
             "explain the platform",
             "explain this platform",
+            "explain what the platform is",
+            "explain what this platform is",
+            "can explain what the platform is",
             "what is this platform",
+            "what the platform is",
             "what platform is this",
+            "what this platform is",
             "where am i",
             "which portal am i in",
             "which scope am i in",
@@ -832,6 +976,16 @@ def _question_is_platform_scope_question(question_lower):
             "my current scope",
             "how does this platform work",
             "what does this platform do",
+            "full regulatory system",
+            "regulatory system",
+            "platform functions",
+            "system functions",
+            "how will it help",
+            "how does it help",
+            "help regulatory bodies",
+            "help the regulatory bodies",
+            "help ndoh",
+            "national department of health",
             "tell me about this platform",
             "platform scope",
         )
@@ -1106,6 +1260,7 @@ def _safe_staff_record_lookup_record(record):
         "province": _safe_record_lookup_value(record.get("province"), 100),
         "issued_date": _safe_record_lookup_value(record.get("issued_date"), 20),
         "source_reference": _safe_record_lookup_value(record.get("source_reference"), 180),
+        "analytics_only": bool(record.get("analytics_only")),
     }
 
 
@@ -1198,6 +1353,7 @@ def _staff_record_lookup_answer(user, lookup, scope):
         "total_matches": total_matches,
         "returned": len(safe_records),
         "records": safe_records,
+        "secondary_source": _safe_record_lookup_value(result.get("secondary_source"), 80),
         "redactions": ["date_of_birth", "contact_details", "full_address", "raw_payload", "payment_amounts"],
     }
     if not safe_records:
@@ -1228,20 +1384,33 @@ def _staff_record_lookup_answer(user, lookup, scope):
         if record.get("record_url")
     ]
     record_links.append(("Records Hub", "records_home"))
+    analytics_only = bool(result.get("secondary_source"))
     matching_label = "record" if len(safe_records) == 1 else "records"
     extra_match_note = ""
     if total_matches > len(safe_records):
         extra_match_note = f" Showing the first {len(safe_records)} of {total_matches}; refine with an exact registration number if needed."
+    answer = (
+        f"I found {len(safe_records)} authorised active registry {matching_label} matching '{lookup['query']}' "
+        f"in your {result_scope_label} scope.{extra_match_note}"
+    )
+    if analytics_only:
+        answer = (
+            f"I did not find an active legal registry row for '{lookup['query']}', but I found "
+            f"{len(safe_records)} Nursing Council analytics/import snapshot {matching_label} in your authorised scope. "
+            "Treat this as a data-quality lead, not legal proof of registration."
+        )
+    verification_bullet = "Verify the linked official record and complete the registrar workflow before any decision or change."
+    if analytics_only:
+        verification_bullet = (
+            "Open the analytics/import row, then use the Records Hub or data-quality queue to promote, correct, or reconcile it through the approved workflow."
+        )
     return {
         "title": "Authorised Registry Record Lookup",
-        "answer": (
-            f"I found {len(safe_records)} authorised active registry {matching_label} matching '{lookup['query']}' "
-            f"in your {result_scope_label} scope.{extra_match_note}"
-        ),
+        "answer": answer,
         "bullets": [
             *[_record_lookup_bullet(record) for record in safe_records],
             "The summary is read-only and excludes date of birth, contact details, full addresses, raw import payloads, and payment amounts.",
-            "Verify the linked official record and complete the registrar workflow before any decision or change.",
+            verification_bullet,
         ][:7],
         "links": record_links,
         "suggestions": [
@@ -2080,6 +2249,8 @@ def staff_ai_question_needs_knowledge_search(question):
     question_lower = " ".join(str(question or "").strip().lower().split())
     if not question_lower:
         return False
+    if is_atp_gender_question(question_lower):
+        return False
     # Exact staff record searches are answered from the role-scoped database
     # path below.  They should not wait for RAG or a generation-model round
     # trip, and their record data must never be handed to a model.
@@ -2098,7 +2269,7 @@ def staff_ai_question_needs_knowledge_search(question):
         return False
     if _question_requests_medical_regulation_intelligence(question_lower):
         return False
-    if _question_is_platform_scope_question(question_lower) or _question_is_assistant_intro(question_lower):
+    if _question_is_standards_section(question_lower) or _question_is_platform_scope_question(question_lower) or _question_is_assistant_intro(question_lower):
         return False
     if _question_is_fast_staff_assistant_prompt(question_lower):
         return False
@@ -2121,7 +2292,9 @@ def _assistant_intro_answer(user, context):
         "bullets": [
             f"Current AI mode: {ai_provider.get('label', 'Local assistant')}.",
             rag_detail,
-            "I can explain platform records and workflows, but I do not approve applications, issue licences, merge records, or change data for you.",
+            "I can explain approved platform records and workflows, identify review priorities, and prepare reviewable drafts where the workflow permits.",
+            "I cannot approve applications, issue or renew licences, merge or alter records, process payments, send notifications, or make legal, clinical, or Board decisions.",
+            "I do not disclose dates of birth, contact details, full addresses, payment amounts, raw import data, or cross-office records outside your authorised scope.",
         ],
         "links": _chat_links_for_scope(context["scope"]),
         "suggestions": [
@@ -2137,21 +2310,29 @@ def _platform_scope_answer(user, context):
     scope = context["scope"]
     user_label = _staff_user_label(user)
     ai_provider = context.get("ai_provider") or {}
+    common_bullets = [
+        "It gives registrars and authorised staff one controlled place to manage applications, renewals, register records, receipts, documents, imports, review queues, reports, maps, notifications, and audit evidence.",
+        "It strengthens regulation by separating applicant submission from staff review, registrar approval, number issuing, receipt verification, document checks, duplicate detection, and locked audit history.",
+        "It helps the National Department of Health by turning separate spreadsheets and paper workflows into governed data that can support workforce planning, management reports, compliance monitoring, and safer public verification.",
+        "The assistant is decision support only: it explains the platform, points staff to the correct workflow, and summarises scoped records or aggregate indicators, but it cannot approve, reject, issue licences, process payments, or alter live records.",
+    ]
     if scope == "medical":
         title = "Medical Board Platform Scope"
         answer = (
             f"{user_label}, you are signed in within the Medical Board scope. "
-            "This platform area supports Medical Board staff work for doctors, specialists, CHWs, medical applications, facilities, payments, documents, reviews, and management reporting."
+            "The platform is the regulatory operations system for managing Medical Board registration and professional oversight while keeping Medical Board data separate from Nursing Council data."
         )
         bullets = [
+            "Medical Board scope covers doctors, specialists, Community Health Workers, medical registration, renewals, specialist applications, facility accreditation, training college checks, clinical assurance, receipts, documents, ICMS matters, and Medical Board reporting.",
             "Medical Board records stay separate from Nursing Council nurse, midwife, nurse aide, graduand, ATP, and Nursing Council analytics records.",
-            "Use this assistant for Medical Board workflow guidance, screening priorities, missing-data reviews, duplicate checks, documents, receipts, and reports.",
-            "The assistant can explain where to work, but it cannot approve applications, issue registrations, alter payments, or change live records.",
+            "Use it to check pending Medical Board applications, verify documents and receipts, identify duplicates or missing data, review practitioner/facility records, generate reports, and support public register verification.",
+            *common_bullets,
             f"Current AI mode: {ai_provider.get('label', 'Local assistant')}.",
         ]
         links = [("Medical Board Portal", "medical_board_portal"), ("Medical Staff Workspace", "medical_staff_portal"), ("Review Centre", "review_centre")]
         suggestions = [
-            "Explain the Medical Board workflow",
+            "Explain the Medical Board workflow in detail",
+            "How does this platform help the Medical Board and NDOH?",
             "What should Medical Board staff review first?",
             "Which Medical Board report should I generate?",
         ]
@@ -2159,37 +2340,44 @@ def _platform_scope_answer(user, context):
         title = "All Regulatory Offices Platform Scope"
         answer = (
             f"{user_label}, you are signed in with all-office access. "
-            "This platform connects Nursing Council and Medical Board operations while keeping each office's records, workflows, analytics, and reports separated in the assistant answer."
+            "The platform is the shared regulatory operations system for NDOH regulatory bodies. It connects Nursing Council and Medical Board workflows while keeping each office's records, approvals, analytics, reports, and assistant answers separated by scope."
         )
         bullets = [
             "Nursing Council scope covers nurses, midwives, nurse aides, graduands, provisional-to-full pathways, ATP renewals, Nursing Council analytics, and nursing imports.",
             "Medical Board scope covers doctors, specialists, CHWs, medical facilities, medical applications, Medical Board receipts, documents, and reports.",
             "Board governance remains a separate Nursing Council Board portal and does not expose operational applicant or registry records.",
+            *common_bullets,
+            "For NDOH leadership, the platform supports national oversight by producing cleaner workforce totals, trend reports, facility and institution maps, public verification, and auditable evidence for management decisions.",
             f"Current AI mode: {ai_provider.get('label', 'Local assistant')}.",
         ]
         links = [("Nursing Council Portal", "nursing_council_portal"), ("Medical Board Portal", "medical_board_portal"), ("Review Centre", "review_centre")]
         suggestions = [
-            "Explain Nursing Council scope",
-            "Explain Medical Board scope",
+            "Explain the full regulatory system",
+            "Explain Nursing Council scope in detail",
+            "Explain Medical Board scope in detail",
             "How are office records separated?",
         ]
     else:
         title = "Nursing Council Platform Scope"
         answer = (
             f"{user_label}, you are signed in within the Nursing Council scope. "
-            "This platform area supports Nursing Council work for register verification, provisional-to-full pathways, ATP renewals, nursing practitioners, recognised schools, imports, data quality, standards, and reporting."
+            "The platform is the regulatory operations system for managing Nursing Council registration, licensing, ATP renewal, workforce data, and public-protection workflows while keeping Nursing Council data separate from Medical Board data."
         )
         bullets = [
+            "Nursing Council scope covers registered nurses, midwives, nurse aides, graduands, recognised schools, provisional licence applications, full licence applications, ATP renewals, practitioner numbers, registration numbers, receipts, documents, imports, data quality, and Nursing Council reports.",
             "Nursing Council records stay separate from Medical Board doctor, specialist, CHW, facility, and medical application records.",
-            "Use this assistant for Nursing Council workflow guidance, screening priorities, missing-data reviews, duplicate checks, imports, analytics, documents, receipts, and reports.",
+            "Use it to review NC1 provisional applications, NC2 full-licence applications, NC3 ATP renewals, supporting documents, receipts, identity-risk flags, duplicate warnings, imported workbook records, and missing-data reviews.",
+            "It also supports Nursing Council analytics, cadre and facility reporting, public register verification, offline facility/institution mapping, lapsed renewal review, and management-ready reports.",
             "Nursing Council Board governance is a separate board portal and does not expose operational applicant or registry records to board users.",
+            *common_bullets,
             f"Current AI mode: {ai_provider.get('label', 'Local assistant')}.",
         ]
         links = [("Nursing Council Portal", "nursing_council_portal"), ("Nursing Forms", "nursing_forms_portal"), ("Review Centre", "review_centre")]
         suggestions = [
+            "Explain the Nursing Council workflow in detail",
+            "How does this platform help the Nursing Council and NDOH?",
             "Explain NC1, NC2, and NC3",
             "What should Nursing Council staff review first?",
-            "How does ATP renewal fit in this platform?",
         ]
     return {
         "title": title,
@@ -2197,6 +2385,42 @@ def _platform_scope_answer(user, context):
         "bullets": bullets,
         "links": links,
         "suggestions": suggestions,
+        "_skip_live_model": True,
+    }
+
+
+def _question_is_standards_section(question):
+    return bool(re.search(r"\bstandards?\s*(?:and|&)\s*compliance\b|\bstandards?\s+alignment\b", question, re.I))
+
+
+def _standards_section_answer():
+    # Use the same maintained descriptions as the page; do not fetch cross-office
+    # live metrics or present alignment targets as certified compliance.
+    from .platform_standards import (
+        DATA_STANDARD_ROWS, INTEROPERABILITY_ROWS, NHWA_ALIGNMENT_ROWS,
+        PNG_NDOH_STANDARD_ROWS, PNGNC_SITUATIONAL_ANALYSIS_ROWS,
+        PLATFORM_STANDARDS_SUMMARY,
+    )
+
+    bullets = [
+        "Live Governance Metrics: indicators of the available registry evidence and data quality. A count does not certify compliance or grant a licence.",
+        "NHWA Alignment Map: " + "; ".join(f"{row['domain']}: {row['standard']} Priority: {row['priority']}" for row in NHWA_ALIGNMENT_ROWS),
+    ]
+    bullets.extend(f"PNG Department of Health — {row['standard_area']}: {row['expectation']} Platform alignment: {row['platform_alignment']}" for row in PNG_NDOH_STANDARD_ROWS)
+    bullets.extend(f"PNGNC situational analysis — {row['domain']}: {row['platform_action']}" for row in PNGNC_SITUATIONAL_ANALYSIS_ROWS)
+    bullets.extend(f"Data standards — {row['field']}: {row['standard']}" for row in DATA_STANDARD_ROWS)
+    bullets.extend(f"Interoperability blueprint — {row['model']}: {row['role']} {row['implementation']}" for row in INTEROPERABILITY_ROWS)
+    bullets.extend([
+        "Reference Sources: the page lists the policy publications and technical references behind these mappings, including its internal PNGNC reform reference. That nursing-specific material is contextual guidance, not access to Nursing Council records.",
+        "How to use this section: compare the stated expectations with retained evidence, identify gaps, and follow the authorised review workflow. Alignment descriptions and future integration plans are not proof of accreditation, legal compliance, or a working external connection.",
+    ])
+    return {
+        "title": "Standards & Compliance Explained",
+        "answer": "Standards & Compliance explains the platform's policy, data-governance and reporting framework. " + PLATFORM_STANDARDS_SUMMARY['subtitle'] + " " + PLATFORM_STANDARDS_SUMMARY['policy_anchor'] + " The sections are explained below; this answer describes the page and does not expose another office's records.",
+        "bullets": bullets,
+        "links": [("Open Standards & Compliance", "platform_standards_alignment")],
+        "sources": [{"label": "Platform Standards & Compliance", "detail": "Maintained policy alignment, NHWA map, data standards, interoperability blueprint and reference sources shown on the platform page.", "url": reverse("platform_standards_alignment")}],
+        "suggestions": ["Explain the NHWA Alignment Map in Standards & Compliance", "Explain data quality review in my office"],
         "_skip_live_model": True,
     }
 
@@ -2335,6 +2559,15 @@ def _build_local_staff_ai_chat_response(user, question, *, conversation=None, br
             "suggestions": _chat_suggestions_for_scope(scope),
             "_skip_live_model": True,
         }, base_sources)
+
+    if _question_is_standards_section(question_lower):
+        return _standards_section_answer()
+
+    if is_atp_gender_question(question_lower):
+        return _with_sources(atp_gender_answer(cleaned, scope), base_sources)
+
+    if scope in {"all", "nursing"} and _question_requests_nursing_scope_analytics_report(question_lower, scope):
+        return _with_sources(_nursing_scope_analytics_report_answer(context), base_sources)
 
     licence_draft_target = _licence_update_draft_target(question_lower)
     if licence_draft_target:
@@ -2910,6 +3143,15 @@ def _build_local_staff_ai_chat_response(user, question, *, conversation=None, br
     ]
 
     best_title, best_keywords = max(intents, key=lambda item: _score_staff_question(question_lower, item[1]))
+    if not _score_staff_question(question_lower, best_keywords):
+        return {
+            "title": "More Context Needed",
+            "answer": "I could not match that question to a supported platform topic. Please name the page or task and what you want explained so I can answer it accurately.",
+            "bullets": [],
+            "links": [("Open Full Assistant", "staff_ai_assistant")],
+            "suggestions": _chat_suggestions_for_scope(scope),
+            "_skip_live_model": False,
+        }
 
     if best_title == "Screening And Approvals":
         return {

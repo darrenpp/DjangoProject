@@ -21,6 +21,9 @@ from apps.workforce.models import (
     FacilityAccreditation,
     Location,
     MedicalDoctor,
+    MedicalBoardCase,
+    MedicalCaseEvent,
+    MedicalCaseTask,
     ProfessionalDocument,
     Qualification,
 )
@@ -233,8 +236,13 @@ class MedicalBoardIntelligenceTests(TestCase):
         self.assertTrue(resolution["unresolved_geography"])
 
     def test_empty_database_returns_a_safe_zero_context(self):
-        MedicalDoctor.objects.all().delete()
+        # Remove synthetic workflow dependants explicitly; production PROTECT
+        # relationships must continue to prevent deletion of regulatory cases.
+        MedicalCaseEvent.objects.all().delete()
+        MedicalCaseTask.objects.all().delete()
+        MedicalBoardCase.objects.all().delete()
         Application.objects.all().delete()
+        MedicalDoctor.objects.all().delete()
         DisciplinaryCase.objects.all().delete()
         Facility.objects.all().delete()
 

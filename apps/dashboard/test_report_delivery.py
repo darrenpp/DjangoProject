@@ -36,6 +36,48 @@ class GeneratedReportDeliveryTests(TestCase):
             system_admin_approved=True,
         )
 
+    def test_missing_saved_report_file_returns_404(self):
+        artifact = GeneratedReportArtifact.objects.create(
+            report_key='monthly_analytics', scope='all', title='Missing report',
+            filename='missing.pdf', content_type='application/pdf',
+            file='generated_reports/nonexistent.pdf', generated_by=self.admin,
+        )
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse('generated_report_file', args=[artifact.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_cross_office_link_offers_only_the_current_office_report(self):
+        from django.core.files.base import ContentFile
+        nursing_user = get_user_model().objects.create_user(
+            username='report.delivery.nursing.scope', role='registrar',
+            department='Nursing Council', role_approved=True, system_admin_approved=True,
+        )
+        medical = GeneratedReportArtifact.objects.create(
+            report_key='monthly_analytics', scope='medical', title='Private medical report',
+            filename='private-medical.pdf', content_type='application/pdf', generated_by=self.medical_registrar,
+        )
+        medical.file.save('private-medical.pdf', ContentFile(b'%PDF-1.4 medical'))
+        nursing = GeneratedReportArtifact.objects.create(
+            report_key='monthly_analytics', scope='nursing', title='Nursing PHA report',
+            filename='nursing.pdf', content_type='application/pdf', generated_by=nursing_user,
+        )
+        nursing.file.save('nursing.pdf', ContentFile(b'%PDF-1.4 nursing'))
+        self.client.force_login(nursing_user)
+        for name in ['generated_report_detail', 'generated_report_file']:
+            response = self.client.get(reverse(name, args=[medical.pk]))
+            self.assertContains(response, 'not available in your current workspace', status_code=404)
+            self.assertContains(response, reverse('generated_report_detail', args=[nursing.pk]), status_code=404)
+            self.assertNotContains(response, 'Private medical report', status_code=404)
+            self.assertNotContains(response, 'private-medical.pdf', status_code=404)
+            self.assertEqual(response['X-Frame-Options'], 'SAMEORIGIN')
+        response = self.client.get(reverse('generated_report_file', args=[nursing.pk]))
+        self.assertEqual(response.status_code, 200)
+        response.close()
+        self.client.force_login(self.medical_registrar)
+        response = self.client.get(reverse('generated_report_file', args=[medical.pk]))
+        self.assertEqual(response.status_code, 200)
+        response.close()
+
     @patch('apps.dashboard.views._official_report_output')
     def test_approved_ai_report_is_saved_audited_and_opened_from_report_library(self, build_output):
         build_output.return_value = {

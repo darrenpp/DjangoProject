@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}{{ institution }} — Imported List{% endblock %}
+{% block title_label %}Imported Institution List{% endblock %}
+{% block content %}
+<div class="card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+        <div><h3 class="card-title mb-1">{{ institution }}</h3><div class="small text-muted">{{ scope_label }} · {{ batch.source_file_name }} · Imported {{ batch.started_at|date:"d M Y H:i" }} · {{ total }} source records</div></div>
+        <a href="{% url 'imported_institution_lists' %}?scope={{ scope }}" class="btn btn-sm btn-outline-secondary">All institution lists</a>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted">These are source records from this import. Licence approval and current practice status are shown in the individual record.</p>
+        <form method="get" class="form-inline mb-3">
+            <input type="hidden" name="scope" value="{{ scope }}">
+            <input type="hidden" name="institution" value="{{ institution }}">
+            <label for="list-query" class="sr-only">Name, number or qualification</label>
+            <input id="list-query" class="form-control mr-2" type="search" name="q" value="{{ q }}" placeholder="Name, number or qualification">
+            <button class="btn btn-primary" type="submit">Search</button>
+        </form>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered table-striped">
+                <thead><tr><th>Name</th><th>Registration number</th><th>Practitioner number</th><th>Record type</th><th>Qualification</th><th>Source year</th><th>Issued</th><th>Source</th></tr></thead>
+                <tbody>
+                    {% for record in page_obj %}
+                    <tr>
+                        <td><a href="{% url 'record_detail' 'practicinglicenserecord' record.pk %}">{{ record.full_name }}</a></td>
+                        <td>{{ record.registration_no|default:"—" }}</td><td>{{ record.practitioner_number|default:"—" }}</td>
+                        <td>{{ record.get_record_type_display }}</td><td>{{ record.qualification_name|default:"—" }}</td>
+                        <td>{{ record.record_year|default_if_none:"—" }}</td><td>{{ record.issued_date|date:"d M Y"|default:"—" }}</td>
+                        <td>{{ record.source_sheet_name }} · row {{ record.source_row }}</td>
+                    </tr>
+                    {% empty %}<tr><td colspan="8" class="text-muted text-center">No matching records.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include "dashboard/_institution_list_pagination.html" %}
+    </div>
+</div>
+{% endblock %}

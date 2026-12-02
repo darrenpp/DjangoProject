@@ -807,12 +807,15 @@ class CouncilApplicationForm(SectionedFormMixin, forms.Form):
         institute_name = self.cleaned_data.get("institution_attended") or self.cleaned_data.get("institute_name")
         if not institute_name:
             return None
+        from .services.reference_normalization import canonical_institution_label
+        scope = "nursing" if self.professional_model in {HealthStudent, NursingProfessional, Midwife, NurseAide} else "medical"
+        institute_name = canonical_institution_label(institute_name, scope=scope)
         institution_type = classify_training_institution(institute_name)
         institution, created = TrainingInstitution.objects.get_or_create(
             name=institute_name,
             defaults={"type": institution_type},
         )
-        if not created and institution.type != institution_type:
+        if not created and institution.type != institution_type and not institution.source_metadata.get("higher_education_reference"):
             institution.type = institution_type
             institution.save(update_fields=["type"])
         return institution
@@ -1136,7 +1139,67 @@ class MedicalDoctorPublicRegistrationForm(ApplicantMediaRequiredMixin, forms.Mod
         ]
 
 
+class HealthExtensionOfficerRegistrationForm(MedicalDoctorPublicRegistrationForm):
+    form_code = "HEO1"
+    form_title = "Medical Board Health Extension Officer Registration"
+    employment_status = forms.ChoiceField(
+        choices=[("", "---------")] + EMPLOYMENT_STATUS_CHOICES,
+        required=False,
+        label="Employment status",
+    )
+    employer_name = forms.CharField(max_length=255, required=False, label="Employer name")
+    place_of_work = forms.CharField(max_length=255, required=False, label="Place of work / facility")
+    area_of_employment = forms.ChoiceField(
+        choices=[("", "---------")] + AREA_OF_EMPLOYMENT_CHOICES,
+        required=False,
+        label="Area of employment",
+    )
+    duration_of_employment = forms.CharField(max_length=100, required=False, label="Duration of employment")
+    reasons_for_unemployment = forms.CharField(
+        required=False,
+        label="Reason if unemployed",
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+    class Meta(MedicalDoctorPublicRegistrationForm.Meta):
+        fields = MedicalDoctorPublicRegistrationForm.Meta.fields + [
+            "employment_status",
+            "employer_name",
+            "place_of_work",
+            "area_of_employment",
+            "duration_of_employment",
+            "reasons_for_unemployment",
+        ]
+
+    def save(self, commit=True):
+        professional = super().save(commit=False)
+        professional.applicant_type = professional.applicant_type or "national"
+        professional.specialty = professional.specialty or "Health Extension Officer"
+        if commit:
+            professional.save()
+            employment_status = self.cleaned_data.get("employment_status")
+            employer_name = self.cleaned_data.get("employer_name")
+            if employment_status or employer_name or self.cleaned_data.get("place_of_work"):
+                EmploymentRecord.objects.create(
+                    content_type=ContentType.objects.get_for_model(professional),
+                    object_id=professional.pk,
+                    employment_status=employment_status or "",
+                    employer_name=employer_name or "",
+                    place_of_work=self.cleaned_data.get("place_of_work") or "",
+                    area_of_employment=self.cleaned_data.get("area_of_employment") or "",
+                    duration_of_employment=self.cleaned_data.get("duration_of_employment") or "",
+                    reasons_for_unemployment=self.cleaned_data.get("reasons_for_unemployment") or "",
+                )
+            if hasattr(self, "save_m2m"):
+                self.save_m2m()
+        return professional
+
+
 class HealthStudentPublicRegistrationForm(ApplicantMediaRequiredMixin, forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["institution"].queryset = TrainingInstitution.objects.filter(is_active=True)
+
     class Meta:
         model = HealthStudent
         fields = [
@@ -1429,61 +1492,37 @@ class NC1ProvisionalLicenceForm(QualificationFieldsForm):
 
 
 class NC2FullLicenceForm(CouncilApplicationForm):
+    # Keep the internal code so existing routes, evidence and review rules remain linked.
     form_code = "NC2"
-    form_title = "Application for Full Registration and Licence to Practise - PNG"
+    form_title = "NC2b (Revised 2026): Application for Full Registration and Licence to Practise - PNG"
     pathway = "local_nursing_graduate"
-    profession_track = "nursing_midwifery"
+    profession_track = "nursing"
     professional_model = NursingProfessional
     form_sections = [
-        (
-            "Part A: Personal Details",
-            [
-                "provisional_licence_number", "title",
-                "last_name", "first_name", "date_of_birth", "marital_status",
-                "marital_status_other", "nationality", "gender", "full_address",
-                "contact_number", "email_address",
-            ],
-        ),
-        (
-            "Part B: Application Details",
-            ["nursing_categories", "nursing_category_other"],
-        ),
-        (
-            "Part C: Employment Details",
-            [
-                "employment_status", "area_of_employment", "name_of_employer",
-                "occupation", "function_type", "place_of_work", "business_address",
-                "business_number",
-            ],
-        ),
-        (
-            "Part D: Post-Graduate Qualifications",
-            [
-                "qualification_type_1", "program_title_1",
-                "qualification_type_2", "program_title_2",
-                "qualification_type_3", "program_title_3",
-                "pg_date_started", "pg_date_completed", "pg_institution",
-                "training_institution_address", "country",
-            ],
-        ),
-        (
-            "Part E: Declaration",
-            [
-                "paper_application", "declaration_acceptance", "applicant_attestation",
-                "applicant_e_signature", "assessment_date", "oath_witness", "oath_date",
-            ],
-        ),
-        (
-            "Part F: Payment Details",
-            [
-                "official_receipt_number", "amount", "payment_date",
-                "provincial_treasury_office_payment_made",
-            ],
-        ),
+        ("Part A: Personal Details", [
+            "provisional_licence_number", "title", "last_name", "first_name",
+            "date_of_birth", "nationality", "marital_status", "marital_status_other",
+            "gender", "full_address", "contact_number", "province", "email_address",
+        ]),
+        ("Part B: Undergraduate Qualifications", [
+            "qualification_type", "date_started", "date_completed", "institution_attended",
+        ]),
+        ("Part C: Probationary Engagement Details", [
+            "facility_type", "facility_type_other", "facility_name_address",
+            "nurse_in_charge", "supervisor_phone", "supervisor_email",
+        ]),
+        ("Part D: Declaration", [
+            "paper_application", "declaration_acceptance", "applicant_attestation",
+            "applicant_e_signature", "assessment_date", "oath_witness", "oath_date",
+        ]),
+        ("Part E: Payment Details", [
+            "official_receipt_number", "amount", "payment_date",
+            "provincial_treasury_office_payment_made",
+        ]),
     ]
 
     provisional_licence_number = forms.CharField(max_length=100, label="Provisional Registration No.")
-    title = forms.ChoiceField(choices=TITLE_CHOICES)
+    title = forms.ChoiceField(choices=TITLE_CHOICES[:4])
     last_name = forms.CharField(max_length=100, label="Family Name / Surname")
     first_name = forms.CharField(max_length=100, label="First Name")
     date_of_birth = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
@@ -1494,74 +1533,44 @@ class NC2FullLicenceForm(CouncilApplicationForm):
     full_address = forms.CharField(label="Address (in full)", widget=forms.Textarea(attrs={"rows": 3}))
     contact_number = forms.CharField(max_length=50, label="Contact No.")
     email_address = forms.EmailField(label="Email Address")
-    nursing_categories = forms.MultipleChoiceField(
-        label="I wish to apply for FULL REGISTRATION as:",
-        choices=[
-            ("general_nurse", "General Nurse"),
-            ("midwife", "Midwife"),
-            ("maternal_child_health", "Maternal Child Health"),
-            ("acute_care_nurse", "Acute Care Nurse"),
-            ("paediatric_nurse", "Paediatric Nurse"),
-            ("mental_health_nurse", "Mental Health Nurse"),
-            ("nurse_aide", "Nurse Aide"),
-            ("eye_care", "Eye Care"),
-            ("other", "Others (please specify)"),
-        ],
-        widget=forms.CheckboxSelectMultiple,
+    province = forms.CharField(max_length=100, label="Province")
+    qualification_type = forms.ChoiceField(
+        label="Qualification Type",
+        choices=[("diploma", "Diploma General Nursing"), ("bachelor", "Bachelor General Nursing")],
+        widget=forms.RadioSelect,
     )
-    nursing_category_other = forms.CharField(max_length=150, required=False, label="Other nursing category")
-    employment_status = forms.ChoiceField(
-        choices=[
-            ("full_time", "Full Time"),
-            ("part_time", "Part Time"),
-            ("studying", "Studying"),
-        ],
+    date_started = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Date Started")
+    date_completed = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Date Completed")
+    institution_attended = forms.CharField(max_length=255, label="Training Institution")
+    facility_type = forms.ChoiceField(
+        label="Type of Health Services Facility Conducting Competency Assessment",
+        choices=[("government", "Government"), ("catholic_health", "Catholic Health"),
+                 ("private", "Private"), ("church", "Church"), ("ngo", "NGOs"), ("other", "Others (specify)")],
+        widget=forms.RadioSelect,
     )
-    area_of_employment = forms.ChoiceField(
-        label="Area of Employment",
-        choices=[
-            ("government", "Government"),
-            ("private", "Private"),
-            ("church", "Church"),
-            ("ngo", "NGOs"),
-        ],
-    )
-    name_of_employer = forms.CharField(max_length=255, label="Name of Employer")
-    occupation = forms.CharField(max_length=255)
-    function_type = forms.CharField(max_length=255, label="Function Type")
-    place_of_work = forms.CharField(max_length=255, label="Place of Work")
-    business_address = forms.CharField(label="Employer Address", widget=forms.Textarea(attrs={"rows": 2}))
-    business_number = forms.CharField(max_length=50, label="Employer Phone No.")
-
-    qualification_type_1 = forms.CharField(max_length=100, required=False)
-    program_title_1 = forms.CharField(max_length=255, required=False)
-    qualification_type_2 = forms.CharField(max_length=100, required=False)
-    program_title_2 = forms.CharField(max_length=255, required=False)
-    qualification_type_3 = forms.CharField(max_length=100, required=False)
-    program_title_3 = forms.CharField(max_length=255, required=False)
-    pg_date_started = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}), label="Date Started")
-    pg_date_completed = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}), label="Date Completed")
-    pg_institution = forms.CharField(max_length=255, required=False, label="Training Institution")
-    training_institution_address = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}), label="Address")
-    country = forms.CharField(max_length=100, required=False)
+    facility_type_other = forms.CharField(max_length=255, required=False, label="Other facility type (specify)")
+    facility_name_address = forms.CharField(label="Name and Address of Health Facility", widget=forms.Textarea(attrs={"rows": 3}))
+    nurse_in_charge = forms.CharField(max_length=255, label="Name of Nurse in Charge", help_text="Director Nursing / Nurse Manager / Supervisor / Preceptor")
+    supervisor_phone = forms.CharField(max_length=50, label="Nurse in charge: Phone Number")
+    supervisor_email = forms.EmailField(label="Nurse in charge: Email Address")
 
     declaration_acceptance = forms.BooleanField(
         label=(
-            "I certify that the statements in this application are true; that I am of good "
-            "physical and mental health and good moral character; I authorise release of "
+            "I certify that I am the person referred to in this application and that its statements are true to the best of my knowledge and belief; that I am of good "
+            "physical and mental health and good moral character; I will keep the Board informed of criminal charges or physical or mental conditions that may jeopardize nursing care; I have read and completed this application without reservations; I authorise hospitals, institutions, organisations, references, physicians and past or present employers to release "
             "relevant records to the Nursing Council; and I understand false information "
-            "may result in denial, suspension, or revocation of registration."
+            "may result in denial, suspension, or revocation of my licence to practise as a nurse or midwife in PNG."
         ),
     )
     paper_application = forms.FileField(
-        label="Completed and signed paper NC2 application",
-        help_text="Upload the complete signed paper NC2 as one PDF or clear image file for side-by-side review.",
+        label="Completed and signed paper NC2b application",
+        help_text="Upload the complete signed paper NC2b as one PDF or clear image file for side-by-side review.",
         validators=[FileExtensionValidator(["pdf", "png", "jpg", "jpeg", "tif", "tiff"])],
         widget=forms.ClearableFileInput(attrs={"accept": ".pdf,.png,.jpg,.jpeg,.tif,.tiff"}),
     )
     applicant_attestation = forms.BooleanField(
         label=(
-            "I attest that the electronic NC2 entry accurately transcribes the attached "
+            "I attest that the electronic NC2b entry accurately transcribes the attached "
             "signed paper application. The submission time, user account, and verification "
             "reference will be recorded."
         ),
@@ -1585,26 +1594,27 @@ class NC2FullLicenceForm(CouncilApplicationForm):
     )
     oath_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Oath Date")
 
-    official_receipt_number = forms.CharField(max_length=100, required=False)
-    amount = forms.DecimalField(max_digits=10, decimal_places=2, required=False, label="Amount (PGK)")
+    official_receipt_number = forms.CharField(max_length=100, label="Original Yellow Government Treasury Official Receipt No.")
+    amount = forms.DecimalField(max_digits=10, decimal_places=2, initial=Decimal("120.00"), min_value=Decimal("120.00"), max_value=Decimal("120.00"), label="Full payment (PGK 120)", help_text="Original Yellow Government Treasury Official Receipt required.")
     payment_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
     provincial_treasury_office_payment_made = forms.CharField(max_length=255, required=False)
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["declaration_acceptance"].label = self.base_fields["declaration_acceptance"].label
+        self.fields["declaration_acceptance"].help_text = ""
+
     def clean(self):
         cleaned_data = super().clean()
-        categories = set(cleaned_data.get("nursing_categories") or [])
-        if "other" in categories and not cleaned_data.get("nursing_category_other"):
-            self.add_error("nursing_category_other", "Specify the other nursing category.")
         if cleaned_data.get("marital_status") == "other" and not cleaned_data.get("marital_status_other"):
             self.add_error("marital_status_other", "Specify the other marital status.")
-        if "midwife" in categories:
-            self.pathway = "local_midwifery_graduate"
-            self.profession_track = "midwifery"
-            self.professional_model = Midwife
-        else:
-            self.pathway = "local_nursing_graduate"
-            self.profession_track = "nursing"
-            self.professional_model = NursingProfessional
+        if cleaned_data.get("facility_type") == "other" and not cleaned_data.get("facility_type_other"):
+            self.add_error("facility_type_other", "Specify the other facility type.")
+        started, completed = cleaned_data.get("date_started"), cleaned_data.get("date_completed")
+        if started and completed and completed < started:
+            self.add_error("date_completed", "Date completed must be on or after date started.")
+        if cleaned_data.get("qualification_type"):
+            cleaned_data["program_completed"] = dict(self.fields["qualification_type"].choices)[cleaned_data["qualification_type"]]
         return cleaned_data
 
     def save_application(self, professional):
@@ -1639,115 +1649,167 @@ class NC2FullLicenceForm(CouncilApplicationForm):
 
 class NC2FullRegistrationChecklistForm(CouncilApplicationForm):
     form_code = "NC2C"
-    form_title = "Checklist Form for Full Registration"
+    form_title = "Checklist Form for Full Nursing License Application (Revised 2026)"
     pathway = "local_nursing_graduate"
-    profession_track = "nursing_midwifery"
+    profession_track = "nursing"
     professional_model = NursingProfessional
-    form_sections = [
-        (
-            "Applicant Details",
-            [
-                "full_name", "gender", "date_of_birth", "organisation_name",
-                "place_of_work", "postal_address", "checklist_date",
-            ],
-        ),
-        (
-            "Required Documents (arrange in this order)",
-            [
-                "nc2_application_document", "nc6_competency_document",
-                "provisional_registration_certificate",
-                "supervisor_recommendation_letter", "treasury_receipt",
-            ],
-        ),
-        (
-            "Office Use",
-            [
-                "receiving_officer", "received_date", "receiving_officer_signature",
-                "authorised_by_registrar",
-            ],
-        ),
-        ("Applicant Confirmation", ["declaration_acceptance"]),
+    quality_required_fields = set()
+    criteria = [
+        ("nc2_application_document", "1. Application for Full Registration Form NC2", "Oath signed and stamped by a Lawyer or Commissioner for Oaths."),
+        ("nc6_competency_document", "2. Statement of Competency Report NC6", "Comments for each Competency Unit; signed by applicant and supervisor; stamped with official logo."),
+        ("provisional_registration_certificate", "3. Copy of Provisional Registration Certificate", "Certified copy of the original document."),
+        ("supervisor_recommendation_letter", "4. Recommendation letter from Supervisor", "Signed and stamped with official logo."),
+        ("treasury_receipt", "5. Original Treasury official receipt of K120.00", "K50.00 Full Application Fee + K70.00 Authority to Practice (ATP)."),
     ]
-
+    form_sections = [
+        ("Applicant Details", ["full_name", "organisation_name", "place_of_work", "contact_number", "email_address", "checklist_date"]),
+        ("Required Documents (arrange in this order)", [name for document, _label, _help in criteria for name in (document + "_provided", document)]),
+        ("Applicant Confirmation", ["declaration_acceptance"]),
+        ("Official Compliance Check (Council Use Only)", []),
+    ]
     full_name = forms.CharField(max_length=255, label="Full Name of Applicant")
-    gender = forms.ChoiceField(choices=GENDER_CHOICES, label="Sex")
-    date_of_birth = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
     organisation_name = forms.CharField(max_length=255, label="Name of Organisation")
     place_of_work = forms.CharField(max_length=255, label="Place of Work")
-    postal_address = forms.CharField(widget=forms.Textarea(attrs={"rows": 3}), label="Postal Address")
-    checklist_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Checklist Date")
-    nc2_application_document = forms.FileField(
-        label="1. Form NC2 (oath signed and stamped by a Lawyer or Commissioner for Oaths)",
-    )
-    nc6_competency_document = forms.FileField(
-        label="2. Statement of Competency NC6 (comments for every unit; applicant and supervisor signatures; official stamp)",
-    )
-    provisional_registration_certificate = forms.FileField(
-        label="3. Certified copy of the Provisional Registration Certificate",
-    )
-    supervisor_recommendation_letter = forms.FileField(
-        label="4. Supervisor recommendation letter (signed and officially stamped)",
-    )
-    treasury_receipt = forms.FileField(label="5. Original Treasury official receipt (K50)")
-    receiving_officer = forms.CharField(max_length=255, required=False, label="Receiving Officer")
-    received_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}), label="Date")
-    receiving_officer_signature = forms.CharField(max_length=255, required=False, label="Signature")
-    authorised_by_registrar = forms.CharField(max_length=255, required=False, label="Authorised by Registrar")
-    declaration_acceptance = forms.BooleanField(
-        label="I confirm that this checklist is complete and the documents are arranged in the required order.",
-    )
+    contact_number = forms.CharField(max_length=50, label="Phone Number")
+    email_address = forms.EmailField(label="Email Address")
+    checklist_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Date of Submission")
+    declaration_acceptance = forms.BooleanField(label="I confirm that this checklist accurately records the attached documents, arranged in criteria order 1-5, with the completed checklist in front.")
+
+    def add_dynamic_fields(self):
+        for name, label, help_text in self.criteria:
+            self.fields[name + "_provided"] = forms.ChoiceField(
+                label=label, help_text=help_text, choices=[("yes", "Yes"), ("no", "No")], widget=forms.RadioSelect,
+            )
+            self.fields[name] = forms.FileField(
+                required=False, label="Upload: " + label,
+                help_text="Attach the document when Yes is selected. A No response remains subject to Council compliance review.",
+                validators=[FileExtensionValidator(["pdf", "png", "jpg", "jpeg", "tif", "tiff"])],
+                widget=forms.ClearableFileInput(attrs={"accept": ".pdf,.png,.jpg,.jpeg,.tif,.tiff"}),
+            )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["declaration_acceptance"].label = self.base_fields["declaration_acceptance"].label
+
+    def clean(self):
+        cleaned = super().clean()
+        for name, _label, _help in self.criteria:
+            if cleaned.get(name + "_provided") == "yes" and not cleaned.get(name):
+                self.add_error(name, "Upload the document selected as Yes.")
+            if cleaned.get(name + "_provided") == "no" and cleaned.get(name):
+                self.add_error(name + "_provided", "Select Yes for the attached document, or remove the upload.")
+        return cleaned
 
 
-class NC3RenewalLicenceForm(EmploymentFieldsForm):
+class NC3RenewalLicenceForm(CouncilApplicationForm):
     form_code = "NC3"
-    form_title = "Application for Renewal of Licence to Practise"
+    form_title = "NC3 (Revised 2026): Application for Renewal of Licence to Practise"
     pathway = "other"
     profession_track = "nursing_midwifery"
     professional_model = NursingProfessional
+    # Employment fields are conditional; optional postgraduate entries stay optional.
+    quality_required_fields = set()
     form_sections = [
-        ("Part A: Personal Details", ["title", "full_name", "licence_number", "date_of_birth", "marital_status", "nationality", "gender", "contact_number", "email_address"]),
-        ("Part B: Application Details", ["nursing_categories"]),
-        ("Part C: Employment Details", ["employment_status", "area_of_employment", "name_of_employer", "occupation", "function_type", "place_of_work", "business_address", "business_number", "reasons_for_unemployment", "continuing_practice_evidence"]),
-        ("Part D: Post-Graduate Qualifications", ["qualification_type_1", "program_title_1", "pg_date_started_1", "pg_date_completed_1", "pg_institution_1", "country_1"]),
-        ("Part E: Payment Details (Office Use Only)", ["official_receipt_number", "amount", "assessment_date", "officer_receiving", "provincial_treasury_office_payment_made", "atp_number", "stamp", "practitioner_number"]),
-        ("Final Section", ["full_address", "province", "applicant_signature", "assessment_date"]),
+        ("Part A: Personal Details", ["provisional_licence_number", "title", "last_name", "first_name", "date_of_birth", "marital_status", "marital_status_other", "nationality", "gender", "full_address", "contact_number", "email_address", "province"]),
+        ("Part B: Primary Nursing Qualification Details", ["qualification_type", "institution_attended", "year_started", "year_completed"]),
+        ("Part C: Nursing Registration Category (Tick one)", ["registration_category"]),
+        ("Part D: Nursing Speciality Details", ["nursing_specialities", "critical_care_areas", "other_specialities"]),
+        ("Part E: Additional & Post-Graduate Qualifications (e.g. Midwifery)", [name for i in range(1, 4) for name in (f"qualification_type_{i}", f"program_title_{i}", f"pg_date_started_{i}", f"pg_date_completed_{i}", f"pg_institution_{i}", f"country_{i}")]),
+        ("Part F: Employment Details", ["employment_status", "employment_status_other", "reasons_for_unemployment", "area_of_employment", "area_of_employment_other", "name_of_employer", "occupation", "function_type", "place_of_work", "business_address", "business_number"]),
+        ("Part G: Application Submission Details", []),
+        ("Part H: Verification of Payment Details (For Official Council Use ONLY)", ["applicant_signature", "assessment_date", "declaration_acceptance"]),
     ]
+    provisional_licence_number = forms.CharField(max_length=100, label="Provisional Registration No.")
+    title = forms.ChoiceField(choices=[c for c in TITLE_CHOICES if c[0] != "Sr"], widget=forms.RadioSelect)
+    last_name = forms.CharField(max_length=100, label="Family Name / Surname")
+    first_name = forms.CharField(max_length=100, label="First Name")
+    date_of_birth = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
+    marital_status = forms.ChoiceField(choices=MARITAL_STATUS_CHOICES, widget=forms.RadioSelect)
+    marital_status_other = forms.CharField(max_length=100, required=False, label="Other marital status (specify)")
+    nationality = forms.CharField(max_length=100)
+    gender = forms.ChoiceField(choices=GENDER_CHOICES, widget=forms.RadioSelect)
+    full_address = forms.CharField(label="Personal Address (in full)", widget=forms.Textarea(attrs={"rows": 3}))
+    contact_number = forms.CharField(max_length=50, label="Phone No.")
+    email_address = forms.EmailField(label="Email Address")
+    province = forms.CharField(max_length=100)
+    qualification_type = forms.ChoiceField(label="Nursing Qualification", choices=[("bachelor", "Bachelor General Nursing"), ("diploma", "Diploma General Nursing"), ("certificate", "Certificate General Nursing"), ("nursing_aides", "Certificate Nursing Aides")], widget=forms.RadioSelect)
+    institution_attended = forms.CharField(max_length=255, label="Name of Training Institution")
+    year_started = forms.IntegerField(min_value=1900, max_value=date.today().year, label="Year Started")
+    year_completed = forms.IntegerField(min_value=1900, max_value=date.today().year, label="Year Completed")
+    registration_category = forms.ChoiceField(choices=[("registered_nurse", "Registered Nurse"), ("enrolled_nurse", "Enrolled Nurse"), ("nurse_aide", "Nurse Aides")], widget=forms.RadioSelect)
+    nursing_specialities = forms.MultipleChoiceField(required=False, label="Nursing Speciality", choices=[("maternal_child_health", "Maternal Child Health"), ("paediatric_nurse", "Paediatric Nurse"), ("mental_health_nurse", "Mental Health Nurse"), ("critical_care", "Critical care"), ("other", "Others")], widget=forms.CheckboxSelectMultiple)
+    critical_care_areas = forms.MultipleChoiceField(required=False, label="Critical care (tick)", choices=[("er", "ER"), ("icu", "ICU"), ("po", "PO")], widget=forms.CheckboxSelectMultiple)
+    other_specialities = forms.MultipleChoiceField(required=False, label="Other specialities (tick)", choices=[("nursing_management_education", "Nursing Management Education"), ("community_health", "Community Health")], widget=forms.CheckboxSelectMultiple)
+    employment_status = forms.ChoiceField(choices=[("full_time", "Full Time"), ("part_time", "Part Time"), ("studying", "Studying"), ("unemployed", "Unemployed"), ("other", "Others (specify)")], widget=forms.RadioSelect)
+    employment_status_other = forms.CharField(max_length=255, required=False, label="Other employment status (specify)")
+    reasons_for_unemployment = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}), label="Reasons for unemployment")
+    area_of_employment = forms.ChoiceField(required=False, choices=[("", "Select area of employment"), ("government", "Government"), ("private", "Private"), ("church", "Church Health"), ("catholic_health", "Catholic Health"), ("ngo", "NGOs"), ("other", "Others (specify)")], widget=forms.RadioSelect)
+    area_of_employment_other = forms.CharField(max_length=255, required=False, label="Other area of employment (specify)")
+    name_of_employer = forms.CharField(max_length=255, required=False, label="Name of Employer")
+    occupation = forms.CharField(max_length=255, required=False)
+    function_type = forms.MultipleChoiceField(required=False, choices=[("nurse_administrator", "Nurse Administrator"), ("nurse_educator", "Nurse Educator"), ("nurse_clinician", "Nurse Clinician"), ("nurse_public_health", "Nurse Public Health")], widget=forms.CheckboxSelectMultiple)
+    place_of_work = forms.CharField(max_length=255, required=False)
+    business_address = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}))
+    business_number = forms.CharField(max_length=50, required=False, label="Business No.")
+    applicant_signature = forms.CharField(max_length=255, label="Signature of Applicant", help_text="Type the applicant's full legal name.")
+    assessment_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="Applicant Signature Date")
 
-    marital_status = forms.ChoiceField(choices=MARITAL_STATUS_CHOICES)
-    nursing_categories = forms.MultipleChoiceField(choices=NURSING_CATEGORY_CHOICES, widget=forms.CheckboxSelectMultiple)
-    name_of_employer = forms.CharField(max_length=255, required=False)
-    qualification_type_1 = forms.CharField(max_length=100, required=False)
-    program_title_1 = forms.CharField(max_length=255, required=False)
-    pg_date_started_1 = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
-    pg_date_completed_1 = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
-    pg_institution_1 = forms.CharField(max_length=255, required=False)
-    country_1 = forms.CharField(max_length=100, required=False)
-    official_receipt_number = forms.CharField(max_length=100, required=False)
-    amount = forms.DecimalField(max_digits=10, decimal_places=2, required=False)
-    officer_receiving = forms.CharField(max_length=255, required=False)
-    provincial_treasury_office_payment_made = forms.CharField(max_length=255, required=False)
-    atp_number = forms.CharField(max_length=100, required=False)
-    stamp = forms.CharField(max_length=255, required=False)
-    practitioner_number = forms.CharField(max_length=100, required=False)
+    def add_dynamic_fields(self):
+        for i in range(1, 4):
+            for name, label, length in [("qualification_type", "Qualification Type", 100), ("program_title", "Program Title", 255), ("pg_institution", "Institution", 255), ("country", "Country", 100)]:
+                self.fields[f"{name}_{i}"] = forms.CharField(max_length=length, required=False, label=f"{label} {i}")
+            for name, label in [("pg_date_started", "Date Started"), ("pg_date_completed", "Date Completed")]:
+                self.fields[f"{name}_{i}"] = forms.DateField(required=False, label=f"{label} {i}", widget=forms.DateInput(attrs={"type": "date"}))
 
-    def _save_payment(self, application):
-        amount = self.cleaned_data.get("amount")
-        if amount in (None, ""):
-            return
-        Receipt.objects.create(
-            receipt_number="",
-            official_receipt_no=self.cleaned_data.get("official_receipt_number") or None,
-            amount=amount,
-            description=f"NC3 Renewal payment for application {application.pk}",
-            status="pending",
-            payment_method="office",
-            application=application,
-            officer_receiving=self.cleaned_data.get("officer_receiving") or "",
-            provincial_treasury_office=self.cleaned_data.get("provincial_treasury_office_payment_made") or "",
-            atp_number=self.cleaned_data.get("atp_number") or "",
-            payment_stamp=self.cleaned_data.get("stamp") or "",
-            practitioner_number=self.cleaned_data.get("practitioner_number") or "",
-        )
+    def clean(self):
+        cleaned = super().clean()
+        for choice, detail in [("marital_status", "marital_status_other"), ("employment_status", "employment_status_other"), ("area_of_employment", "area_of_employment_other")]:
+            if cleaned.get(choice) == "other" and not cleaned.get(detail):
+                self.add_error(detail, "Specify the other option.")
+        if cleaned.get("employment_status") == "unemployed" and not cleaned.get("reasons_for_unemployment"):
+            self.add_error("reasons_for_unemployment", "Give the reasons for unemployment.")
+        if cleaned.get("year_started") and cleaned.get("year_completed") and cleaned["year_completed"] < cleaned["year_started"]:
+            self.add_error("year_completed", "Year completed must be on or after year started.")
+        for i in range(1, 4):
+            names = [f"{name}_{i}" for name in ("qualification_type", "program_title", "pg_date_started", "pg_date_completed", "pg_institution", "country")]
+            if any(cleaned.get(n) for n in names):
+                for n in names:
+                    if not cleaned.get(n):
+                        self.add_error(n, "Complete this qualification entry or leave the whole entry blank.")
+            started, completed = cleaned.get(f"pg_date_started_{i}"), cleaned.get(f"pg_date_completed_{i}")
+            if started and completed and completed < started:
+                self.add_error(f"pg_date_completed_{i}", "Date completed must be on or after date started.")
+        specialities = cleaned.get("nursing_specialities") or []
+        for parent, child in [("critical_care", "critical_care_areas"), ("other", "other_specialities")]:
+            if parent in specialities and not cleaned.get(child):
+                self.add_error(child, "Select the applicable speciality details.")
+            if cleaned.get(child) and parent not in specialities:
+                self.add_error("nursing_specialities", "Select the matching speciality category above.")
+        if cleaned.get("qualification_type"):
+            cleaned["program_completed"] = dict(self.fields["qualification_type"].choices)[cleaned["qualification_type"]]
+        return cleaned
+
+    def _save_qualification(self, professional):
+        super()._save_qualification(professional)
+        ct = ContentType.objects.get_for_model(professional)
+        Qualification.objects.filter(content_type=ct, object_id=professional.pk, qualification_name=self.cleaned_data["program_completed"]).update(completion_year=self.cleaned_data["year_completed"])
+        for i in range(1, 4):
+            if not self.cleaned_data.get(f"program_title_{i}"):
+                continue
+            Qualification.objects.update_or_create(content_type=ct, object_id=professional.pk, qualification_name=self.cleaned_data[f"program_title_{i}"], defaults={
+                "qualification_type": self.cleaned_data[f"qualification_type_{i}"], "program_completed": self.cleaned_data[f"program_title_{i}"],
+                "date_started": self.cleaned_data[f"pg_date_started_{i}"], "date_completed": self.cleaned_data[f"pg_date_completed_{i}"],
+                "completion_year": self.cleaned_data[f"pg_date_completed_{i}"].year, "institution_name": self.cleaned_data[f"pg_institution_{i}"], "country": self.cleaned_data[f"country_{i}"],
+            })
+
+    def _save_employment(self, professional):
+        # The employment record stores text; the application retains the selected list.
+        selected = self.cleaned_data.get("function_type", [])
+        self.cleaned_data["function_type"] = ", ".join(dict(self.fields["function_type"].choices)[value] for value in selected)
+        try:
+            super()._save_employment(professional)
+        finally:
+            self.cleaned_data["function_type"] = selected
 
 
 class NC4ProvisionalChecklistForm(QualificationFieldsForm):
@@ -2178,19 +2240,21 @@ class MedicalBoardRenewalRegistrationForm(EmploymentFieldsForm):
         return MedicalDoctor
 
 
-class MedicalBoardChwRegistrationForm(QualificationFieldsForm):
+class MedicalBoardChwRegistrationForm(EmploymentFieldsForm):
     form_code = "CHW1"
     form_title = "Medical Board Community Health Worker Registration"
     pathway = "medical_board"
     profession_track = "community_health_worker"
     professional_model = CommunityHealthWorker
+    quality_required_fields = STRICT_REQUIRED_FIELD_NAMES - {"licence_number"}
     form_sections = [
         ("Part A: CHW Details", ["full_name", "registration_no", "community_id", "date_of_birth", "gender", "contact_number", "email_address"]),
         ("Part B: Training Details", ["training_level", "institution_attended", "program_completed", "date_of_completion", "qualification_certificates"]),
         ("Supporting documents", ["id_document_image", "certificate_transcript_attached", "supporting_documents"]),
-        ("Part C: Address and Declaration", ["full_address", "province", "applicant_signature", "assessment_date"]),
+        ("Part C: Employment Details", ["employment_status", "employer_name", "place_of_work", "area_of_employment", "duration_of_employment", "reasons_for_unemployment"]),
+        ("Part D: Address and Declaration", ["full_address", "province", "applicant_signature", "assessment_date"]),
         (
-            "Part D: Payment Details",
+            "Part E: Payment Details",
             [
                 "official_receipt_number", "amount", "payment_date",
                 "provincial_treasury_office_payment_made",

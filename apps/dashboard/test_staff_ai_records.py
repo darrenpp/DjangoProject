@@ -10,7 +10,7 @@ from apps.dashboard.staff_ai import (
     staff_ai_question_needs_knowledge_search,
 )
 from apps.dashboard.staff_ai_record_tools import search_staff_registry_records_for_user
-from apps.dashboard.models import AssistantMessage
+from apps.dashboard.models import AssistantMessage, NursingAnalyticsSnapshot, NursingLifecycleFact
 from apps.workforce.models import DataImportBatch, PracticingLicenseRecord
 
 
@@ -121,6 +121,55 @@ class StaffAIRecordLookupTests(TestCase):
         self.assertFalse(response["model_generated"])
         self.assertEqual(response["record_lookup"]["trigger"], "registration_identifier")
         self.assertEqual(response["record_lookup"]["records"][0]["full_name"], "Mary Kila")
+
+    def test_legacy_pro_identifier_matches_padded_prov_registry_number(self):
+        self.nursing_record.registration_no = "PROV-007812"
+        self.nursing_record.full_name = "Koan Usan"
+        self.nursing_record.record_type = "provisional"
+        self.nursing_record.save(update_fields=["registration_no", "full_name", "record_type"])
+
+        response = build_staff_ai_chat_response(
+            self.nursing_user,
+            "what about PRO 7812",
+            persist=False,
+        )
+
+        self.assertEqual(response["title"], "Authorised Registry Record Lookup")
+        self.assertEqual(response["record_lookup"]["trigger"], "registration_identifier")
+        self.assertEqual(response["record_lookup"]["records"][0]["full_name"], "Koan Usan")
+        self.assertNotEqual(response["title"], "Reports And Briefs")
+
+    def test_missing_active_record_can_return_scoped_analytics_snapshot_lead(self):
+        snapshot = NursingAnalyticsSnapshot.objects.create(
+            source_file_name="nursing-dashboard.xlsx",
+            source_file_hash="staff-ai-analytics-pro-7812",
+            is_active=True,
+            total_sheets=1,
+            processed_sheets=1,
+        )
+        NursingLifecycleFact.objects.create(
+            snapshot=snapshot,
+            record_id="PROV-007812",
+            lifecycle_stage="Provisional Licence",
+            cycle_year=2026,
+            full_name="Koan Usan",
+            registration_no="PROV-007812",
+            cadre="Registered Nurse",
+            source_sheet="PROV REGO",
+            source_row=88,
+        )
+
+        response = build_staff_ai_chat_response(
+            self.nursing_user,
+            "what about PRO 7812",
+            persist=False,
+        )
+
+        self.assertEqual(response["title"], "Authorised Registry Record Lookup")
+        self.assertIn("analytics/import snapshot", response["answer"])
+        self.assertEqual(response["record_lookup"]["secondary_source"], "nursing_analytics_snapshot")
+        self.assertEqual(response["record_lookup"]["records"][0]["full_name"], "Koan Usan")
+        self.assertNotEqual(response["title"], "Reports And Briefs")
 
     def test_fetch_profile_possessive_form_is_treated_as_a_narrow_name_lookup(self):
         response = build_staff_ai_chat_response(

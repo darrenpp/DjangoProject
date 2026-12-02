@@ -1312,6 +1312,50 @@ body.platform-theme .medical-register-shell .btn-danger {
     -webkit-text-fill-color: #ffffff !important;
 }
 
+/* Register Cockpit headers are dark agency surfaces.  Bootstrap outline
+ * buttons inherit the agency's dark accent, which becomes unreadable here.
+ * These controls intentionally use an opaque white action surface with dark,
+ * agency-coloured text, while hover/focus switches to a visible dark action.
+ */
+body.platform-theme .records-cockpit > .card-header .records-cockpit-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+}
+
+body.platform-theme .records-cockpit > .card-header .records-cockpit-action {
+    background: #ffffff !important;
+    border: 1px solid rgba(255, 255, 255, .96) !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .22) !important;
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+    font-weight: 800 !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .records-cockpit > .card-header .records-cockpit-action :where(i, span) {
+    color: var(--identity-accent-deep) !important;
+    -webkit-text-fill-color: var(--identity-accent-deep) !important;
+    opacity: 1 !important;
+}
+
+body.platform-theme .records-cockpit > .card-header .records-cockpit-action:hover,
+body.platform-theme .records-cockpit > .card-header .records-cockpit-action:focus,
+body.platform-theme .records-cockpit > .card-header .records-cockpit-action:active {
+    background: var(--identity-accent-deep) !important;
+    border-color: #ffffff !important;
+    box-shadow: 0 0 0 .2rem rgba(255, 255, 255, .22) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
+body.platform-theme .records-cockpit > .card-header .records-cockpit-action:hover :where(i, span),
+body.platform-theme .records-cockpit > .card-header .records-cockpit-action:focus :where(i, span),
+body.platform-theme .records-cockpit > .card-header .records-cockpit-action:active :where(i, span) {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+}
+
 body.platform-theme :where(a, button, input, select, textarea, [tabindex]):focus-visible {
     outline: 3px solid rgba(var(--identity-accent-rgb), .48) !important;
     outline-offset: 2px;

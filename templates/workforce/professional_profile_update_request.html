@@ -28,6 +28,21 @@
                             {% for error in form.update_type.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                         </div>
 
+                        <div data-profile-fields="identity" class="profile-update-fields">
+                            <h2 class="h6 border-bottom pb-2">Legal identity or registration correction</h2>
+                            <div class="alert alert-warning small">
+                                <strong>Official record protection.</strong> These values do not change your profile immediately. Attach the relevant identity evidence and explain the correction; an authorised registrar must record a verification decision before the official register or your linked account is updated.
+                            </div>
+                            <div class="row">
+                                <div class="col-md-4 form-group"><label>{{ form.legal_first_name.label }}</label>{{ form.legal_first_name }}{{ form.legal_first_name.errors }}</div>
+                                <div class="col-md-4 form-group"><label>{{ form.legal_middle_name.label }}</label>{{ form.legal_middle_name }}{{ form.legal_middle_name.errors }}</div>
+                                <div class="col-md-4 form-group"><label>{{ form.legal_last_name.label }}</label>{{ form.legal_last_name }}{{ form.legal_last_name.errors }}</div>
+                                <div class="col-md-6 form-group"><label>{{ form.corrected_registration_no.label }}</label>{{ form.corrected_registration_no }}{{ form.corrected_registration_no.errors }}</div>
+                                <div class="col-md-6 form-group"><label>{{ form.corrected_applicant_type.label }}</label>{{ form.corrected_applicant_type }}{{ form.corrected_applicant_type.errors }}</div>
+                                <div class="col-md-6 form-group"><label>{{ form.national_identifier.label }}</label>{{ form.national_identifier }}{{ form.national_identifier.errors }}</div>
+                            </div>
+                        </div>
+
                         <div data-profile-fields="contact" class="profile-update-fields">
                             <h2 class="h6 border-bottom pb-2">Contact and location</h2>
                             <div class="row">

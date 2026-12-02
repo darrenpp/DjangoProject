@@ -120,6 +120,7 @@
     <div class="card-body d-flex flex-wrap" style="gap:.55rem;">
         <a class="btn btn-sm btn-outline-primary" href="{% url 'medical_board_portal' %}"><i class="fas fa-gauge-high mr-1"></i>Medical Board Dashboard</a>
         <a class="btn btn-sm btn-outline-primary" href="{% url 'facilities_directory' %}?scope=medical"><i class="fas fa-hospital mr-1"></i>Facilities &amp; Institutions</a>
+        <a class="btn btn-sm btn-danger" href="{% url 'export_monthly_analytics_pdf' %}?office=medical" data-progress-link data-download-link data-success-redirect="{% url 'registrar_dashboard' %}" data-progress-text="Preparing the Medical Board PHA statistics report."><i class="fas fa-file-pdf mr-1"></i>PHA Statistics Report</a>
         <a class="btn btn-sm btn-outline-primary" href="{% url 'medical_board_register' %}"><i class="fas fa-file-medical mr-1"></i>Medical Forms</a>
         <a class="btn btn-sm btn-outline-primary" href="{% url 'workforce_map' %}?office=medical"><i class="fas fa-map-location-dot mr-1"></i>Medical Map</a>
         <a class="btn btn-sm btn-outline-primary" href="#registrar-worker-origin-table"><i class="fas fa-users mr-1"></i>Individual Records</a>
@@ -461,14 +462,29 @@
 {% block extra_js %}
 <script src="{% static 'vendor/axios/axios.min.js' %}"></script>
 <script>
+const registrarImportCommands = new Set([
+    'import_ndata_workbook',
+    'import_workforce_files',
+    'import_medical_board_workbook',
+    'import_medical_board_legacy_workbooks'
+]);
+
 function executeCommand(command, message) {
+    const isImportCommand = registrarImportCommands.has(command);
+    if (isImportCommand && !window.confirm('Import records now? This will update registry records, import batches, and dashboard statistics.')) {
+        return;
+    }
     if (window.showAppLoading) {
         window.showAppLoading('Running staff command', message || 'Please wait while the system processes the requested command.', 'The status bar remains active during imports, exports, and statistics refreshes.');
     }
-    axios.post('{% url "execute_management_command" %}', {
+    const payload = {
         command: command,
         csrfmiddlewaretoken: '{{ csrf_token }}'
-    }, {
+    };
+    if (isImportCommand) {
+        payload.confirmed = '1';
+    }
+    axios.post('{% url "execute_management_command" %}', payload, {
         headers: {'X-CSRFToken': '{{ csrf_token }}'}
     }).then(function (response) {
         const message = response.data && response.data.message ? response.data.message : 'The staff command completed successfully.';

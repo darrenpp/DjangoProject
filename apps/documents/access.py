@@ -6,18 +6,8 @@ from apps.dashboard.access import (
     is_nursing_council_board_member,
     is_nursing_council_staff,
     is_system_admin,
+    staff_office_scope,
 )
-
-
-def _profile_text(user):
-    values = [
-        getattr(user, "department", ""),
-        getattr(user, "username", ""),
-        getattr(user, "first_name", ""),
-        getattr(user, "last_name", ""),
-        getattr(user, "email", ""),
-    ]
-    return " ".join(str(value or "") for value in values).lower()
 
 
 def can_access_document_repository(user):
@@ -43,16 +33,15 @@ def can_manage_document_repository(user):
 def primary_document_scope_for_user(user):
     if is_system_admin(user):
         return ""
+    scope = staff_office_scope(user)
+    if scope:
+        return scope
+    if is_data_quality_reviewer(user):
+        return "general"
     if is_medical_board_staff(user):
         return "medical"
     if is_nursing_council_staff(user):
         return "nursing"
-    if is_data_quality_reviewer(user):
-        profile = _profile_text(user)
-        if "medical" in profile or "doctor" in profile or "chw" in profile:
-            return "medical"
-        if "nursing" in profile or "nurse" in profile:
-            return "nursing"
     return "general"
 
 

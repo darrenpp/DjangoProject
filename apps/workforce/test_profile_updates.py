@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.contrib.contenttypes.models import ContentType
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
@@ -107,6 +108,81 @@ class ProfessionalProfileUpdateTests(TestCase):
         self.assertEqual(self.nurse.province, "Western")
         self.assertEqual(request_obj.status, "approved")
         self.assertIsNotNone(request_obj.applied_at)
+
+    def test_identity_correction_is_evidence_backed_and_only_promoted_after_registrar_note(self):
+        evidence = SimpleUploadedFile("identity.pdf", b"verified identity evidence", content_type="application/pdf")
+        form = ProfessionalProfileUpdateRequestForm(
+            {
+                "update_type": "identity",
+                "legal_first_name": "Corrected",
+                "legal_last_name": "Professional",
+                "corrected_registration_no": "RN-PROFILE-009",
+                "national_identifier": "NID-PROFILE-009",
+                "reason": "Council record uses my previous legal name.",
+            },
+            {"evidence": evidence},
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        request_obj = create_profile_update_request(
+            professional=self.nurse,
+            requested_by=self.nurse_user,
+            form=form,
+        )
+
+        self.nurse.refresh_from_db()
+        self.nurse_user.refresh_from_db()
+        self.assertEqual(self.nurse.first_name, "Nursing")
+        self.assertEqual(self.nurse.registration_no, "RN-PROFILE-001")
+        self.assertEqual(self.nurse_user.first_name, "")
+
+        with self.assertRaisesMessage(ValueError, "registrar verification note"):
+            review_profile_update_request(request_id=request_obj.pk, actor=self.system_admin, approved=True)
+
+        review_profile_update_request(
+            request_id=request_obj.pk,
+            actor=self.system_admin,
+            approved=True,
+            reviewer_note="Passport and Council register checked.",
+        )
+        self.nurse.refresh_from_db()
+        self.nurse_user.refresh_from_db()
+        request_obj.refresh_from_db()
+        self.assertEqual(self.nurse.first_name, "Corrected")
+        self.assertEqual(self.nurse.registration_no, "RN-PROFILE-009")
+        self.assertEqual(self.nurse_user.first_name, "Corrected")
+        self.assertEqual(self.nurse_user.license_number, "RN-PROFILE-009")
+        self.assertEqual(self.nurse_user.national_id, "NID-PROFILE-009")
+        self.assertEqual(request_obj.status, "approved")
+
+    def test_identity_correction_requires_evidence(self):
+        form = ProfessionalProfileUpdateRequestForm({
+            "update_type": "identity",
+            "legal_first_name": "Corrected",
+            "reason": "Legal name correction.",
+        })
+        self.assertFalse(form.is_valid())
+        self.assertIn("evidence", form.errors)
+
+    def test_identity_evidence_uses_a_private_scoped_download_route(self):
+        request_obj = ProfessionalProfileUpdateRequest.objects.create(
+            content_type=ContentType.objects.get_for_model(self.nurse),
+            object_id=self.nurse.pk,
+            office_scope="nursing",
+            update_type="identity",
+            proposed_changes={"national_identifier": "NID-PROFILE-009"},
+            reason="Evidence access check.",
+            evidence=SimpleUploadedFile("identity.pdf", b"identity evidence", content_type="application/pdf"),
+            requested_by=self.nurse_user,
+        )
+
+        self.client.force_login(self.nurse_user)
+        response = self.client.get(reverse("professional_profile_update_evidence", args=[request_obj.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store, max-age=0")
+
+        self.client.force_login(self.medical_registrar)
+        response = self.client.get(reverse("professional_profile_update_evidence", args=[request_obj.pk]))
+        self.assertEqual(response.status_code, 404)
 
     def test_approved_credential_and_clinical_privilege_create_explicit_regulatory_evidence(self):
         credential_form = self._form({

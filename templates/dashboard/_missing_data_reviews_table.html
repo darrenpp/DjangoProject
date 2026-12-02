@@ -1,4 +1,30 @@
 {% if missing_data_review_count %}
+<style>
+    .dq-missing-fields-label {
+        color: #5c6b7a;
+        font-size: .76rem;
+        font-weight: 800;
+        margin-bottom: .25rem;
+        text-transform: uppercase;
+    }
+    .dq-missing-field-chip {
+        background: #fff3cd;
+        border: 1px solid #f1b84b;
+        border-left: 4px solid #b45309;
+        border-radius: 6px;
+        color: #5f370e;
+        display: inline-block;
+        font-weight: 800;
+        line-height: 1.2;
+        margin: 0 .25rem .25rem 0;
+        max-width: 280px;
+        padding: .35rem .5rem;
+        white-space: normal;
+    }
+    .data-quality-review-datatable td:nth-child(6) {
+        min-width: 260px;
+    }
+</style>
 <div class="row mt-4" id="missing-data-reviews">
     <div class="col-12">
         <div class="card card-outline card-warning">
@@ -79,7 +105,7 @@
                             {{ data_quality_total_count|default:missing_data_review_count }} open records,
                             {{ data_quality_live_review_count|default:0 }} live register records,
                             {{ data_quality_import_review_count|default:0 }} imported workbook rows.
-                            Review rows below are sorted by source year and most recent source date.
+                            Review rows below are the open queue for this scope. The highlighted issue badges show exactly why the record was selected for review, and the action buttons open the affected record for correction.
                         </div>
                     </div>
                 </div>

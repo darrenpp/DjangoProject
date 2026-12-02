@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Prepare ATP Certificate{% endblock %}{% block title_label %}Prepare ATP Certificate{% endblock %}
+{% block content %}
+<div class="card"><div class="card-header"><h3 class="card-title">NC3 - Prepare Authority to Practise</h3></div><div class="card-body">
+<p>Application {{ application.pk }}: {{ application.professional }}. The confirmed July 2026 Council template, including its seal, registrar signature and conditions, will be used.</p>
+<div class="alert alert-info">Confirm the Council-approved validity dates explicitly. The sample's March 2026-March 2028 dates and the legacy year-end default are not applied automatically. Preparing a preview does not issue a certificate or send a message.</div>
+<form method="post">{% csrf_token %}{{ form.non_field_errors }}
+{% for field in form %}<div class="form-group">{% if field.field.widget.input_type == 'checkbox' %}{{ field }} {{ field.label_tag }}{% else %}{{ field.label_tag }}<div>{{ field }}</div>{% endif %}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}{{ field.errors }}</div>{% endfor %}
+<button class="btn btn-primary" type="submit">Prepare Certificate Preview</button>
+<a class="btn btn-outline-secondary" href="{% url 'application_detail' application.pk %}">Back to Application</a>
+</form></div></div>
+{% endblock %}

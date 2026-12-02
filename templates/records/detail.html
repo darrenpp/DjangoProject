@@ -5,6 +5,22 @@
 {% block title_label %}{{ model_label }} Detail{% endblock %}
 
 {% block content %}
+{% if medical_record_review %}
+<div class="alert {% if medical_record_review.complete %}alert-success{% else %}alert-warning{% endif %}" role="status">
+    {% if medical_record_review.complete %}
+    <strong>Record information complete.</strong> No outstanding automated data-quality checks for this record.
+    {% else %}
+    <strong>{{ medical_record_review.issues|length }} item{{ medical_record_review.issues|length|pluralize }} still need information.</strong>
+    {% if medical_record_review.review.status == 'resolved' %}
+    An authorised reviewer has marked this task resolved. That decision is retained; these values are still missing from the record.
+    {% else %}
+    Saving your changes updates this list. The data-quality task remains open until these items are corrected or an authorised reviewer resolves it.
+    {% endif %}
+    <ul class="mb-0 mt-2">{% for issue in medical_record_review.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+    {% endif %}
+    <div class="small mt-2">Application decisions and payment verification have separate review queues.</div>
+</div>
+{% endif %}
 <div class="card table-card">
     <div class="card-header d-flex justify-content-between align-items-center">
         <h3 class="card-title mb-0">{{ model_label }} #{{ object.pk }}</h3>

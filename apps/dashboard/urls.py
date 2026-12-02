@@ -1,4 +1,17 @@
+from .data_processing import data_processing_visualization, data_processing_metrics
+from . import analytics_views
+from . import cleansing_views
+from . import medical_import_review
 from django.urls import path
+from .atp_gender_report import atp_gender_report
+from .institution_lists import imported_institution_lists, imported_institution_list_detail
+from .licence_collections import licence_collection_register, licence_collection_evidence
+from .nursing_totals_report import export_nursing_totals
+from .nursing_import_review import nursing_import_review
+from .nursing_screening import (
+    screening_register, screening_upload, screening_batch, screening_source,
+    screening_edit, screening_detail, screening_payment, screening_evidence,
+)
 
 from .views import (
     AdvancedDashboardView,
@@ -31,6 +44,8 @@ from .views import (
     export_minister_brief_docx,
     export_registrar_secretary_brief_docx,
     staff_ai_assistant,
+    staff_ai_history,
+    staff_ai_history_detail,
     staff_ai_chat,
     staff_ai_feedback,
     staff_ai_action_request_create,
@@ -47,6 +62,7 @@ from .views import (
     duplicate_review_workflow,
     duplicate_review_update,
     facilities_directory,
+    facility_group_worker_detail,
     facility_worker_detail,
     forum_category_detail,
     forum_index,
@@ -57,6 +73,7 @@ from .views import (
     nhwa_toolkit,
     platform_standards_alignment,
     review_centre,
+    data_quality_review_queue,
     production_readiness_dashboard,
     production_readiness_missing_review_update,
     nursing_council_public_profile,
@@ -68,6 +85,47 @@ from ..workforce.views import professional_dashboard
 from apps.mobile_intake.views import mobile_intake_detail, mobile_intake_queue, mobile_production_readiness
 
 urlpatterns = [
+    path('cleansing/', cleansing_views.workbench, name='cleansing_workbench'),
+    path('cleansing/start/', cleansing_views.start, name='cleansing_start'),
+    path('cleansing/progress/', cleansing_views.progress, name='cleansing_progress'),
+    path('cleansing/runs/<int:pk>/cancel/', cleansing_views.cancel, name='cleansing_cancel'),
+    path('cleansing/record/', cleansing_views.record, name='cleansing_record'),
+    path('cleansing/groups/<int:pk>/', cleansing_views.group_review, name='cleansing_group'),
+    path('cleansing/proposals/<int:pk>/', cleansing_views.detail, name='cleansing_proposal'),
+    path('cleansing/proposals/<int:pk>/decision/', cleansing_views.decision, name='cleansing_decision'),
+    path('cleansing/proposals/<int:pk>/evidence/', cleansing_views.upload, name='cleansing_upload'),
+    path('cleansing/proposals/<int:pk>/correction/', cleansing_views.evidenced_correction, name='cleansing_evidenced_correction'),
+    path('cleansing/documents/<int:pk>/', cleansing_views.download, name='cleansing_document'),
+    path('analytics/metrics/', analytics_views.metrics, name='analytics_metrics'),
+    path('analytics/views/', analytics_views.saved_views, name='analytics_saved_views'),
+    path('analytics/snapshots/', analytics_views.snapshots, name='analytics_snapshots'),
+    path('analytics/snapshots/<int:pk>/', analytics_views.snapshot_detail, name='analytics_snapshot_detail'),
+    path('analytics/export/<str:output>/', analytics_views.export, name='analytics_export'),
+    path('analytics/drill/', analytics_views.drill, name='analytics_drill'),
+    path('analytics/evidence/', analytics_views.capture, name='analytics_capture'),
+    path('analytics/identities/', analytics_views.identities, name='analytics_identities'),
+    path('analytics/evidence/<int:pk>/withdraw/', analytics_views.withdraw, name='analytics_withdraw'),
+    path('analytics/snapshots/<int:pk>/release/', analytics_views.release, name='analytics_release'),
+    path('medical-board/import-review/', medical_import_review.index, name='medical_import_review'),
+    path('medical-board/import-review/<int:pk>/', medical_import_review.detail, name='medical_import_review_detail'),
+    path('medical-board/import-source/<int:pk>/', medical_import_review.source_download, name='medical_import_source'),
+    path('data-processing/', data_processing_visualization, name='data_processing_visualization'),
+    path('data-processing/metrics/', data_processing_metrics, name='data_processing_metrics'),
+    path('institution-lists/', imported_institution_lists, name='imported_institution_lists'),
+    path('institution-lists/<int:batch_id>/', imported_institution_list_detail, name='imported_institution_list_detail'),
+    path('nursing-council/import-review/', nursing_import_review, name='nursing_import_review'),
+    path('nursing-council/full-licence-screening/', screening_register, name='nursing_screening_register'),
+    path('nursing-council/full-licence-screening/import/', screening_upload, name='nursing_screening_upload'),
+    path('nursing-council/full-licence-screening/batches/<int:batch_id>/', screening_batch, name='nursing_screening_batch'),
+    path('nursing-council/full-licence-screening/batches/<int:batch_id>/source/', screening_source, name='nursing_screening_source'),
+    path('nursing-council/full-licence-screening/new/', screening_edit, name='nursing_screening_new'),
+    path('nursing-council/full-licence-screening/<int:case_id>/', screening_detail, name='nursing_screening_detail'),
+    path('nursing-council/full-licence-screening/<int:case_id>/edit/', screening_edit, name='nursing_screening_edit'),
+    path('nursing-council/full-licence-screening/<int:case_id>/payments/new/', screening_payment, name='nursing_screening_payment_new'),
+    path('nursing-council/full-licence-screening/<int:case_id>/payments/<int:payment_id>/', screening_payment, name='nursing_screening_payment'),
+    path('nursing-council/full-licence-screening/evidence/<int:document_id>/', screening_evidence, name='nursing_screening_evidence'),
+    path('reports/atp-gender/', atp_gender_report, name='atp_gender_report'),
+    path('reports/nursing-totals/<str:output_format>/', export_nursing_totals, name='export_nursing_totals'),
     path('', AdvancedDashboardView.as_view(), name='advanced_dashboard'),
     path('flow/', WorkforceFlowDashboardView.as_view(), name='workforce_flow'),
     path('reports/dashboard/pdf/', export_workforce_flow_pdf, name='export_dashboard_pdf'),
@@ -88,6 +146,8 @@ urlpatterns = [
     path('briefs/minister/docx/', export_minister_brief_docx, name='export_minister_brief_docx'),
     path('briefs/registrar-secretary/docx/', export_registrar_secretary_brief_docx, name='export_registrar_secretary_brief_docx'),
     path('staff-ai/', staff_ai_assistant, name='staff_ai_assistant'),
+    path('staff-ai/history/', staff_ai_history, name='staff_ai_history'),
+    path('staff-ai/history/<int:conversation_id>/', staff_ai_history_detail, name='staff_ai_history_detail'),
     path('staff-ai/action-requests/', staff_ai_action_request_queue, name='staff_ai_action_request_queue'),
     path('staff-ai/action-requests/create/', staff_ai_action_request_create, name='staff_ai_action_request_create'),
     path('staff-ai/reports/generate/', staff_ai_generate_report_directly, name='staff_ai_generate_report_directly'),
@@ -101,10 +161,12 @@ urlpatterns = [
     path('public/forum/<slug:category_slug>/<slug:topic_slug>/', forum_topic_detail, name='forum_topic_detail'),
     path('public/map/', workforce_map, name='workforce_map'),
     path('facilities/', facilities_directory, name='facilities_directory'),
+    path('facilities/group/', facility_group_worker_detail, name='facility_group_worker_detail'),
     path('facilities/<int:facility_id>/workers/', facility_worker_detail, name='facility_worker_detail'),
     path('facilities/workplace/', imported_facility_worker_detail, name='imported_facility_worker_detail'),
     path('institutions/<int:institution_id>/graduands/', institution_graduand_detail, name='institution_graduand_detail'),
     path('reviews/', review_centre, name='review_centre'),
+    path('reviews/data-quality/', data_quality_review_queue, name='data_quality_review_queue'),
     path('forum/posts/<int:post_id>/moderate/', forum_moderate_post, name='forum_moderate_post'),
     path('duplicate-reviews/', duplicate_review_workflow, name='duplicate_review_workflow'),
     path('duplicate-reviews/<int:review_id>/update/', duplicate_review_update, name='duplicate_review_update'),
@@ -124,6 +186,9 @@ urlpatterns = [
 
 # Portal-specific dashboards
     path('nursing-council/', nursing_council_portal, name='nursing_council_portal'),
+    path('nursing-council/licence-collection/<str:register_type>/', licence_collection_register, name='licence_collection_register'),
+    path('nursing-council/licence-collection/<str:register_type>/<int:entry_id>/edit/', licence_collection_register, name='licence_collection_register_edit'),
+    path('nursing-council/licence-collection-evidence/<int:entry_id>/', licence_collection_evidence, name='licence_collection_evidence'),
     path('nursing-council/atp-collection-register/', atp_collection_register, name='atp_collection_register'),
     path('nursing-council/atp-collection-register/<int:entry_id>/edit/', atp_collection_register, name='atp_collection_register_edit'),
     path('nursing-council/board/', nursing_council_board_portal, name='nursing_council_board_portal'),

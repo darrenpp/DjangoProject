@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
 from apps.dashboard.access import application_domain, professional_domain
 from apps.dashboard.models import Receipt
@@ -42,6 +43,25 @@ RELATED_CHOICES = [
     ("dashboard.receipt", "Receipt"),
 ]
 
+RELATED_MODELS_BY_SCOPE = {
+    "medical": {
+        "",
+        "workforce.application",
+        "workforce.medicaldoctor",
+        "workforce.communityhealthworker",
+        "dashboard.receipt",
+    },
+    "nursing": {
+        "",
+        "workforce.application",
+        "workforce.nursingprofessional",
+        "workforce.midwife",
+        "workforce.nurseaide",
+        "workforce.healthstudent",
+        "dashboard.receipt",
+    },
+}
+
 
 def metadata_to_lines(metadata):
     if not metadata:
@@ -82,6 +102,44 @@ def object_domain(instance):
     return professional_domain(instance)
 
 
+def _body_scopes(visible_scopes):
+    return {scope for scope in (visible_scopes or []) if scope in {"nursing", "medical"}}
+
+
+def related_choices_for_scopes(visible_scopes):
+    scopes = _body_scopes(visible_scopes)
+    if not scopes or scopes == {"nursing", "medical"}:
+        return RELATED_CHOICES
+    allowed = set()
+    for scope in scopes:
+        allowed.update(RELATED_MODELS_BY_SCOPE[scope])
+    return [(value, label) for value, label in RELATED_CHOICES if value in allowed]
+
+
+def scope_document_type_queryset(queryset, visible_scopes):
+    scopes = _body_scopes(visible_scopes)
+    if not scopes or scopes == {"nursing", "medical"}:
+        return queryset
+
+    medical_filter = (
+        Q(description__icontains="Medical Board")
+        | Q(name__icontains="Medical Board")
+        | Q(documentrequirement__pathway__regulatory_body__name__icontains="Medical Board")
+        | Q(documentrequirement__pathway__regulatory_body__code__icontains="medical")
+    )
+    nursing_filter = (
+        Q(description__icontains="Nursing Council")
+        | Q(name__icontains="Nursing Council")
+        | Q(documentrequirement__pathway__regulatory_body__name__icontains="Nursing Council")
+        | Q(documentrequirement__pathway__regulatory_body__code__icontains="nursing")
+    )
+    if scopes == {"medical"}:
+        return queryset.filter(medical_filter).exclude(nursing_filter).distinct()
+    if scopes == {"nursing"}:
+        return queryset.filter(nursing_filter).exclude(medical_filter).distinct()
+    return queryset
+
+
 class RepositoryBaseForm(forms.Form):
     metadata_text = forms.CharField(
         label="Metadata",
@@ -104,7 +162,10 @@ class RepositoryBaseForm(forms.Form):
             office_scope__in=visible_scopes,
             is_active=True,
         ).order_by("office_scope", "name")
-        self.fields["document_type"].queryset = DocumentType.objects.order_by("name")
+        self.fields["document_type"].queryset = scope_document_type_queryset(
+            DocumentType.objects.order_by("name"),
+            visible_scopes,
+        )
 
         for field in self.fields.values():
             if not isinstance(field.widget, (forms.CheckboxInput, forms.FileInput)):
@@ -119,6 +180,11 @@ class RepositoryBaseForm(forms.Form):
         office_scope = cleaned.get("office_scope")
         if folder and office_scope and folder.office_scope != office_scope:
             self.add_error("folder", "Folder scope must match the selected office scope.")
+        instance = getattr(self, "instance", None)
+        linked_object = getattr(instance, "related_object", None) if instance else None
+        domain = object_domain(linked_object)
+        if domain and office_scope and office_scope != domain:
+            self.add_error("office_scope", "Linked evidence must stay in the same regulatory body scope as the linked record.")
         return cleaned
 
 
@@ -140,6 +206,7 @@ class DocumentUploadForm(RepositoryBaseForm):
         super().__init__(*args, **kwargs)
         self.visible_scopes = visible_scopes or ["general"]
         self._configure_common_fields(self.visible_scopes)
+        self.fields["related_model"].choices = related_choices_for_scopes(self.visible_scopes)
         self.fields["file"].widget.attrs.update({"class": "form-control-file"})
 
     def clean(self):
@@ -158,8 +225,10 @@ class DocumentUploadForm(RepositoryBaseForm):
             except model.DoesNotExist as exc:
                 raise ValidationError("Linked record was not found.") from exc
             domain = object_domain(linked_object)
-            if domain and office_scope != "general" and office_scope != domain:
-                raise ValidationError("Linked record belongs to a different regulatory body scope.")
+            if domain and domain not in self.visible_scopes:
+                raise ValidationError("Linked record belongs to a regulatory body outside your portal scope.")
+            if domain and office_scope != domain:
+                raise ValidationError("Linked evidence must use the same regulatory body scope as the linked record.")
             cleaned["linked_object"] = linked_object
             cleaned["linked_content_type"] = ContentType.objects.get_for_model(model)
         return cleaned

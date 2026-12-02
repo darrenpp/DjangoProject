@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Recent Nursing Imports — Data Quality Review{% endblock %}
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+        <div><h1 class="h3">Recent imports — data quality review</h1>
+        <p class="text-muted mb-0">Nursing Council · Source rows awaiting verification and reconciliation</p></div>
+        <div><a class="btn btn-primary" href="{% url 'nursing_screening_register' %}">Full Licence Screening</a>
+        <a class="btn btn-outline-primary" href="{% url 'nursing_council_portal' %}">Nursing Council dashboard</a></div>
+    </div>
+    {% include "dashboard/_nursing_import_review_notice.html" %}
+    <p>Held rows are stored in this review area without creating additional practitioner or licence records.
+       Previously imported rows remain linked to their original records and are excluded from quality-approved reporting while under review.
+       A recent import date does not confirm the accuracy of a licence or registration.</p>
+    <form method="get" class="card card-body mb-3">
+        <div class="row g-3">
+            <div class="col-md-4"><label for="review-q">Search name, registration or issue</label>
+                <input class="form-control" id="review-q" name="q" value="{{ query }}"></div>
+            <div class="col-md-3"><label for="review-batch">Import batch</label>
+                <select class="form-control" id="review-batch" name="batch"><option value="">All review batches</option>
+                {% for batch in batches %}<option value="{{ batch.pk }}" {% if selected_batch == batch.pk|stringformat:"s" %}selected{% endif %}>#{{ batch.pk }} · {{ batch.started_at|date:"d M Y" }} · {{ batch.source_file_name }}</option>{% endfor %}</select></div>
+            <div class="col-md-2"><label for="review-status">Review status</label>
+                <select class="form-control" id="review-status" name="status"><option value="all" {% if selected_status == 'all' %}selected{% endif %}>All statuses</option>
+                {% for value,label in status_options %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+            <div class="col-md-3"><label for="review-placement">Record location</label>
+                <select class="form-control" id="review-placement" name="placement">
+                    <option value="">All source rows</option><option value="staged" {% if selected_placement == 'staged' %}selected{% endif %}>Held in review area</option>
+                    <option value="linked" {% if selected_placement == 'linked' %}selected{% endif %}>Previously imported</option></select></div>
+        </div>
+        <div class="mt-3"><button class="btn btn-primary" type="submit">Apply filters</button>
+            <a class="btn btn-outline-secondary" href="{% url 'nursing_import_review' %}">Reset</a></div>
+    </form>
+    <p>{{ page.paginator.count }} matching rows · Page {{ page.number }} of {{ page.paginator.num_pages }}</p>
+    <div class="table-responsive bg-white border rounded"><table class="table table-striped table-hover mb-0">
+        <thead><tr><th>Source / added</th><th>Name / registration</th><th>Cadre / cycle</th><th>Status / location</th><th>Review details</th></tr></thead>
+        <tbody>{% for row in page %}<tr>
+            <td>Batch #{{ row.batch_id }} · Row {{ row.source_row }}<br><small>{{ row.batch.started_at|date:"d M Y, H:i" }}<br>{{ row.source_sheet }}</small></td>
+            <td><strong>{{ row.full_name|default:"Name missing" }}</strong><br>{{ row.registration_no|default:"Registration missing" }}</td>
+            <td>{{ row.cadre|default:"Not recorded" }}<br>{{ row.cycle_year|default:"Year missing" }}</td>
+            <td><span class="badge {% if row.status == 'under_review' %}bg-warning text-dark{% elif row.status == 'duplicate_skipped' %}bg-secondary{% else %}bg-success{% endif %}">{{ row.get_status_display }}</span>
+                <div class="mt-2">{% if row.imported_record_id %}Previously imported · {{ row.imported_record.platform_id }}<br><small>Original batch #{{ row.imported_record.batch_id }}</small>{% elif row.status == 'duplicate_skipped' %}Skipped; retained for audit{% else %}Held in review area{% endif %}</div></td>
+            <td>{{ row.review_reason }}
+                {% if row.screening_case_id %}<div class="mt-2"><a class="btn btn-sm btn-outline-primary" href="{% url 'nursing_screening_detail' row.screening_case_id %}">Review screening application</a></div>{% endif %}
+                <details class="mt-2"><summary>Source fields and matching evidence</summary>
+                    <p class="small mt-2">{{ row.batch.source_file_name }}</p>
+                    <dl class="small">{% for key,value in row.raw_payload.items %}<dt>{{ key }}</dt><dd>{{ value|default_if_none:"Not supplied" }}</dd>{% endfor %}</dl>
+                    {% if row.match_evidence %}<strong>Existing matches</strong><ul class="small">{% for match in row.match_evidence %}<li>{{ match.ref }} · {{ match.name }} · {{ match.reg|default:"No registration" }} · {{ match.year|default:"No year" }} · {{ match.kind }}{% if match.dob %} · DOB {{ match.dob }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+                </details>
+            </td>
+        </tr>{% empty %}<tr><td colspan="5">No source rows match these filters.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <nav class="d-flex justify-content-between my-3" aria-label="Review pages">
+        <div>{% if page.has_previous %}<a class="btn btn-outline-primary" href="?{{ page_query }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}</div>
+        <div>{% if page.has_next %}<a class="btn btn-outline-primary" href="?{{ page_query }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}</div>
+    </nav>
+</div>
+{% endblock %}

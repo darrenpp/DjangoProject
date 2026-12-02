@@ -53,6 +53,7 @@ FORM_DEFINITIONS = [
         ),
     ),
     ("MD2", "medical", ("medical practitioner renewal", "renewal certificate to practice")),
+    ("HEO1", "medical", ("health extension officer registration", "heo registration")),
     ("CHW1", "medical", ("community health worker registration", "chw registration")),
     (
         "MEDICAL_BOARD",

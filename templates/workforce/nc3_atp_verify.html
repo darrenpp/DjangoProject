@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block title %}Verify ATP Certificate{% endblock %}{% block title_label %}Verify ATP Certificate{% endblock %}{% block content %}
+<div class="card"><div class="card-header"><h3 class="card-title">Papua New Guinea Nursing Council - ATP Verification</h3></div><div class="card-body">
+<p><strong>{{ certificate_status }}</strong></p><dl><dt>Certificate number</dt><dd>{{ issued.document_number }}</dd><dt>Practitioner</dt><dd>{{ certificate.full_name }}</dd><dt>Registration number</dt><dd>{{ certificate.registration_number }}</dd><dt>Category</dt><dd>{{ certificate.category }}</dd><dt>Professional title</dt><dd>{{ certificate.professional_title }}</dd><dt>Speciality</dt><dd>{{ certificate.speciality }}</dd><dt>Valid from</dt><dd>{{ certificate.valid_from }}</dd><dt>Expiry date</dt><dd>{{ certificate.valid_until }}</dd></dl>
+<p>Verify the number, name and dates against the printed certificate. Contact the Nursing Council for suspension, cancellation or other conditions. This page does not display the registrar signature or certificate file.</p>
+</div></div>{% endblock %}

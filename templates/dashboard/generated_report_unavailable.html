@@ -1,0 +1,18 @@
+﻿{% extends 'base.html' %}
+{% block title %}Saved report unavailable{% endblock %}
+{% block title_label %}Saved report unavailable{% endblock %}
+{% block content %}
+<section class="card card-outline card-info">
+    <div class="card-body p-4">
+        <h1 class="h4">This report is not available in your current workspace</h1>
+        <p>Your current report scope is <strong>{{ report_scope_label }}</strong>.</p>
+        <p>The saved link may be out of date, or the report may belong to another office. Nursing Council and Medical Board report access remains separate.</p>
+        {% if replacement_report %}
+        <p>A PHA report is available for your current office:</p>
+        <a class="btn btn-primary mb-2" target="_top" href="{% url 'generated_report_detail' replacement_report.pk %}">Open {{ report_scope_label }} PHA report</a>
+        {% endif %}
+        <a class="btn btn-outline-secondary mb-2" target="_top" href="{% url 'generated_report_list' %}">Open My Reports</a>
+        <p class="text-muted mt-3 mb-0">To view another office's reports, use an account authorised for that office. If a saved file was removed, regenerate it from the reporting workspace.</p>
+    </div>
+</section>
+{% endblock %}

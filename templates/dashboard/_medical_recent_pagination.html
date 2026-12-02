@@ -1,0 +1,7 @@
+<nav class="d-flex align-items-center justify-content-between mt-3" aria-label="{{ label }} pages">
+    <span class="small text-muted">Page {{ section.page.number }} of {{ section.page.paginator.num_pages }}</span>
+    <div>
+        {% if section.previous_url %}<a class="btn btn-sm btn-outline-primary" href="{{ section.previous_url }}">Previous</a>{% endif %}
+        {% if section.next_url %}<a class="btn btn-sm btn-outline-primary" href="{{ section.next_url }}">Next</a>{% endif %}
+    </div>
+</nav>

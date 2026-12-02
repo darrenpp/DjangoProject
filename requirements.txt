@@ -1,13 +1,15 @@
-Django==5.1
+Django==5.2.17
 psycopg2-binary==2.9.12
-djangorestframework==3.17.1
+djangorestframework==3.17.2
 djangorestframework-simplejwt==5.5.1
+PyJWT[crypto]==2.15.1
 django-cors-headers==4.9.0
 django-import-export==4.4.1
 pandas==3.0.2
 scikit-learn==1.9.0
-Pillow==12.2.0
-cryptography==48.0.0
+Pillow==12.3.0
+cryptography==50.0.0
+pyOpenSSL==26.4.0
 reportlab==4.5.0
 python-dotenv==1.2.2
 opencv-python-headless==4.13.0.92
@@ -20,9 +22,10 @@ gunicorn==23.0.0
 waitress==3.0.2
 whitenoise[brotli]==6.11.0
 qrcode[pil]==8.2
-google-adk>=2.0.0
-sentence-transformers>=3.0.0
-chromadb>=0.5.0
+google-adk==2.2.0
+sentence-transformers==5.6.0
+# Use the built-in local_json knowledge backend. ChromaDB is excluded pending
+# a release fixing the advisories recorded in docs/PRODUCTION_READINESS.md.
 opentelemetry-api==1.41.1
 opentelemetry-sdk==1.41.1
 opentelemetry-exporter-otlp-proto-grpc==1.41.1
@@ -34,3 +37,13 @@ opentelemetry-semantic-conventions==0.62b1
 # scans and scanned PDFs. Text-layer PDFs can still be indexed without it.
 PyMuPDF==1.27.2.3
 easyocr==1.7.2
+torch==2.13.0
+torchvision==0.28.0
+
+# Security-patched transitive dependencies, pinned for repeatable deployments.
+aiohttp==3.14.3
+anyio==4.14.2
+pyasn1==0.6.4
+setuptools==83.0.0
+sqlparse==0.6.0
+tablib==3.10.0

@@ -1,0 +1,12 @@
+<details id="staff-presence" data-url="{% url 'staff_presence' %}" style="position:relative;margin-right:12px">
+    <summary class="btn btn-outline-success btn-sm" aria-label="Show staff active status">
+        <span aria-hidden="true">&#9679;</span> Who&#8217;s online <span data-presence-count>...</span>
+    </summary>
+    <div class="card shadow p-3" style="position:absolute;right:0;top:100%;width:min(360px,85vw);max-height:65vh;overflow:auto;z-index:1100">
+        <h2 class="h6">Staff active status</h2>
+        <p class="small text-muted mb-2">Online: active in the last 2 minutes. Away: signed in but inactive. Updates every 30 seconds.</p>
+        <p class="small" data-presence-summary role="status">Checking active users...</p>
+        <ul class="list-unstyled mb-0" data-presence-users></ul>
+        <p class="small text-muted mt-2 mb-0" data-presence-updated></p>
+    </div>
+</details>

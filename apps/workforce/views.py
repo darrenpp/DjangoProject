@@ -47,6 +47,7 @@ from .forms import (
     MedicalDoctorPublicRegistrationForm,
     MedicalBoardAccreditationChecklistForm,
     MedicalBoardChwRegistrationForm,
+    HealthExtensionOfficerRegistrationForm,
     MedicalBoardPrivateHealthFacilityChecklistForm,
     MedicalBoardRenewalRegistrationForm,
     MedicalBoardSpecialistApplicationForm,
@@ -110,6 +111,17 @@ from .services.nursing_council_workflows import (
 from .services.licence_issuance import issue_application_licence_document
 from .services.data_quality import quality_approved_import_records
 from .profile_updates import build_professional_identity_context
+
+
+IMPORT_CONFIRMATION_VALUES = {"1", "true", "yes", "on", "confirmed"}
+IMPORT_CONFIRMATION_FIELD_NAMES = {"confirmed", "import_confirmed", "confirmation"}
+
+
+def _has_import_confirmation(request):
+    return any(
+        str(request.POST.get(name, "")).strip().lower() in IMPORT_CONFIRMATION_VALUES
+        for name in IMPORT_CONFIRMATION_FIELD_NAMES
+    )
 
 
 def _professional_queryset(model, user):
@@ -219,6 +231,9 @@ class ImportDataView(LoginRequiredMixin, View):
     def post(self, request):
         import_mode = request.POST.get("import_mode", "generic")
         import_scope = self._import_scope(request.user)
+        if not _has_import_confirmation(request):
+            messages.error(request, "Confirm the import before it starts.")
+            return self._render(request, ImportForm())
         if import_mode in {"default_workbook", "ndata_default"}:
             try:
                 if import_scope == "medical":
@@ -275,8 +290,15 @@ class ImportDataView(LoginRequiredMixin, View):
                         batch = NDataWorkbookImporter(
                             workbook_path=temp_path,
                             initiated_by=request.user,
+                            source_file_name=file.name,
                         ).import_workbook()
-                        messages.success(request, f'Workbook imported successfully in batch #{batch.id}.')
+                        if batch.processed_rows:
+                            messages.success(request, f'Imported {batch.processed_rows} rows from {file.name} in batch #{batch.id}.')
+                        else:
+                            messages.warning(request, f'No rows imported from {file.name} in batch #{batch.id}. Check the worksheet format and skipped sheets.')
+                    if batch.source_file_name != file.name:
+                        batch.source_file_name = file.name
+                        batch.save(update_fields=["source_file_name"])
                     return redirect("main_dashboard")
                 finally:
                     try:
@@ -353,6 +375,7 @@ class PublicRegistrationView(View):
         "NC11": NC11DoubleMajorChecklistForm,
         "MD1": MedicalDoctorPublicRegistrationForm,
         "MD2": MedicalBoardRenewalRegistrationForm,
+        "HEO1": HealthExtensionOfficerRegistrationForm,
         "MBSP": MedicalBoardSpecialistApplicationForm,
         "MBRN": MedicalBoardRenewalRegistrationForm,
         "MBAC": MedicalBoardAccreditationChecklistForm,
@@ -375,7 +398,7 @@ class PublicRegistrationView(View):
         "public_doctor_register": "MD1",
         "public_nurse_aide_register": "NC2",
     }
-    MEDICAL_BOARD_CODES = {"MD1", "MD2", "CHW1", "MBSP", "MBRN", "MBAC", "MBPF", "MBTC"}
+    MEDICAL_BOARD_CODES = {"MD1", "MD2", "HEO1", "CHW1", "MBSP", "MBRN", "MBAC", "MBPF", "MBTC"}
     FORM_GUIDE = {
         "local_nursing_graduate": [
             ("G1", "Graduate Nurses Checklist"),
@@ -384,9 +407,9 @@ class PublicRegistrationView(View):
             ("G4", "Statement of Competency (Nurses)"),
             ("NC1", "Application for Provisional Licence"),
             ("NC6", "Competency for Full Licence Nursing"),
-            ("NC2", "Application for Full Licence"),
-            ("NC2C", "Full Registration Checklist"),
-            ("NC3", "Renewal of Licence"),
+            ("NC2", "NC2b (2026) - Application for Full Licence"),
+            ("NC2C", "Full Nursing Registration Checklist (Revised 2026)"),
+            ("NC3", "NC3 (2026) - Renewal of Licence"),
         ],
         "local_midwifery_graduate": [
             ("G6", "Graduate Midwives Checklist"),
@@ -395,16 +418,16 @@ class PublicRegistrationView(View):
             ("G5", "Statement of Competency (Midwives)"),
             ("NC1", "Application for Provisional Licence"),
             ("NC7", "Competency for Full Licence Midwifery"),
-            ("NC2", "Application for Full Licence"),
-            ("NC2C", "Full Registration Checklist"),
-            ("NC3", "Renewal of Licence"),
+            ("NC2", "NC2b (2026) - Application for Full Licence"),
+            ("NC2C", "Full Nursing Registration Checklist (Revised 2026)"),
+            ("NC3", "NC3 (2026) - Renewal of Licence"),
         ],
         "overseas_nurse": [
             ("NC1", "Application for Provisional Licence"),
             ("NC4", "Checklist for Provisional Licence"),
             ("NC6", "Competency for Full Licence Nursing"),
             ("NC5", "Application for Full Registration & Licence"),
-            ("NC2C", "Full Registration Checklist"),
+            ("NC2C", "Full Nursing Registration Checklist (Revised 2026)"),
             ("NC10", "Competency for Full Licence Child Nursing"),
             ("NC8", "Application for Temporary Licence"),
             ("NC9", "Temporary Licence to Practise Criteria for Overseas Nurses Checklist (Revised 2023)"),
@@ -427,6 +450,7 @@ class PublicRegistrationView(View):
     MEDICAL_BOARD_FORM_GUIDE = {
         "Initial registration": [
             ("MD1", "Initial Medical Practitioner Registration"),
+            ("HEO1", "Health Extension Officer Registration"),
             ("CHW1", "Community Health Worker Registration"),
         ],
         "Renewal and practising certificate": [
@@ -444,6 +468,217 @@ class PublicRegistrationView(View):
             ("MBTC", "Training Colleges Facilities Form"),
         ],
     }
+    FORM_USAGE_GUIDANCE = {
+        "NC1": {
+            "purpose": "Use NC1 to apply for a provisional Nursing Council licence. It is normally used before a nurse, midwife, or approved graduate moves to full licence review.",
+            "prepare": [
+                "Your legal name and contact details.",
+                "Training institution and qualification details.",
+                "Identity evidence and any required signed source application.",
+                "Supporting graduate, competency, or institution evidence where requested.",
+            ],
+            "steps": [
+                "Complete each section using the same legal name shown on your identity and training documents.",
+                "Upload the signed paper application or supporting evidence where the form asks for it.",
+                "Submit only when required fields are complete; the Council will review documents before any licence is issued.",
+            ],
+        },
+        "NC2": {
+            "purpose": "Use NC2 to apply for full Nursing Council registration using NC2b (Revised 2026), only for undergraduates of General Nursing programmes in PNG.",
+            "prepare": [
+                "Your provisional licence or old registration number, if already issued.",
+                "Competency statement, qualification certificate, transcript, and identity document.",
+                "Receipt details and signed paper application evidence.",
+                "Current contact, institution, facility, cadre, and graduation information.",
+            ],
+            "steps": [
+                "Link the application back to the provisional record wherever possible.",
+                "Check names, dates, registration numbers, practitioner numbers, and uploaded documents before submitting.",
+                "After submission, staff verify identity, receipt ownership, duplicate warnings, documents, and registrar approval before numbers are issued.",
+            ],
+        },
+        "NC3": {
+            "purpose": "Use NC3 (Revised 2026) to renew an existing Nursing Council licence or Authority to Practise. Prepare primary nursing qualifications, registration category, specialties, additional qualifications, employment details and applicant signature.",
+            "prepare": [
+                "Current registration or practitioner number.",
+                "Latest practice, employment, CPD, receipt, and contact details.",
+                "Any required evidence for the renewal period.",
+            ],
+            "steps": [
+                "Enter the existing registration details exactly as held by the Council.",
+                "Confirm the renewal period, payment evidence, and supporting documents.",
+                "Submit for staff review; renewal is only valid after official approval and issuing workflow completion.",
+            ],
+        },
+        "NC5": {
+            "purpose": "Use NC5 for overseas full registration and licence pathways where Nursing Council review of qualification, identity, and competency evidence is required.",
+            "prepare": [
+                "Passport or national identity evidence.",
+                "Overseas registration, qualification, transcript, and verification documents.",
+                "Competency and receipt evidence requested by the Council.",
+            ],
+            "steps": [
+                "Enter overseas training and registration details clearly.",
+                "Upload all supporting evidence so staff can verify authenticity and equivalence.",
+                "Expect manual review before any full registration or licence decision is made.",
+            ],
+        },
+        "NC8": {
+            "purpose": "Use NC8 for temporary Nursing Council licence applications where temporary practice approval is being requested.",
+            "prepare": [
+                "Identity evidence, qualification evidence, and reason for temporary practice.",
+                "Employer or placement details, dates, and supporting documents.",
+                "Receipt or fee evidence if required.",
+            ],
+            "steps": [
+                "State the temporary practice reason and dates accurately.",
+                "Attach documents that prove qualification, identity, and placement.",
+                "Submit for Council review; temporary authority is not active until approved and issued.",
+            ],
+        },
+        "MD1": {
+            "purpose": "Use MD1 for initial Medical Board practitioner registration.",
+            "prepare": [
+                "Identity evidence, qualification and transcript documents.",
+                "Internship, supervision, registration, or employment details where applicable.",
+                "Receipt and supporting Medical Board documents.",
+            ],
+            "steps": [
+                "Complete practitioner identity, training, registration, and contact sections.",
+                "Upload supporting documents for staff verification.",
+                "Submit to the Medical Board review workflow; chat guidance cannot approve registration.",
+            ],
+        },
+        "HEO1": {
+            "purpose": "Use HEO1 for Health Extension Officer registration through the Medical Board workflow.",
+            "prepare": [
+                "Identity evidence and current contact details.",
+                "Health Extension Officer qualification, transcript, certificate, and training institution details.",
+                "Existing Medical Board registration or practitioner number, if already issued.",
+                "Receipt and supporting Medical Board documents where required.",
+            ],
+            "steps": [
+                "Enter the applicant's legal name, HEO qualification, contact details, and any existing registration number exactly as shown on source documents.",
+                "Upload identity, qualification, transcript/certificate, and supporting evidence for staff verification.",
+                "Submit to the Medical Board review workflow; HEO registration is only official after authorised staff and registrar approval.",
+            ],
+        },
+        "CHW1": {
+            "purpose": "Use CHW1 for Community Health Worker registration through the Medical Board workflow.",
+            "prepare": [
+                "Identity evidence and CHW training information.",
+                "Institution, facility, province, receipt, and supporting documents.",
+            ],
+            "steps": [
+                "Enter training and practice details as shown on official documents.",
+                "Attach required evidence and check names and numbers before submitting.",
+                "Medical Board staff review the application before any registration outcome.",
+            ],
+        },
+        "MBRN": {
+            "purpose": "Use MBRN for Medical Board renewal registration for doctors, specialists, and CHWs.",
+            "prepare": [
+                "Existing registration or practitioner number.",
+                "Current practice, facility, receipt, and renewal evidence.",
+            ],
+            "steps": [
+                "Use the exact existing identifier so the renewal can link to the correct record.",
+                "Confirm payment and practice information.",
+                "Submit for Medical Board review and approval.",
+            ],
+        },
+        "MD2": {
+            "purpose": "Use MD2 for Medical Board practising certificate or renewal workflows.",
+            "prepare": [
+                "Current practitioner number and registration details.",
+                "Practice location, receipt, and renewal period evidence.",
+            ],
+            "steps": [
+                "Enter the existing practitioner record details exactly.",
+                "Attach required payment and practice documents.",
+                "Wait for Medical Board verification before relying on the renewed certificate.",
+            ],
+        },
+        "MBSP": {
+            "purpose": "Use MBSP to apply for specialist registration through the Medical Board.",
+            "prepare": [
+                "Primary medical registration details.",
+                "Specialist qualification, college/fellowship, credential, and supporting evidence.",
+                "Receipt and practice details.",
+            ],
+            "steps": [
+                "Enter the existing practitioner details and requested specialty.",
+                "Upload specialist evidence for credential verification.",
+                "The Medical Board must review and approve specialist recognition before it becomes official.",
+            ],
+        },
+        "MBAC": {
+            "purpose": "Use MBAC for Medical Board facility accreditation checklist review.",
+            "prepare": [
+                "Facility name, ownership, location, service, staffing, and safety evidence.",
+                "Inspection, compliance, and supporting documents where available.",
+            ],
+            "steps": [
+                "Complete facility sections accurately and attach evidence.",
+                "Check that facility name and address match official records.",
+                "Submit for Medical Board accreditation review; the form does not grant accreditation automatically.",
+            ],
+        },
+        "MBPF": {
+            "purpose": "Use MBPF for private health facility checklist review.",
+            "prepare": [
+                "Facility identity, owner/operator details, services, staffing, and compliance evidence.",
+                "Supporting documents for inspection and approval.",
+            ],
+            "steps": [
+                "Enter facility and operator details clearly.",
+                "Upload required checklist documents.",
+                "Submit for Medical Board review before any facility decision is recorded.",
+            ],
+        },
+        "MBTC": {
+            "purpose": "Use MBTC for training college facility assessment by the Medical Board.",
+            "prepare": [
+                "Training institution details, programme information, staff, facility, and evidence documents.",
+                "Inspection or accreditation information where available.",
+            ],
+            "steps": [
+                "Complete institution and programme sections.",
+                "Attach evidence for facility and training capacity review.",
+                "Submit for Medical Board assessment; approval remains a staff and Board workflow decision.",
+            ],
+        },
+    }
+
+    def get_form_usage_guidance(self, form_code, is_medical_board=False):
+        code = (form_code or "").upper()
+        fallback = {
+            "purpose": (
+                "Use this form to submit information for official review by the Medical Board."
+                if is_medical_board
+                else "Use this form to submit information for official review by the Nursing Council."
+            ),
+            "prepare": [
+                "Your legal name and current contact details.",
+                "Any existing registration, practitioner, or application number.",
+                "Identity, qualification, receipt, and supporting documents requested by the form.",
+            ],
+            "steps": [
+                "Complete required fields marked with an asterisk.",
+                "Use the same name and numbers shown on your official documents.",
+                "Submit for staff review; the form itself does not approve, issue, renew, or change a licence.",
+            ],
+        }
+        guidance = self.FORM_USAGE_GUIDANCE.get(code, fallback)
+        return {
+            **guidance,
+            "code": code or ("Medical Board" if is_medical_board else "Nursing Council"),
+            "read_aloud_text": " ".join([
+                guidance["purpose"],
+                "Before you start, prepare " + "; ".join(guidance["prepare"]) + ".",
+                "How to use the form: " + "; ".join(guidance["steps"]) + ".",
+            ]),
+        }
 
     def dispatch(self, request, *args, **kwargs):
         form_code = kwargs.get("form_code")
@@ -451,6 +686,14 @@ class PublicRegistrationView(View):
         is_medical_board = self.is_medical_board_request(form_code, url_name)
         if request.user.is_authenticated:
             role = getattr(request.user, "role", "")
+            if role == 'graduand':
+                form_class = self.get_form_class(form_code, url_name)
+                selected_code = getattr(form_class, 'form_code', '')
+                if selected_code not in {'NC1', 'NC2'}:
+                    if request.method in {'GET', 'HEAD'} and not form_class and not form_code:
+                        return redirect('graduand_licensing_portal')
+                    from django.http import HttpResponseForbidden
+                    return HttpResponseForbidden('Graduands may submit only NC1 provisional and NC2 full licence applications.')
             if role in {"doctor", "chw"} and not is_medical_board:
                 messages.info(request, "Medical Board users should use the Medical Board registration forms.")
                 return redirect("medical_board_register")
@@ -505,6 +748,7 @@ class PublicRegistrationView(View):
                 "flow_help": "Choose the correct Medical Board practitioner or facility form below." if is_medical_board else "Choose the correct applicant pathway and form code below.",
                 "form_guide": self.MEDICAL_BOARD_FORM_GUIDE if is_medical_board else nursing_form_guide,
                 "is_medical_board": is_medical_board,
+                "form_usage_guidance": self.get_form_usage_guidance("", is_medical_board),
             })
 
         descriptor = self.get_form_descriptor(form_class, url_name)
@@ -515,6 +759,7 @@ class PublicRegistrationView(View):
             "form_code": descriptor["code"],
             "form_guide": self.MEDICAL_BOARD_FORM_GUIDE if is_medical_board else nursing_form_guide,
             "is_medical_board": is_medical_board,
+            "form_usage_guidance": self.get_form_usage_guidance(descriptor["code"], is_medical_board),
         })
 
     def post(self, request, *args, **kwargs):
@@ -578,6 +823,7 @@ class PublicRegistrationView(View):
             "form_code": descriptor["code"] if descriptor else "",
             "form_guide": self.MEDICAL_BOARD_FORM_GUIDE if is_medical_board else nursing_form_guide,
             "is_medical_board": is_medical_board,
+            "form_usage_guidance": self.get_form_usage_guidance(descriptor["code"] if descriptor else "", is_medical_board),
         })
 
 
@@ -728,6 +974,8 @@ class ApplicationSubmissionUpdateView(LoginRequiredMixin, View):
                 application.applicant_e_signature = updated_payload["applicant_e_signature"] or ""
                 update_fields.append("applicant_e_signature")
             application.save(update_fields=update_fields)
+            from .services.medical_case_workflow import reset_after_revision
+            reset_after_revision(application, request.user)
             ApplicationFormResponse.objects.update_or_create(
                 application=application,
                 form_code=application.form_code,
@@ -864,6 +1112,9 @@ class ApplicationUpdateView(LoginRequiredMixin, UpdateView):
 
     def get_object(self, queryset=None):
         application = super().get_object(queryset=queryset)
+        from .services.medical_case_workflow import pathway
+        if pathway(application):
+            raise Http404("Use the Medical Board case workflow and submitted-form correction screen.")
         if not can_access_application_record(self.request.user, application):
             raise Http404("Application not found")
         return application
@@ -1001,6 +1252,9 @@ def approve_application(request, pk):
     send_application_status_email(app)
     mark_users_linked_for_professional(app.professional)
 
+    if app.form_code == "NC3":
+        messages.success(request, "NC3 renewal approved. Confirm the certificate details and validity dates, then preview before issuing.")
+        return redirect("nc3_certificate_prepare", pk=app.pk)
     messages.success(request, "Application approved. You can now issue the official practice document.")
     return redirect('application_detail', pk=app.pk)
 
@@ -1038,6 +1292,13 @@ def reject_application(request, pk):
         return redirect("registrar_dashboard")
 
     app = get_object_or_404(Application, pk=pk)
+    from .services.medical_case_workflow import pathway, ensure_case
+    if pathway(app):
+        if not is_medical_board_staff(request.user):raise Http404
+        case=ensure_case(app)
+        if case:return redirect('medical_case_detail',pk=case.pk)
+        messages.error(request,"Final Medical Board decisions require the governed correction workflow.")
+        return redirect('application_detail',pk=app.pk)
     if not can_access_application_record(request.user, app):
         raise Http404("Application not found")
 

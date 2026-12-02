@@ -1,0 +1,5 @@
+.professional-timeline-list {list-style:none;margin:0 0 1rem 14px;padding:0;border-left:2px solid #d3e5e0;}
+.professional-timeline-entry {position:relative;margin:0;padding:0 0 1.75rem 27px;overflow-wrap:anywhere;}
+.professional-timeline-entry:last-child {padding-bottom:.5rem;}
+.professional-timeline-icon {position:absolute;left:-16px;top:0;display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:#e5f3ef;color:#12624f;border:2px solid #fff;font-size:.8rem;}
+.professional-timeline-entry a {font-weight:700;}

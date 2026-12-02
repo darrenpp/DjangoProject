@@ -16,7 +16,14 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework.exceptions import AuthenticationFailed
+
+from apps.accounts.jwt_authentication import (
+    issue_mfa_aware_token_pair,
+    require_approved_staff_account,
+    require_or_verify_staff_mfa,
+    staff_account_is_api_approved,
+)
 
 from .models import MobileDevice, MobileFormSchema, MobileLocalAccountRequest, MobileSubmission
 from .permissions import (
@@ -64,6 +71,20 @@ class MobileLoginView(APIView):
         if not user.is_active:
             log_security_event("MOBILE_LOGIN_FAILED", request=request, user=user, details={"reason": "disabled_user"})
             return Response({"detail": "User is disabled.", "code": "AUTH_FAILED"}, status=status.HTTP_403_FORBIDDEN)
+        if not staff_account_is_api_approved(user):
+            log_security_event("ACCESS_DENIED", request=request, user=user, details={"reason": "mobile_staff_account_not_approved"})
+            return Response({"detail": "Account is not approved for mobile intake.", "code": "ACCOUNT_NOT_APPROVED"}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            require_approved_staff_account(user, request=request)
+            verified_at = require_or_verify_staff_mfa(user, data.get("mfa_code"), request=request)
+        except AuthenticationFailed as exc:
+            detail = exc.detail
+            code = exc.get_codes()
+            if isinstance(detail, dict):
+                detail = detail.get("detail", "Authentication failed.")
+            if not isinstance(code, str):
+                code = "authentication_failed"
+            return Response({"detail": str(detail), "code": code}, status=status.HTTP_401_UNAUTHORIZED)
         if not can_use_mobile_api(user):
             log_security_event("ACCESS_DENIED", request=request, user=user, details={"reason": "mobile_permission_denied"})
             return Response({"detail": "Account is not approved for mobile intake.", "code": "ACCOUNT_NOT_APPROVED"}, status=status.HTTP_403_FORBIDDEN)
@@ -75,11 +96,10 @@ class MobileLoginView(APIView):
             app_version=data.get("app_version", ""),
             user=user,
         )
-        refresh = RefreshToken.for_user(user)
+        token_pair = issue_mfa_aware_token_pair(user, verified_at=verified_at)
         log_security_event("MOBILE_LOGIN_SUCCESS", request=request, user=user, details={"device_uuid": getattr(device, "device_uuid", "")})
         return Response({
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
+            **token_pair,
             "user": {
                 "id": user.pk,
                 "username": user.username,

@@ -1,3 +1,4 @@
+from apps.dashboard.review_queries import open_data_quality_reviews, receipt_scope_filter
 from collections import defaultdict
 from datetime import date
 from datetime import timedelta
@@ -21,7 +22,7 @@ from django.db.models import Case, Count, DateField, F, IntegerField, Max, Outer
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import NoReverseMatch, reverse
-from django.utils.html import conditional_escape, format_html
+from django.utils.html import conditional_escape, format_html, format_html_join
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 from django.utils.dateparse import parse_date
@@ -68,6 +69,8 @@ from apps.dashboard.access import (
     is_staff_dashboard_user,
 )
 from apps.dashboard.ai_provider import ai_provider_status
+from apps.dashboard.medical_recent import recent_medical_applications, recent_medical_records, recent_section
+from apps.dashboard.institution_lists import recent_institution_lists_context
 from apps.dashboard.assistant_rag import AssistantRAGUnavailable, build_vector_index
 from apps.dashboard.models import (
     AIAssistantActionRequest,
@@ -130,6 +133,7 @@ from apps.dashboard.production_readiness import (
     build_production_readiness_review_queryset,
 )
 from apps.dashboard.report_freshness import mark_report_data_changed, mark_report_generated
+from apps.dashboard.scoped_kpis import build_scoped_kpis
 from apps.dashboard.staff_ai import (
     build_staff_ai_chat_response,
     build_staff_ai_context,
@@ -156,6 +160,7 @@ from apps.accounts.professional_linking import get_next_url_name_for_role
 from apps.workforce.services.data_quality import dashboard_review_context, quality_approved_import_records
 from apps.workforce.services.medical_board_workbook_import import DEFAULT_MEDICAL_BOARD_WORKBOOK
 from apps.workforce.services.nursing_council_workflows import audit_action, build_nursing_workflow_rows
+from apps.workforce.services.practitioner_numbers import practitioner_number_batch_context
 from apps.workforce.services.reference_normalization import canonical_cadre_label, canonical_facility_label
 from apps.workforce.forms import MEDICAL_BOARD_SPECIALIST_CHOICES
 from apps.workforce.profile_updates import build_professional_identity_context
@@ -360,18 +365,21 @@ def _office_scope_label(value):
     }.get(value or "shared", "Shared")
 
 
-def _mapped_entities_queryset(request):
+def _mapped_entities_queryset(request, map_classification=False):
     office = request.GET.get("office", "all")
     entity_type = request.GET.get("type", "all")
     province = request.GET.get("province", "")
     query = request.GET.get("q", "").strip()
     queryset = MappedEntity.objects.filter(is_active=True).order_by("name")
+    if map_classification:
+        from .map_data import classify_map_queryset
+        queryset = classify_map_queryset(queryset)
     if office in {"nursing", "medical"}:
         queryset = queryset.filter(office_scope__in=[office, "shared"])
     elif office == "shared":
         queryset = queryset.filter(office_scope="shared")
     if entity_type and entity_type != "all":
-        queryset = queryset.filter(entity_type=entity_type)
+        queryset = queryset.filter(**{"map_entity_type" if map_classification else "entity_type": entity_type})
     if province:
         queryset = queryset.filter(province=province)
     if query:
@@ -870,18 +878,7 @@ def _data_quality_review_queryset_for_user(user, requested_scope=None):
     if scope is None:
         return queryset
 
-    practicing_content_type = ContentType.objects.get_for_model(PracticingLicenseRecord)
-    receipt_content_type = ContentType.objects.get_for_model(Receipt)
-    allowed_models = _duplicate_review_models_for_scope(scope)
-    allowed_import_ids = PracticingLicenseRecord.objects.filter(
-        target_model__in=_import_target_models_for_scope(scope),
-    ).values("id")
-    allowed_receipt_ids = _receipt_queryset_for_scope(scope).values("id")
-    return queryset.filter(
-        Q(content_type__model__in=allowed_models)
-        | Q(content_type=practicing_content_type, object_id__in=Subquery(allowed_import_ids))
-        | Q(content_type=receipt_content_type, object_id__in=Subquery(allowed_receipt_ids))
-    )
+    return open_data_quality_reviews(scope)
 
 
 def _annotated_data_quality_review_queryset(queryset):
@@ -937,9 +934,9 @@ def _quality_review_actions_html(review):
     urls = _quality_review_record_urls(review)
     actions = []
     if urls.get("detail"):
-        actions.append(format_html('<a href="{}" class="btn btn-sm btn-info">View</a>', urls["detail"]))
+        actions.append(format_html('<a href="{}" class="btn btn-sm btn-info">View record</a>', urls["detail"]))
     if urls.get("edit"):
-        actions.append(format_html('<a href="{}" class="btn btn-sm btn-primary">Edit</a>', urls["edit"]))
+        actions.append(format_html('<a href="{}" class="btn btn-sm btn-primary">Correct record</a>', urls["edit"]))
     try:
         message_url = reverse("enquiry_create") + "?" + urlencode({
             "recipient": f"record:{review.content_type_id}:{review.object_id}",
@@ -956,20 +953,36 @@ def _quality_review_badge_html(review):
     return format_html('<span class="badge {}">{}</span>', badge_class, review.severity.title())
 
 
+def _quality_review_issues_html(review):
+    fields = [str(value).strip() for value in (review.missing_fields or []) if str(value).strip()]
+    if not fields:
+        return format_html('<span class="text-muted">No specific field listed</span>')
+
+    chips = format_html_join(
+        "",
+        '<span class="dq-missing-field-chip" title="This field caused the record to be selected for data-quality review"><i class="fas fa-exclamation-triangle mr-1" aria-hidden="true"></i>{}</span>',
+        ((field,) for field in fields),
+    )
+    return format_html(
+        '<div class="dq-missing-fields"><div class="dq-missing-fields-label">Correct these field{}:</div>{}</div>',
+        "" if len(fields) == 1 else "s",
+        chips,
+    )
+
+
 def _quality_review_row_data(review, record=None):
     source_year = getattr(record, "record_year", None) if record else None
     recent_date = _quality_review_recent_date(review, record)
     source_label = review.source_label or "Live register"
     if review.source_label and review.source_row:
         source_label = f"{review.source_label}, row {review.source_row}"
-    issues = ", ".join(str(value) for value in (review.missing_fields or [])) or "-"
     return {
         "source_year": source_year or "No source year",
         "recent_date": recent_date.strftime("%d %b %Y") if recent_date else "-",
         "name": conditional_escape(review.full_name or "-"),
         "type": conditional_escape(review.professional_type or "-"),
         "registration": conditional_escape(review.registration_no or "-"),
-        "issues": conditional_escape(issues),
+        "issues": _quality_review_issues_html(review),
         "source": conditional_escape(source_label),
         "severity": _quality_review_badge_html(review),
         "status": conditional_escape(review.get_status_display()),
@@ -1010,29 +1023,11 @@ def _training_institution_queryset_for_scope(scope):
 
 
 def _medical_receipt_filter():
-    unlinked = Q(application__isnull=True)
-    return (
-        Q(application__form_code__in=MEDICAL_BOARD_FORM_CODES)
-        | (unlinked & Q(user__role__in=MEDICAL_RECEIPT_ROLES))
-        | (unlinked & Q(user__department__icontains='medical'))
-        | (unlinked & Q(user__username__icontains='medical'))
-        | (unlinked & Q(user__username__icontains='doctor'))
-        | (unlinked & Q(user__username__icontains='chw'))
-    )
+    return receipt_scope_filter("medical")
 
 
 def _nursing_receipt_filter():
-    unlinked = Q(application__isnull=True)
-    linked_nursing = Q(application__isnull=False) & ~Q(application__form_code__in=MEDICAL_BOARD_FORM_CODES)
-    return (
-        linked_nursing
-        | (unlinked & Q(user__isnull=True))
-        | (unlinked & Q(user__role__in=NURSING_RECEIPT_ROLES))
-        | (unlinked & Q(user__department__icontains='nursing'))
-        | (unlinked & Q(user__department__icontains='nurse'))
-        | (unlinked & Q(user__username__icontains='nursing'))
-        | (unlinked & Q(user__username__icontains='nurse'))
-    )
+    return receipt_scope_filter("nursing")
 
 
 def _receipt_queryset_for_scope(scope):
@@ -1312,15 +1307,7 @@ def _mobile_account_request_queryset_for_scope(scope=None):
 
 
 def _receipt_review_queryset_for_scope(scope=None):
-    queryset = Receipt.objects.filter(status="pending").select_related("application", "user").order_by(
-        "-transaction_date",
-        "-id",
-    )
-    if scope == "medical":
-        return queryset.filter(application__form_code__in=MEDICAL_BOARD_FORM_CODES)
-    if scope == "nursing":
-        return queryset.filter(application__form_code__in=NURSING_FORM_CODES)
-    return queryset
+    return _receipt_queryset_for_scope(scope).filter(status="pending").order_by("-transaction_date", "-id")
 
 
 def _review_scope_options_for_user(user):
@@ -1390,7 +1377,7 @@ def _application_review_rows(queryset, limit):
 def _review_centre_context(user, requested_scope=None, requested_queue=None, application_query=""):
     scope = _analytics_scope_for_user(user, requested_scope)
     active_queue = (requested_queue or "").strip().lower()
-    if active_queue not in {"", "applications"}:
+    if active_queue not in {"", "applications", "atp_applications"}:
         active_queue = ""
     application_query = " ".join(str(application_query or "").split())
     scope_label = {
@@ -1400,6 +1387,8 @@ def _review_centre_context(user, requested_scope=None, requested_queue=None, app
     }[scope]
 
     application_reviews = _application_review_queryset_for_scope(scope, application_query)
+    atp_application_reviews = _application_review_queryset_for_scope("nursing", application_query).filter(form_code="NC3")
+    visible_application_reviews = atp_application_reviews if active_queue == "atp_applications" else application_reviews
     missing_reviews = _data_quality_review_queryset_for_user(user, requested_scope=scope)
     duplicate_reviews = _duplicate_review_queryset_for_scope(scope).filter(status="pending")
     mobile_reviews = _mobile_review_queryset_for_scope(scope)
@@ -1413,6 +1402,7 @@ def _review_centre_context(user, requested_scope=None, requested_queue=None, app
 
     counts = {
         "pending_applications": application_reviews.count(),
+        "pending_atp_applications": atp_application_reviews.count() if scope in {None, "nursing"} else 0,
         "missing_data": missing_reviews.count(),
         "high_missing_data": missing_reviews.filter(severity="high").count(),
         "duplicate_reviews": duplicate_reviews.count(),
@@ -1439,6 +1429,17 @@ def _review_centre_context(user, requested_scope=None, requested_queue=None, app
 
     review_cards = [
         {
+            "title": "ATP Renewal Applications",
+            "count": counts["pending_atp_applications"],
+            "subtitle": "NC3 Authority to Practice renewals waiting for registrar review and approval.",
+            "icon": "fas fa-id-card",
+            "theme": "success",
+            "href": reverse("review_centre") + "?" + urlencode({
+                "scope": "nursing",
+                "queue": "atp_applications",
+            }),
+        },
+        {
             "title": "Pending Applications",
             "count": counts["pending_applications"],
             "subtitle": "Registrar application decisions awaiting action.",
@@ -1455,7 +1456,13 @@ def _review_centre_context(user, requested_scope=None, requested_queue=None, app
             "subtitle": f"{counts['high_missing_data']} high-priority missing-data reviews.",
             "icon": "fas fa-exclamation-triangle",
             "theme": "warning",
-            "href": reverse("production_readiness_dashboard") + _review_link_query(scope),
+            # Keep the operational queue separate from the dashboard and
+            # preserve the signed-in user's office scope.  The queue loads
+            # every matching review through the server-side table, rather
+            # than only the dashboard's preview rows.
+            "href": reverse("data_quality_review_queue") + "?" + urlencode({
+                "scope": scope or "all",
+            }),
         },
         {
             "title": "Duplicate Reviews",
@@ -1463,7 +1470,7 @@ def _review_centre_context(user, requested_scope=None, requested_queue=None, app
             "subtitle": "Possible duplicate people or repeated identifiers.",
             "icon": "fas fa-clone",
             "theme": "danger",
-            "href": reverse("duplicate_review_workflow"),
+            "href": reverse("duplicate_review_workflow") + _review_link_query(scope),
         },
         {
             "title": "Mobile Intake Reviews",
@@ -1487,7 +1494,7 @@ def _review_centre_context(user, requested_scope=None, requested_queue=None, app
             "subtitle": "Payment rows that still need finance or registrar review.",
             "icon": "fas fa-receipt",
             "theme": "secondary",
-            "href": reverse("financial_forecast_dashboard") + _review_link_query(scope),
+            "href": reverse("financial_forecast_dashboard") + _review_link_query(scope, key="office"),
         },
         {
             "title": "Complaints and ICMS",
@@ -1511,14 +1518,28 @@ def _review_centre_context(user, requested_scope=None, requested_queue=None, app
         "review_scope": scope or "all",
         "review_scope_label": scope_label,
         "review_scope_options": _review_scope_options_for_user(user),
+        "scoped_kpis": build_scoped_kpis(user, scope),
         "review_counts": counts,
         "review_cards": review_cards,
         "application_queue_active": active_queue == "applications",
+        "atp_application_queue_active": active_queue == "atp_applications",
+        "active_application_queue_title": (
+            "ATP Renewal Applications - NC3 / Authority to Practice"
+            if active_queue == "atp_applications"
+            else f"Pending Applications - {scope_label}"
+            if active_queue == "applications"
+            else "Pending Applications"
+        ),
+        "active_application_queue_help": (
+            "This is the Registrar approval list for NC3 ATP / practising authority renewals. Use Review to open the application, verify documents and payment, then approve or reject."
+            if active_queue == "atp_applications"
+            else "Review submitted licence and form applications here. Search by form code (for example, NC3 or NC6), applicant name, registration number, or a word from the submitted form."
+        ),
         "application_query": application_query,
         "application_queue_limit": 100,
         "recent_applications": _application_review_rows(
-            application_reviews,
-            100 if active_queue == "applications" else 10,
+            visible_application_reviews,
+            100 if active_queue in {"applications", "atp_applications"} else 10,
         ),
         "recent_missing_reviews": missing_reviews.select_related("content_type").order_by(
             "-updated_at",
@@ -1653,9 +1674,9 @@ def _workflow_pathway_definitions(scope):
         {
             "key": "medical_registration",
             "office": "medical",
-            "label": "Medical practitioner registration",
-            "description": "Doctor registration, specialist, and renewal pathways.",
-            "form_codes": ["MD1", "MD2", "MBSP", "MBRN"],
+            "label": "Medical practitioner and HEO registration",
+            "description": "Doctor, Health Extension Officer, specialist, and renewal pathways.",
+            "form_codes": ["MD1", "HEO1", "MD2", "MBSP", "MBRN"],
         },
         {
             "key": "medical_chw",
@@ -4107,6 +4128,137 @@ def _imported_facility_worker_rows(facility_name, scope):
     return rows
 
 
+def _imported_facility_sector_worker_rows(sector_key, scope):
+    if scope not in {"medical", "nursing"}:
+        return []
+    target_labels = dict(PracticingLicenseRecord.TARGET_MODEL_CHOICES)
+    rows = []
+    queryset = (
+        _imported_records_for_scope(scope)
+        .filter(record_type__in=FACILITY_WORKER_RECORD_TYPES)
+        .exclude(workplace_address__isnull=True)
+        .exclude(workplace_address="")
+        .only(
+            "id",
+            "batch",
+            "workplace_address",
+            "full_name",
+            "registration_no",
+            "practitioner_number",
+            "category",
+            "target_model",
+            "record_year",
+            "record_type",
+            "institution_name",
+            "qualification_name",
+            "province",
+            "source_sheet_name",
+            "source_row",
+            "issued_date",
+            "payment_date",
+            "date_of_birth",
+        )
+        .order_by("-record_year", "full_name", "id")
+    )
+    for record in queryset.iterator():
+        cleaned_facility = _clean_facility_name(record.workplace_address)
+        if _medical_facility_sector_key(cleaned_facility) != sector_key:
+            continue
+        year_value = record.record_year or (record.issued_date.year if record.issued_date else 0) or (record.payment_date.year if record.payment_date else 0)
+        licence_status = _imported_record_licence_status(record)
+        rows.append({
+            "identity_key": _record_identity_key(
+                record.registration_no,
+                record.practitioner_number,
+                record.full_name,
+                fallback=f"imported:{record.pk}",
+            ),
+            "source_label": "Imported workbook",
+            "source_detail": f"{record.source_sheet_name} row {record.source_row}",
+            "name": record.full_name or "Imported worker",
+            "registration_no": record.registration_no or record.practitioner_number or "-",
+            "cadre": record.category or target_labels.get(record.target_model, record.target_model or "-"),
+            "record_type": record.record_type,
+            "institution": record.institution_name or record.qualification_name or "-",
+            "position": _record_type_display(record),
+            "employment": record.workplace_address or "-",
+            "facility": cleaned_facility,
+            "province": _normalize_province_label(record.province) if record.province else "-",
+            "year_label": year_value or "No year captured",
+            "sort_year": year_value,
+            "detail_url": reverse("record_detail", args=["practicinglicenserecord", record.pk]),
+            **_age_payload(record.date_of_birth),
+            **licence_status,
+        })
+    return rows
+
+
+def _imported_facility_province_worker_rows(province, scope):
+    if scope not in {"medical", "nursing"}:
+        return []
+    target_labels = dict(PracticingLicenseRecord.TARGET_MODEL_CHOICES)
+    rows = []
+    queryset = (
+        _imported_records_for_scope(scope)
+        .filter(record_type__in=FACILITY_WORKER_RECORD_TYPES)
+        .exclude(workplace_address__isnull=True)
+        .exclude(workplace_address="")
+        .only(
+            "id",
+            "batch",
+            "workplace_address",
+            "full_name",
+            "registration_no",
+            "practitioner_number",
+            "category",
+            "target_model",
+            "record_year",
+            "record_type",
+            "institution_name",
+            "qualification_name",
+            "province",
+            "source_sheet_name",
+            "source_row",
+            "issued_date",
+            "payment_date",
+            "date_of_birth",
+        )
+        .order_by("-record_year", "full_name", "id")
+    )
+    for record in queryset.iterator():
+        province_label = _safe_province_label(record.province) or "Province not captured / review"
+        if province_label != province:
+            continue
+        cleaned_facility = _clean_facility_name(record.workplace_address)
+        year_value = record.record_year or (record.issued_date.year if record.issued_date else 0) or (record.payment_date.year if record.payment_date else 0)
+        licence_status = _imported_record_licence_status(record)
+        rows.append({
+            "identity_key": _record_identity_key(
+                record.registration_no,
+                record.practitioner_number,
+                record.full_name,
+                fallback=f"imported:{record.pk}",
+            ),
+            "source_label": "Imported workbook",
+            "source_detail": f"{record.source_sheet_name} row {record.source_row}",
+            "name": record.full_name or "Imported worker",
+            "registration_no": record.registration_no or record.practitioner_number or "-",
+            "cadre": record.category or target_labels.get(record.target_model, record.target_model or "-"),
+            "record_type": record.record_type,
+            "institution": record.institution_name or record.qualification_name or "-",
+            "position": _record_type_display(record),
+            "employment": record.workplace_address or "-",
+            "facility": cleaned_facility,
+            "province": province_label,
+            "year_label": year_value or "No year captured",
+            "sort_year": year_value,
+            "detail_url": reverse("record_detail", args=["practicinglicenserecord", record.pk]),
+            **_age_payload(record.date_of_birth),
+            **licence_status,
+        })
+    return rows
+
+
 def _breakdown_rows(rows, field, empty_label="Not captured"):
     counts = defaultdict(int)
     for row in rows:
@@ -4177,6 +4329,105 @@ def _facility_worker_summary_for_search(facility=None, facility_name="", scope=N
     for row in _imported_facility_worker_rows(lookup_name, scope):
         _add_or_merge_reference_row(rows_by_key, row)
     return _facility_worker_summary_from_rows(list(rows_by_key.values()))
+
+
+def _worker_list_context_from_rows(request, all_rows, *, facility_name, scope, base_params, facility_sector_key="", facility_sector_label="", facility_accreditation=None):
+    query = " ".join(request.GET.get("q", "").strip().split())
+    metric = request.GET.get("metric", "").strip()
+    cadre_filter = " ".join(request.GET.get("cadre", "").strip().split())
+    institution_filter = " ".join(request.GET.get("institution", "").strip().split())
+    age_filter = " ".join(request.GET.get("age", "").strip().split())
+    sort = request.GET.get("sort", "name")
+    if sort not in {"name", "year", "cadre", "institution"}:
+        sort = "name"
+    rows = [row for row in all_rows if _row_contains_query(row, query, ["name", "registration_no", "cadre", "institution", "employment", "province"])]
+    metric_filters = {
+        "licence_current": lambda row: row.get("licence_status_key") == "current",
+        "licence_expired": lambda row: row.get("licence_status_key") == "expired",
+        "licence_under_review": lambda row: (row.get("licence_status_key") or "under_review") == "under_review",
+        "record_provisional": lambda row: row.get("record_type") == "provisional",
+        "record_full": lambda row: row.get("record_type") == "full",
+        "record_full_approved": lambda row: row.get("record_type") == "full_approved",
+    }
+    if metric in metric_filters:
+        rows = [row for row in rows if metric_filters[metric](row)]
+    else:
+        metric = ""
+    if cadre_filter:
+        rows = [row for row in rows if str(row.get("cadre") or "").casefold() == cadre_filter.casefold()]
+    if institution_filter:
+        rows = [row for row in rows if str(row.get("institution") or "").casefold() == institution_filter.casefold()]
+    if age_filter:
+        rows = [row for row in rows if str(row.get("age_band") or "").casefold() == age_filter.casefold()]
+    if sort == "year":
+        rows.sort(key=lambda row: (-(row.get("sort_year") or 0), row["name"].casefold()))
+    elif sort == "cadre":
+        rows.sort(key=lambda row: (str(row.get("cadre") or "").casefold(), row["name"].casefold()))
+    elif sort == "institution":
+        rows.sort(key=lambda row: (str(row.get("institution") or "").casefold(), row["name"].casefold()))
+    else:
+        rows.sort(key=lambda row: row["name"].casefold())
+
+    paginator = Paginator(rows, 100)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    query_params = request.GET.copy()
+    query_params.pop("page", None)
+    summary = _facility_worker_summary_from_rows(all_rows)
+    province_label = next((_safe_province_label(row.get("province")) for row in all_rows if _safe_province_label(row.get("province"))), "")
+    filter_labels = {
+        "licence_current": "Current licences",
+        "licence_expired": "Expired licences",
+        "licence_under_review": "Licences under review",
+        "record_provisional": "Provisional / competency records",
+        "record_full": "Full-licence applicants",
+        "record_full_approved": "Approved full licences",
+    }
+    active_filter_parts = []
+    if metric:
+        active_filter_parts.append(filter_labels[metric])
+    if cadre_filter:
+        active_filter_parts.append(f"Cadre: {cadre_filter}")
+    if institution_filter:
+        active_filter_parts.append(f"Institution: {institution_filter}")
+    if age_filter:
+        active_filter_parts.append(f"Age: {age_filter}")
+
+    return {
+        "facility": None,
+        "facility_name": facility_name,
+        "province_label": province_label or "Province not captured / review",
+        "pha_label": f"{province_label} PHA" if province_label else "Multiple PHA / province records",
+        "facility_sector_key": facility_sector_key,
+        "facility_sector_label": facility_sector_label,
+        "facility_accreditation": facility_accreditation or {
+            "status_label": "Group-level view",
+            "detail": "Open a verified facility or institution row for record-specific accreditation evidence.",
+            "latest_url": "",
+        },
+        "worker_rows": page_obj.object_list,
+        "page_obj": page_obj,
+        "paginator": paginator,
+        "query_string": query_params.urlencode(),
+        "facility_filter_query": urlencode(base_params),
+        "total_worker_count": len(all_rows),
+        "filtered_worker_count": len(rows),
+        "current_licence_count": summary["current_licence_count"],
+        "expired_licence_count": summary["expired_licence_count"],
+        "under_review_licence_count": summary["under_review_licence_count"],
+        "provisional_competency_count": summary["provisional_competency_count"],
+        "full_licence_applicant_count": summary["full_licence_applicant_count"],
+        "full_licence_approved_count": summary["full_licence_approved_count"],
+        "licence_breakdown": summary["licence_breakdown"],
+        "cadre_breakdown": summary["cadre_breakdown"],
+        "cadre_licence_breakdown": summary["cadre_licence_breakdown"],
+        "age_breakdown": _age_breakdown_rows(all_rows),
+        "institution_breakdown": _breakdown_rows(all_rows, "institution"),
+        "scope": scope,
+        "scope_label": _individual_scope_label(scope),
+        "filters": {"q": query, "sort": sort, "metric": metric, "cadre": cadre_filter, "institution": institution_filter, "age": age_filter},
+        "active_filter_label": " - ".join(active_filter_parts),
+        "sort_options": [("name", "Name"), ("year", "Year"), ("cadre", "Cadre"), ("institution", "Institution")],
+    }
 
 
 def _imported_facility_search_results(query, scope=None, excluded_names=None, limit=20):
@@ -4563,6 +4814,10 @@ def _institution_graduand_context(request, institution):
 
 
 def _school_row_institution_match(row, institutions):
+    canonical_key = _normal_reference_text(row.get("name", ""))
+    for institution in institutions:
+        if institution.is_active and _normal_reference_text(institution.name) == canonical_key:
+            return institution
     target_names = [row.get("name", "")]
     target_names.extend(row.get("examples", []))
     target_keys = {
@@ -4761,6 +5016,107 @@ def _medical_facility_sector_breakdown_rows(facility_rows, imported_rows, instit
     return rows
 
 
+def _medical_pha_breakdown_rows(facility_rows, imported_rows, institution_rows):
+    grouped = defaultdict(lambda: {
+        "province": "",
+        "pha": "",
+        "facility_count": 0,
+        "imported_facility_count": 0,
+        "institution_count": 0,
+        "practitioner_count": 0,
+        "current_count": 0,
+        "expired_count": 0,
+        "under_review_count": 0,
+        "provisional_competency_count": 0,
+        "full_licence_applicant_count": 0,
+        "full_licence_approved_count": 0,
+        "accreditation_captured_count": 0,
+        "accreditation_review_count": 0,
+        "cadres": defaultdict(int),
+        "facility_examples": [],
+        "institution_examples": [],
+    })
+
+    def group_for(province):
+        label = province if province in PNG_NURSING_PROVINCES else "Province not captured / review"
+        item = grouped[label]
+        item["province"] = label
+        item["pha"] = f"{label} PHA" if label in PNG_NURSING_PROVINCES else label
+        return item
+
+    def add_accreditation(group, accreditation):
+        status_label = str((accreditation or {}).get("status_label") or "").lower()
+        has_application = bool((accreditation or {}).get("application_count"))
+        if has_application or (status_label and "not captured" not in status_label and "not linked" not in status_label):
+            group["accreditation_captured_count"] += 1
+        else:
+            group["accreditation_review_count"] += 1
+
+    for row in facility_rows:
+        group = group_for(row.get("province"))
+        group["facility_count"] += 1
+        group["practitioner_count"] += row.get("worker_count", 0)
+        group["current_count"] += row.get("current_licence_count", 0)
+        group["expired_count"] += row.get("expired_licence_count", 0)
+        group["under_review_count"] += row.get("under_review_licence_count", 0)
+        group["provisional_competency_count"] += row.get("provisional_competency_count", 0)
+        group["full_licence_applicant_count"] += row.get("full_licence_applicant_count", 0)
+        group["full_licence_approved_count"] += row.get("full_licence_approved_count", 0)
+        add_accreditation(group, row.get("accreditation"))
+        for cadre in row.get("cadre_breakdown", [])[:5]:
+            group["cadres"][cadre["label"]] += cadre["count"]
+        if len(group["facility_examples"]) < 4:
+            group["facility_examples"].append(row)
+
+    for row in imported_rows:
+        group = group_for(row.get("primary_province"))
+        worker_count = row.get("worker_count") or row.get("individual_count") or row.get("total", 0)
+        group["imported_facility_count"] += 1
+        group["practitioner_count"] += worker_count
+        group["current_count"] += row.get("current_licence_count", 0)
+        group["expired_count"] += row.get("expired_licence_count", 0)
+        group["under_review_count"] += row.get("under_review_licence_count", 0)
+        group["provisional_competency_count"] += row.get("provisional_competency_count", 0)
+        group["full_licence_applicant_count"] += row.get("full_licence_applicant_count", 0)
+        group["full_licence_approved_count"] += row.get("full_licence_approved_count", 0)
+        group["accreditation_review_count"] += 1
+        for cadre in row.get("cadre_breakdown", [])[:5]:
+            group["cadres"][cadre["label"]] += cadre["count"]
+        if not row.get("cadre_breakdown"):
+            for cadre in row.get("categories", [])[:5]:
+                group["cadres"][cadre["name"]] += cadre["count"]
+        if len(group["facility_examples"]) < 4:
+            group["facility_examples"].append({
+                "name": row.get("facility_name"),
+                "detail_url": row.get("detail_url"),
+                "worker_count": worker_count,
+                "type": "Imported workplace reference",
+            })
+
+    for row in institution_rows:
+        group = group_for(row.get("province"))
+        group["institution_count"] += 1
+        add_accreditation(group, row.get("accreditation"))
+        if len(group["institution_examples"]) < 4:
+            group["institution_examples"].append(row)
+
+    rows = []
+    for item in grouped.values():
+        cadre_summary = [
+            {"label": label, "count": count}
+            for label, count in sorted(item["cadres"].items(), key=lambda row: (-row[1], row[0]))[:6]
+        ]
+        rows.append({
+            **item,
+            "cadre_summary": cadre_summary,
+            "detail_url": reverse("facility_group_worker_detail") + "?" + urlencode({
+                "scope": "medical",
+                "province": item["province"],
+            }),
+        })
+    return sorted(rows, key=lambda row: (-row["practitioner_count"], row["province"]))
+
+
 def _medical_training_reference_rows(limit=30):
     queryset = (
         TrainingInstitution.objects.filter(
@@ -4871,6 +5227,11 @@ def _medical_facility_institution_breakdown_context():
             imported_rows,
             institution_rows,
         ),
+        "medical_pha_breakdown_rows": _medical_pha_breakdown_rows(
+            facility_rows,
+            imported_rows,
+            institution_rows,
+        ),
         "medical_facility_reference_rows": facility_rows,
         "medical_imported_facility_reference_rows": imported_rows,
         "medical_training_reference_rows": institution_rows,
@@ -4890,7 +5251,8 @@ def _nursing_reference_detail_context(reference_breakdown=None):
         "needs_review": "Needs review",
     }
     school_rows = []
-    for row in reference_breakdown.get("nursing_school_rows", []):
+    pending_school_rows = []
+    for row in reference_breakdown.get("nursing_school_rows", []) + reference_breakdown.get("private_pending_school_rows", []):
         institution = _school_row_institution_match(row, institutions)
         accreditation = _institution_accreditation_payload(institution) if institution else {
             "status_label": "Institution master record not matched",
@@ -4900,7 +5262,7 @@ def _nursing_reference_detail_context(reference_breakdown=None):
         province = ""
         if institution:
             province = _safe_province_label(institution.location_name)
-        school_rows.append({
+        display_row = {
             "name": row.get("name", ""),
             "ownership": ownership_labels.get(row.get("ownership"), row.get("ownership") or "-"),
             "raw_reference_count": row.get("raw_reference_count", 0),
@@ -4913,7 +5275,12 @@ def _nursing_reference_detail_context(reference_breakdown=None):
                 "type": "school",
                 "q": row.get("name", ""),
             }),
-        })
+            "recognition_status": row.get("recognition_status", ""),
+        }
+        if row.get("higher_education_recognised", True):
+            school_rows.append(display_row)
+        else:
+            pending_school_rows.append(display_row)
 
     facility_rows = []
     for facility in Facility.objects.select_related("location").order_by("name")[:30]:
@@ -4959,6 +5326,7 @@ def _nursing_reference_detail_context(reference_breakdown=None):
 
     return {
         "nursing_school_reference_rows": school_rows,
+        "nursing_private_pending_reference_rows": pending_school_rows,
         "facility_master_reference_rows": facility_rows,
         "imported_facility_reference_rows": imported_rows,
         "nursing_pha_breakdown_rows": _nursing_pha_breakdown_rows(facility_rows, imported_rows, school_rows),
@@ -5130,6 +5498,11 @@ def _facility_directory_context(scope):
             imported_rows,
             institution_rows,
         )
+    for row in sector_rows:
+        row["detail_url"] = reverse("facility_group_worker_detail") + "?" + urlencode({
+            "scope": scope,
+            "group": row["key"],
+        })
 
     return {
         "facility_scope": scope,
@@ -8651,17 +9024,7 @@ def _medical_board_context(user=None):
         if _record_identity(record)
     })
 
-    medical_record_review_ids = list(
-        medical_records.values_list('id', flat=True)[:50000]
-    )
-    medical_missing_reviews = MissingDataReview.objects.filter(
-        Q(content_type=doctor_ct)
-        | Q(content_type=chw_ct)
-        | Q(
-            content_type=ContentType.objects.get_for_model(PracticingLicenseRecord),
-            object_id__in=medical_record_review_ids,
-        )
-    ).exclude(status='resolved')
+    medical_missing_reviews = open_data_quality_reviews("medical")
 
     expiring_licenses = []
     today = date.today()
@@ -8883,15 +9246,17 @@ def _medical_board_context(user=None):
         'medical_regulatory_lanes': medical_regulatory_lanes,
         'medical_public_trust_actions': medical_public_trust_actions,
         'medical_application_readiness_rows': application_readiness_rows,
+        **practitioner_number_batch_context("medical"),
         **facility_breakdown_context,
         'medical_latest_refresh_date': latest_refresh_date,
         'medical_import_status_label': import_status_label,
-        'medical_registration_count': Application.objects.filter(form_code__in=['MD1', 'CHW1', 'MBSP']).count(),
+        'medical_registration_count': Application.objects.filter(form_code__in=['MD1', 'HEO1', 'CHW1', 'MBSP']).count(),
         'medical_renewal_count': Application.objects.filter(form_code__in=['MD2', 'MBRN']).count(),
         'latest_medical_import': latest_medical_import,
         'latest_medical_import_sheets': latest_import_sheets,
         'medical_board_forms': [
             {'code': 'MD1', 'title': 'Initial Medical Practitioner Registration', 'url': 'medical_board_form_register'},
+            {'code': 'HEO1', 'title': 'Health Extension Officer Registration', 'url': 'medical_board_form_register'},
             {'code': 'MD2', 'title': 'Medical Practitioner Renewal', 'url': 'medical_board_form_register'},
             {'code': 'CHW1', 'title': 'CHW Registration', 'url': 'medical_board_form_register'},
             {'code': 'MBRN', 'title': 'Renewal Registration', 'url': 'medical_board_form_register'},
@@ -10115,6 +10480,32 @@ def review_centre(request):
     return render(request, "dashboard/review_centre.html", context)
 
 
+@login_required
+def data_quality_review_queue(request):
+    """Show the complete, scoped operational queue of unresolved data issues."""
+    if not (can_manage_regulatory_operations(request.user) or is_data_quality_reviewer(request.user)):
+        raise Http404("Data quality review queue not available")
+
+    scope = _analytics_scope_for_user(request.user, request.GET.get("scope"))
+    queryset = _data_quality_review_queryset_for_user(request.user, requested_scope=scope)
+    scope_label = {
+        None: "All review work",
+        "nursing": "Nursing Council",
+        "medical": "Medical Board",
+    }[scope]
+    context = {
+        "review_scope": scope or "all",
+        "review_scope_label": scope_label,
+        "review_scope_options": _review_scope_options_for_user(request.user),
+    }
+    context.update(_data_quality_review_context(
+        queryset,
+        limit=20,
+        scope_key=scope or "all",
+    ))
+    return render(request, "dashboard/data_quality_review_queue.html", context)
+
+
 class AdvancedDashboardView(LoginRequiredMixin, TemplateView):
     template_name = 'dashboard/dashboard.html'
 
@@ -10147,6 +10538,7 @@ class AdvancedDashboardView(LoginRequiredMixin, TemplateView):
         else:
             context['dashboard_scope'] = 'global'
         context['license_record_tables'] = _dashboard_license_table_context(self.request.user)
+        context["scoped_kpis"] = build_scoped_kpis(self.request.user, scope)
         if can_manage_regulatory_operations(self.request.user) or is_data_quality_reviewer(self.request.user):
             context["review_centre"] = _review_centre_context(self.request.user, scope)
         return context
@@ -10249,6 +10641,22 @@ def _official_report_output(report_key, scope, user):
     user_label = _export_user_label(user)
     if report_key == 'monthly_analytics':
         filename_scope = output_scope or 'all_regulatory_offices'
+        if output_scope == 'medical':
+            return {
+                'title': 'Medical Board PHA statistics report',
+                'filename': 'ndoh_medical_board_pha_statistics_report.pdf',
+                'content': build_monthly_analytics_pdf(output_scope),
+                'content_type': 'application/pdf',
+                'freshness_scope': output_scope,
+            }
+        if output_scope == 'nursing':
+            return {
+                'title': 'Nursing Council PHA statistics report',
+                'filename': 'ndoh_nursing_council_pha_statistics_report.pdf',
+                'content': build_monthly_analytics_pdf(output_scope),
+                'content_type': 'application/pdf',
+                'freshness_scope': output_scope,
+            }
         return {
             'title': 'Monthly analytics report',
             'filename': f'ndoh_{filename_scope}_monthly_analytics_report.pdf',
@@ -10411,13 +10819,21 @@ def generate_csv_report(request, report_type):
 @user_passes_test(_role_in('admin', 'registrar'))
 def export_workforce_flow_pdf(request):
     scope = _analytics_scope_for_user(request.user, _analytics_export_scope(request))
-    filename = f'ndoh_{scope}_monthly_analytics_report.pdf' if scope else 'ndoh_monthly_analytics_report.pdf'
+    pha_exports = {
+        'medical': ('Medical Board PHA statistics report', 'ndoh_medical_board_pha_statistics_report.pdf'),
+        'nursing': ('Nursing Council PHA statistics report', 'ndoh_nursing_council_pha_statistics_report.pdf'),
+    }
+    if scope in pha_exports:
+        title, filename = pha_exports[scope]
+    else:
+        title = 'Monthly analytics report'
+        filename = f'ndoh_{scope}_monthly_analytics_report.pdf' if scope else 'ndoh_monthly_analytics_report.pdf'
     content = build_monthly_analytics_pdf(scope)
     _store_generated_report(
         request,
         report_key='monthly_analytics',
         scope=scope,
-        title='Monthly analytics report',
+        title=title,
         filename=filename,
         content=content,
         content_type='application/pdf',
@@ -10456,13 +10872,21 @@ def export_monthly_analytics_excel(request):
 @user_passes_test(_role_in('admin', 'registrar'))
 def export_monthly_analytics_pdf(request):
     scope = _analytics_scope_for_user(request.user, _analytics_export_scope(request))
-    filename = f'ndoh_{scope}_monthly_analytics_report.pdf' if scope else 'ndoh_monthly_analytics_report.pdf'
+    pha_exports = {
+        'medical': ('Medical Board PHA statistics report', 'ndoh_medical_board_pha_statistics_report.pdf'),
+        'nursing': ('Nursing Council PHA statistics report', 'ndoh_nursing_council_pha_statistics_report.pdf'),
+    }
+    if scope in pha_exports:
+        title, filename = pha_exports[scope]
+    else:
+        title = 'Monthly analytics report'
+        filename = f'ndoh_{scope}_monthly_analytics_report.pdf' if scope else 'ndoh_monthly_analytics_report.pdf'
     content = build_monthly_analytics_pdf(scope)
     _store_generated_report(
         request,
         report_key='monthly_analytics',
         scope=scope,
-        title='Monthly analytics report',
+        title=title,
         filename=filename,
         content=content,
         content_type='application/pdf',
@@ -10702,6 +11126,61 @@ def staff_ai_assistant(request):
             review_status='pending',
         ).count()
     return render(request, 'dashboard/staff_ai_assistant.html', context)
+
+
+def _assistant_conversation_history_rows(queryset):
+    rows = []
+    for conversation in queryset:
+        rows.append({
+            "conversation": conversation,
+            "message_count": conversation.messages.count(),
+            "last_user_message": conversation.messages.filter(role="user").order_by("-created_at").first(),
+            "last_assistant_message": conversation.messages.filter(role="assistant").order_by("-created_at").first(),
+        })
+    return rows
+
+
+@login_required
+@user_passes_test(_role_in('admin', 'registrar', 'reviewer'))
+def staff_ai_history(request):
+    if is_finance_reviewer(request.user):
+        messages.warning(request, "Finance Officer access is limited to Workforce Flow and Financial Forecast until elevated access is approved.")
+        return redirect('financial_forecast_dashboard')
+    queryset = (
+        AssistantConversation.objects
+        .filter(assistant_kind="staff_assistant", user=request.user)
+        .prefetch_related("messages")
+        .order_by("-updated_at")
+    )
+    paginator = Paginator(queryset, 20)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    return render(request, "dashboard/assistant_history.html", {
+        "history_title": "Staff AI Chat History",
+        "history_subtitle": "Your saved Staff AI conversations for this account.",
+        "assistant_kind_label": "Staff AI Assistant",
+        "conversation_rows": _assistant_conversation_history_rows(page_obj.object_list),
+        "page_obj": page_obj,
+        "back_url": reverse("staff_ai_assistant"),
+        "detail_url_name": "staff_ai_history_detail",
+    })
+
+
+@login_required
+@user_passes_test(_role_in('admin', 'registrar', 'reviewer'))
+def staff_ai_history_detail(request, conversation_id):
+    conversation = get_object_or_404(
+        AssistantConversation.objects.prefetch_related("messages"),
+        pk=conversation_id,
+        assistant_kind="staff_assistant",
+        user=request.user,
+    )
+    return render(request, "dashboard/assistant_history_detail.html", {
+        "history_title": "Staff AI Conversation",
+        "assistant_kind_label": "Staff AI Assistant",
+        "conversation": conversation,
+        "messages": conversation.messages.all(),
+        "back_url": reverse("staff_ai_history"),
+    })
 
 
 def _can_generate_ai_report_directly(user):
@@ -10986,9 +11465,31 @@ def generated_report_list(request):
     })
 
 
+def _saved_report_unavailable(request, report_id):
+    """Offer only visible office outputs without disclosing a hidden report."""
+    scope = staff_ai_authorised_scope(request.user)
+    replacement = None
+    if scope in {'nursing', 'medical'}:
+        candidates = _generated_report_queryset_for_user(request.user).filter(
+            scope=scope, report_key='monthly_analytics', content_type='application/pdf',
+        ).exclude(pk=report_id).order_by('-generated_at')[:5]
+        replacement = next((item for item in candidates if item.file and item.file.storage.exists(item.file.name)), None)
+    response = render(request, 'dashboard/generated_report_unavailable.html', {
+        'report_scope_label': staff_ai_scope_label(scope),
+        'replacement_report': replacement,
+    }, status=404)
+    # Permit the recovery page inside the authenticated report preview as well.
+    response['X-Frame-Options'] = 'SAMEORIGIN'
+    response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
 @login_required
 def generated_report_detail(request, report_id):
-    report = get_object_or_404(_generated_report_queryset_for_user(request.user), pk=report_id)
+    report = _generated_report_queryset_for_user(request.user).filter(pk=report_id).first()
+    if report is None:
+        return _saved_report_unavailable(request, report_id)
     return render(request, 'dashboard/generated_report_detail.html', {
         'report': report,
         'preview_url': reverse('generated_report_file', args=[report.pk]) if report.is_previewable else '',
@@ -10997,11 +11498,15 @@ def generated_report_detail(request, report_id):
 
 @login_required
 def generated_report_file(request, report_id):
-    report = get_object_or_404(_generated_report_queryset_for_user(request.user), pk=report_id)
-    if not report.file:
-        raise Http404('The saved report file is unavailable')
+    report = _generated_report_queryset_for_user(request.user).filter(pk=report_id).first()
+    if report is None or not report.file:
+        return _saved_report_unavailable(request, report_id)
+    try:
+        report_stream = report.file.open('rb')
+    except FileNotFoundError:
+        return _saved_report_unavailable(request, report_id)
     response = FileResponse(
-        report.file.open('rb'),
+        report_stream,
         as_attachment=not report.is_previewable,
         filename=report.filename,
         content_type=report.content_type,
@@ -11375,8 +11880,8 @@ def staff_ai_action_request_review(request, request_id):
 def duplicate_review_workflow(request):
     if is_finance_reviewer(request.user):
         raise Http404("Duplicate review is not available for Finance Officer accounts")
-    scope = _analytics_scope_for_user(request.user)
-    queryset = _duplicate_review_queryset_for_user(request.user)
+    scope = _analytics_scope_for_user(request.user, request.GET.get("scope"))
+    queryset = _duplicate_review_queryset_for_scope(scope)
     status_filter = request.GET.get("status", "pending")
     search_query = " ".join(request.GET.get("q", "").split())
     model_filter = request.GET.get("model", "all")
@@ -11412,7 +11917,7 @@ def duplicate_review_workflow(request):
     paginator = Paginator(queryset, 25)
     page_obj = paginator.get_page(request.GET.get("page"))
     review_rows = _duplicate_review_rows(page_obj.object_list)
-    pending_queryset = _duplicate_review_queryset_for_user(request.user).filter(status="pending")
+    pending_queryset = _duplicate_review_queryset_for_scope(scope).filter(status="pending")
 
     context = {
         "scope_label": "All Regulatory Offices" if scope is None else ("Medical Board" if scope == "medical" else "Nursing Council"),
@@ -11803,6 +12308,12 @@ def atp_collection_register(request, entry_id=None):
     entry = get_object_or_404(entries, pk=entry_id) if entry_id else None
     can_manage_register = can_manage_regulatory_operations(request.user)
     receipt_queryset = _nursing_atp_collection_receipt_queryset()
+    record_query = (
+        request.POST.get("_record_search")
+        if request.method == "POST"
+        else request.GET.get("record_q")
+    )
+    record_query = " ".join(str(record_query or "").split())
 
     if request.method == "POST":
         if not can_manage_register:
@@ -11812,6 +12323,7 @@ def atp_collection_register(request, entry_id=None):
             request.FILES,
             instance=entry,
             receipt_queryset=receipt_queryset,
+            record_search=record_query,
         )
         if form.is_valid():
             with transaction.atomic():
@@ -11865,6 +12377,7 @@ def atp_collection_register(request, entry_id=None):
             instance=entry,
             initial=initial,
             receipt_queryset=receipt_queryset,
+            record_search=record_query,
         )
 
     query = request.GET.get("q", "").strip()
@@ -11881,6 +12394,7 @@ def atp_collection_register(request, entry_id=None):
         "editing_entry": entry,
         "can_manage_atp_collection_register": can_manage_register,
         "search_query": query,
+        "record_query": record_query,
     })
 
 
@@ -11888,7 +12402,10 @@ def atp_collection_register(request, entry_id=None):
 def nursing_council_portal(request):
     if not is_nursing_council_staff(request.user):
         return redirect('registrar_dashboard' if request.user.role == 'registrar' else 'main_dashboard')
+    from .nursing_import_review import nursing_import_review_notice
     analytics_context = nursing_analytics_dashboard_context()
+    analytics_context.update(recent_institution_lists_context(request.user, "nursing"))
+    analytics_context.update(nursing_import_review_notice())
     if analytics_context["nursing_analytics_has_snapshot"]:
         snapshot = analytics_context["nursing_analytics_snapshot"]
         payload = analytics_context["nursing_analytics_payload"]
@@ -11976,6 +12493,7 @@ def nursing_council_portal(request):
             'frequent_facility_ownership_rows': [],
             'nursing_workflow_rows': build_nursing_workflow_rows(),
             'today': date.today(),
+            'scoped_kpis': build_scoped_kpis(request.user, "nursing"),
         }
         context.update(_nursing_reference_detail_context(reference_breakdown))
         context.update(snapshot_live_context)
@@ -11986,6 +12504,7 @@ def nursing_council_portal(request):
             age_max=request.GET.get("lapsed_age_max"),
         ))
         context.update(_nursing_council_public_protection_context(request.user))
+        context.update(practitioner_number_batch_context("nursing"))
         nursing_intelligence = build_nursing_workforce_intelligence_context(
             filters={
                 key: request.GET.get(f'nursing_{key}', '')
@@ -12046,6 +12565,7 @@ def nursing_council_portal(request):
         age_max=request.GET.get("lapsed_age_max"),
     ))
     context.update(_nursing_council_public_protection_context(request.user))
+    context.update(practitioner_number_batch_context("nursing"))
     nursing_intelligence = build_nursing_workforce_intelligence_context(
         filters={
             key: request.GET.get(f'nursing_{key}', '')
@@ -12063,6 +12583,7 @@ def nursing_council_portal(request):
         'nursing_analytics_summary_url': reverse('nursing_council_analytics_summary'),
         'nursing_analytics_drilldown_url': reverse('nursing_council_analytics_drilldown'),
         'professional_profile_update_queue_url': reverse('professional_profile_update_queue') + '?office=nursing',
+        'scoped_kpis': build_scoped_kpis(request.user, "nursing"),
     })
     return render(request, 'dashboard/nursing_council_portal.html', context)
 
@@ -12189,6 +12710,23 @@ def medical_board_portal(request):
         )
     context['can_manage_medical_operations'] = can_manage_regulatory_operations(request.user)
     context['professional_profile_update_queue_url'] = reverse('professional_profile_update_queue') + '?office=medical'
+    context['scoped_kpis'] = build_scoped_kpis(request.user, "medical")
+    context.update(recent_institution_lists_context(request.user, "medical"))
+    context['medical_recent_applications'] = recent_section(
+        request, recent_medical_applications(), 'recent_apps', 'recent-medical-applications',
+    )
+    context['recent_applications'] = context['medical_recent_applications']['page']
+    recent_records = _quality_approved_practicing_records().filter(
+        batch__source_kind__in=MEDICAL_IMPORT_SOURCE_KINDS,
+        target_model__in=['medicaldoctor', 'communityhealthworker', 'other'],
+        record_type__in=['full', 'workforce_listing', 'practicing_license'],
+    )
+    context['medical_recent_records'] = recent_section(
+        request, recent_medical_records(recent_records), 'recent_records', 'recent-medical-records',
+    )
+    context['medical_registration_records'] = context['medical_recent_records']['page']
+    from .medical_import_review import notice
+    context.update(notice())
     return render(request, 'dashboard/medical_board_portal.html', context)
 
 
@@ -12433,6 +12971,37 @@ def _save_nursing_import_workbook_upload(uploaded_file, import_config):
     return Path(storage.path(saved_name)), original_filename
 
 
+IMPORT_CONFIRMATION_VALUES = {"1", "true", "yes", "on", "confirmed"}
+CONFIRMATION_FIELD_NAMES = {"confirmed", "import_confirmed", "confirmation"}
+IMPORT_MANAGEMENT_COMMANDS = {
+    "import_ndata_workbook",
+    "import_medical_board_workbook",
+    "import_medical_board_legacy_workbooks",
+    "import_workforce_files",
+}
+
+
+def _is_confirmation_value(value):
+    return str(value or "").strip().lower() in IMPORT_CONFIRMATION_VALUES
+
+
+def _request_has_import_confirmation(request, payload=None):
+    values = payload if payload is not None else request.POST
+    return any(_is_confirmation_value(values.get(name)) for name in CONFIRMATION_FIELD_NAMES)
+
+
+def _management_command_payload(request):
+    payload = dict(request.POST.items())
+    if not payload and request.body:
+        try:
+            body_payload = json.loads(request.body.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            body_payload = {}
+        if isinstance(body_payload, dict):
+            payload.update(body_payload)
+    return payload
+
+
 def _selected_nursing_workbook_upload_response(request, import_key):
     import_config = NURSING_SELECTED_WORKBOOK_IMPORTS[import_key]
     label = import_config["label"]
@@ -12445,6 +13014,11 @@ def _selected_nursing_workbook_upload_response(request, import_key):
     uploaded_file = request.FILES.get("workbook") or request.FILES.get(import_config.get("field_name", "workbook"))
     if not uploaded_file:
         return JsonResponse({'error': f'Select the {label} workbook to import.'}, status=400)
+    if not _request_has_import_confirmation(request):
+        return JsonResponse({
+            'error': f'Confirm the {label} import before it starts.',
+            'confirmation_required': True,
+        }, status=400)
 
     selected_sheets = _selected_nursing_import_sheet_names(
         request,
@@ -12522,13 +13096,8 @@ def execute_management_command(request):
     if not can_manage_regulatory_operations(request.user):
         return JsonResponse({'error': 'This command area is restricted to approved Registrar and System Admin staff.'}, status=403)
 
-    command = request.POST.get('command')
-    if not command and request.body:
-        try:
-            payload = json.loads(request.body.decode('utf-8'))
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            payload = {}
-        command = payload.get('command')
+    payload = _management_command_payload(request)
+    command = payload.get('command')
     if not command:
         return JsonResponse({'error': 'No command specified'}, status=400)
 
@@ -12548,6 +13117,12 @@ def execute_management_command(request):
 
     if command not in allowed_commands:
         return JsonResponse({'error': 'Invalid command'}, status=400)
+
+    if command in IMPORT_MANAGEMENT_COMMANDS and not _request_has_import_confirmation(request, payload):
+        return JsonResponse({
+            'error': 'Confirm this import before it starts.',
+            'confirmation_required': True,
+        }, status=400)
 
     if request.user.role != 'admin':
         if is_medical_board_staff(request.user):
@@ -12911,6 +13486,10 @@ def nursing_analytics_fact_detail(request, fact_id):
         ("Cycle year", fact.cycle_year),
         ("Event date", fact.event_date),
         ("Full name", fact.full_name),
+        # A full name alone is not a safe identity discriminator.  This view
+        # is restricted to Nursing Council staff, who need the source DOB when
+        # comparing similarly named practitioners before an operational action.
+        ("Date of birth", fact.dob.strftime("%d %B %Y") if fact.dob else ""),
         ("Person group key", fact.person_group_key),
         ("Identity confidence", fact.identity_confidence),
         ("Registration number", fact.registration_no),
@@ -12998,6 +13577,9 @@ def nursing_analytics_pathway_detail(request, fact_id):
             selected_pathway_index.identity_confidence
             or pathway_stats.get("identity_confidence")
         )
+    name_only_identity = "NAME ONLY" in str(
+        pathway_stats.get("identity_confidence") or ""
+    ).upper()
     pathway_stats["needs_manual_review"] = any(
         row.needs_manual_review for row in pathway_indexes
     )
@@ -13081,6 +13663,7 @@ def nursing_analytics_pathway_detail(request, fact_id):
     return render(request, "dashboard/nursing_analytics_pathway_detail.html", {
         "selected_fact": selected_fact,
         "pathway_stats": pathway_stats,
+        "name_only_identity": name_only_identity,
         "pathway_facts": fact_rows,
         "summary_fields": summary_fields,
         "source_fields": source_fields,
@@ -13405,55 +13988,21 @@ def forum_moderate_post(request, post_id):
 
 
 def workforce_map(request):
-    queryset = _mapped_entities_queryset(request)
-    entities = list(queryset[:600])
-    for entity in entities:
-        entity.detail_url = _mapped_entity_detail_url(entity)
-    entity_payload = [_mapped_entity_payload(entity) for entity in entities]
-    selected_province = request.GET.get("province", "")
-    search_query = request.GET.get("q", "").strip()
-    provinces = list(
-        MappedEntity.objects
-        .filter(is_active=True)
-        .exclude(province="")
-        .values_list("province", flat=True)
-        .distinct()
-        .order_by("province")
-    )
-    map_entities = [item for item in entity_payload if item["latitude"] is not None and item["longitude"] is not None]
-    google_maps_api_key = getattr(settings, "GOOGLE_MAPS_API_KEY", "")
-    if search_query:
-        google_maps_embed_query = search_query
-    elif entities:
-        first_entity = entities[0]
-        parts = [first_entity.name, first_entity.district, first_entity.province, "Papua New Guinea"]
-        google_maps_embed_query = ", ".join(part for part in parts if part)
-    elif selected_province:
-        google_maps_embed_query = f"{selected_province}, Papua New Guinea"
-    else:
-        google_maps_embed_query = "Papua New Guinea"
-    google_maps_embed_url = ""
-    if google_maps_api_key:
-        google_maps_embed_url = "https://www.google.com/maps/embed/v1/place?" + urlencode({
-            "key": google_maps_api_key,
-            "q": google_maps_embed_query,
-        })
+    queryset = _mapped_entities_queryset(request, map_classification=True)
+    from .map_data import build_map_data
+    data = build_map_data(queryset)
+    if request.GET.get("format") == "json":
+        response = JsonResponse(data)
+        response["Cache-Control"] = "no-store"
+        return response
     return render(request, "dashboard/workforce_map.html", {
-        "entities": entities,
-        "entities_json": json.dumps(entity_payload),
-        "map_entities_json": json.dumps(map_entities),
-        "filtered_entity_count": len(entities),
-        "map_entity_count": len(map_entities),
-        "provinces": provinces,
+        "map_data": data,
+        "provinces": list(MappedEntity.objects.filter(is_active=True).exclude(province="").values_list("province", flat=True).distinct().order_by("province")),
         "entity_type_choices": MappedEntity.ENTITY_TYPE_CHOICES,
         "selected_office": request.GET.get("office", "all"),
         "selected_type": request.GET.get("type", "all"),
-        "selected_province": selected_province,
-        "query": search_query,
-        "google_maps_api_key": google_maps_api_key,
-        "google_maps_configured": bool(google_maps_api_key),
-        "google_maps_embed_query": google_maps_embed_query,
-        "google_maps_embed_url": google_maps_embed_url,
+        "selected_province": request.GET.get("province", ""),
+        "query": request.GET.get("q", "").strip(),
     })
 
 
@@ -13461,6 +14010,65 @@ def workforce_map(request):
 def facility_worker_detail(request, facility_id):
     facility = get_object_or_404(Facility.objects.select_related("location"), pk=facility_id)
     context = _facility_worker_context(request, facility=facility)
+    return render(request, "dashboard/facility_worker_detail.html", context)
+
+
+@login_required
+def facility_group_worker_detail(request):
+    requested_scope = request.GET.get("scope")
+    scope = _staff_reference_scope(request.user, requested_scope)
+    if scope not in {"medical", "nursing"}:
+        raise Http404("Facility group detail is available for Medical Board or Nursing Council scope")
+    group_key = request.GET.get("group", "").strip()
+    province = request.GET.get("province", "").strip()
+    # Older dashboard links used this route for a named imported workplace.
+    # Keep those bookmarks and already-rendered links working after the
+    # facility group view was introduced.
+    facility_name = request.GET.get("name", "").strip()
+    if facility_name and not group_key and not province:
+        context = _facility_worker_context(request, facility=None)
+        return render(request, "dashboard/facility_worker_detail.html", context)
+    province = _safe_province_label(province) or ("Province not captured / review" if province == "Province not captured / review" else "")
+    if group_key and group_key not in MEDICAL_FACILITY_SECTOR_ORDER:
+        raise Http404("Facility group not available")
+    if not group_key and not province:
+        raise Http404("Facility group not available")
+
+    rows_by_key = {}
+    for facility in Facility.objects.select_related("location").order_by("name"):
+        if province:
+            facility_province = _safe_province_label(facility.location.province if facility.location else "") or "Province not captured / review"
+            if facility_province != province:
+                continue
+        else:
+            sector_key = _medical_facility_sector_key(facility.name, facility.ownership, facility.type)
+            if sector_key != group_key:
+                continue
+        for row in _facility_live_worker_rows(facility, scope).values():
+            _add_or_merge_reference_row(rows_by_key, row)
+
+    if province:
+        for row in _imported_facility_province_worker_rows(province, scope):
+            _add_or_merge_reference_row(rows_by_key, row)
+        label = f"{province} PHA" if province in PNG_NURSING_PROVINCES else province
+        base_params = {"scope": scope, "province": province}
+        sector_key = ""
+    else:
+        for row in _imported_facility_sector_worker_rows(group_key, scope):
+            _add_or_merge_reference_row(rows_by_key, row)
+        label = _medical_facility_sector_label(group_key)
+        base_params = {"scope": scope, "group": group_key}
+        sector_key = group_key
+
+    context = _worker_list_context_from_rows(
+        request,
+        list(rows_by_key.values()),
+        facility_name=f"{label} - individual totals",
+        scope=scope,
+        base_params=base_params,
+        facility_sector_key=sector_key,
+        facility_sector_label=label,
+    )
     return render(request, "dashboard/facility_worker_detail.html", context)
 
 
@@ -13508,6 +14116,7 @@ def dashboard_search(request):
     staff_user = is_staff_dashboard_user(request.user)
     medical_staff = is_medical_board_staff(request.user)
     nursing_staff = is_nursing_council_staff(request.user) and not medical_staff
+    nursing_analytics_staff = is_nursing_council_staff(request.user)
     staff_scope = _staff_reference_scope(request.user, scope) if staff_user else None
     results = {
         "professionals": [],
@@ -13641,7 +14250,7 @@ def dashboard_search(request):
                     "has_linked_records": linked_record_count > 1,
                 })
 
-            if not medical_staff:
+            if nursing_analytics_staff:
                 results["analytics_records"] = _nursing_analytics_snapshot_search(query)
 
             facilities = Facility.objects.filter(
@@ -13719,7 +14328,7 @@ def dashboard_search(request):
                 or is_data_quality_reviewer(request.user)
             )
         ),
-        "show_nursing_analytics_search": staff_user and not medical_staff,
+        "show_nursing_analytics_search": nursing_analytics_staff,
         "results": results,
         "result_count": result_count,
         "helpdesk_answer": helpdesk_answer,

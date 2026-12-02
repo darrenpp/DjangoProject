@@ -18,6 +18,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from apps.competency.models import CompetencyAssessment
+from apps.workforce.services.identity_assurance import mark_identity_verified, save_identity_assurance_review
 
 from .models import (
     Cadre,
@@ -56,8 +57,12 @@ from .models import (
     ImportedWorkbookSheet,
     IssuedLicenceDocument,
     MissingDataReview,
+    NursingIdentifierSequence,
     PolicyDocument,
     PracticingLicenseRecord,
+    PractitionerNumberAssignment,
+    PractitionerNumberAssignmentBatch,
+    PractitionerNumberSequence,
     ProfessionalProfileUpdateRequest,
     SupervisorAssignment,
     WorkforceSnapshot,
@@ -77,6 +82,74 @@ class QualificationInline(GenericTabularInline):
 class ProfessionalDocumentInline(GenericTabularInline):
     model = ProfessionalDocument
     extra = 0
+
+
+@admin.register(NursingIdentifierSequence)
+class NursingIdentifierSequenceAdmin(admin.ModelAdmin):
+    list_display = ("sequence_type", "prefix", "next_number", "is_active", "updated_at")
+    list_filter = ("sequence_type", "is_active")
+    search_fields = ("prefix", "notes")
+    ordering = ("sequence_type", "prefix")
+
+
+@admin.register(PractitionerNumberSequence)
+class PractitionerNumberSequenceAdmin(admin.ModelAdmin):
+    list_display = ("regulatory_scope", "year", "prefix", "next_number", "is_active", "updated_at")
+    list_filter = ("regulatory_scope", "year", "is_active")
+    search_fields = ("prefix", "notes")
+    ordering = ("regulatory_scope", "-year", "prefix")
+
+
+class PractitionerNumberAssignmentInline(admin.TabularInline):
+    model = PractitionerNumberAssignment
+    extra = 0
+    readonly_fields = (
+        "content_type",
+        "object_id",
+        "source_model",
+        "source_reference",
+        "record_year",
+        "full_name",
+        "registration_no",
+        "practitioner_number",
+        "assignment_source",
+        "identity_key",
+        "assigned_at",
+    )
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PractitionerNumberAssignmentBatch)
+class PractitionerNumberAssignmentBatchAdmin(admin.ModelAdmin):
+    list_display = (
+        "regulatory_scope",
+        "batch_year",
+        "assigned_count",
+        "generated_count",
+        "matched_existing_count",
+        "skipped_count",
+        "completed_at",
+    )
+    list_filter = ("regulatory_scope", "batch_year")
+    search_fields = ("source_label", "notes")
+    readonly_fields = ("started_at", "completed_at")
+    inlines = [PractitionerNumberAssignmentInline]
+    ordering = ("-batch_year", "-started_at")
+
+
+@admin.action(description="Refresh identity risk review")
+def refresh_identity_risk_review(modeladmin, request, queryset):
+    for application in queryset:
+        save_identity_assurance_review(application, actor=request.user, request=request)
+
+
+@admin.action(description="Mark identity verified")
+def mark_identity_verified_action(modeladmin, request, queryset):
+    for application in queryset:
+        mark_identity_verified(application, actor=request.user)
 
 
 class PostingHistoryInline(GenericTabularInline):
@@ -516,17 +589,22 @@ class DocumentRequirementAdmin(admin.ModelAdmin):
 
 
 class BaseHealthProfessionalAdmin(admin.ModelAdmin):
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        from apps.workforce.services.medical_review_sync import sync_medical_record_review
+        sync_medical_record_review(obj, create=True, actor=request.user)
+
     list_display = (
-        'first_name', 'last_name', 'registration_no', 'applicant_type',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'applicant_type',
         'gender', 'primary_phone', 'email',
         'is_active', 'created_at'
     )
     list_filter = ('is_active', 'gender', 'applicant_type')
     search_fields = (
-        'first_name', 'last_name',
+        'platform_id', 'first_name', 'last_name',
         'registration_no'
     )
-    readonly_fields = ('created_at', 'updated_at')
+    readonly_fields = ('platform_id', 'created_at', 'updated_at')
     autocomplete_fields = ('cadre',)
 
     inlines = [
@@ -545,7 +623,7 @@ class BaseHealthProfessionalAdmin(admin.ModelAdmin):
 @admin.register(NursingProfessional)
 class NursingProfessionalAdmin(BaseHealthProfessionalAdmin):
     list_display = (
-        'first_name', 'last_name', 'registration_no', 'applicant_type',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'applicant_type',
         'qualification_level', 'full_registration_year', 'practising_licence_year',
         'date_issued', 'license_expiry_date', 'is_active'
     )
@@ -559,7 +637,7 @@ class NursingProfessionalAdmin(BaseHealthProfessionalAdmin):
         ('license_expiry_date', admin.DateFieldListFilter),
     )
     search_fields = (
-        'first_name', 'last_name', 'registration_no', 'registration_number',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'registration_number',
         'email', 'primary_phone', 'qualification_level'
     )
 
@@ -650,7 +728,7 @@ class NursingProfessionalAdmin(BaseHealthProfessionalAdmin):
 @admin.register(Midwife)
 class MidwifeAdmin(BaseHealthProfessionalAdmin):
     list_display = (
-        'first_name', 'last_name', 'registration_no', 'applicant_type',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'applicant_type',
         'qualification_level', 'license_expiry_date', 'is_active'
     )
 
@@ -658,7 +736,7 @@ class MidwifeAdmin(BaseHealthProfessionalAdmin):
 @admin.register(MedicalDoctor)
 class MedicalDoctorAdmin(BaseHealthProfessionalAdmin):
     list_display = (
-        'first_name', 'last_name', 'registration_no', 'applicant_type',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'applicant_type',
         'specialty', 'medical_registration_year', 'medical_licence_year',
         'date_issued', 'license_expiry_date', 'is_active'
     )
@@ -672,7 +750,7 @@ class MedicalDoctorAdmin(BaseHealthProfessionalAdmin):
         ('license_expiry_date', admin.DateFieldListFilter),
     )
     search_fields = (
-        'first_name', 'last_name', 'registration_no', 'registration_number',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'registration_number',
         'email', 'primary_phone', 'specialty'
     )
 
@@ -715,7 +793,7 @@ class MedicalDoctorAdmin(BaseHealthProfessionalAdmin):
 @admin.register(CommunityHealthWorker)
 class CommunityHealthWorkerAdmin(BaseHealthProfessionalAdmin):
     list_display = (
-        'first_name', 'last_name', 'registration_no', 'applicant_type',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'applicant_type',
         'community_id', 'training_level', 'chw_registration_year',
         'chw_licence_year', 'is_active'
     )
@@ -727,7 +805,7 @@ class CommunityHealthWorkerAdmin(BaseHealthProfessionalAdmin):
         'applicant_type',
     )
     search_fields = (
-        'first_name', 'last_name', 'registration_no', 'registration_number',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'registration_number',
         'email', 'primary_phone', 'community_id', 'training_level'
     )
 
@@ -770,7 +848,7 @@ class CommunityHealthWorkerAdmin(BaseHealthProfessionalAdmin):
 @admin.register(NurseAide)
 class NurseAideAdmin(BaseHealthProfessionalAdmin):
     list_display = (
-        'first_name', 'last_name', 'registration_no', 'applicant_type',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'applicant_type',
         'training_level', 'employer', 'is_active'
     )
 
@@ -778,7 +856,7 @@ class NurseAideAdmin(BaseHealthProfessionalAdmin):
 @admin.register(HealthStudent)
 class HealthStudentAdmin(BaseHealthProfessionalAdmin):
     list_display = (
-        'first_name', 'last_name', 'registration_no', 'applicant_type',
+        'platform_id', 'first_name', 'last_name', 'registration_no', 'applicant_type',
         'program', 'institution', 'is_graduate',
         'expected_graduation_date'
     )
@@ -840,10 +918,20 @@ class ProfessionalProfileUpdateRequestAdmin(admin.ModelAdmin):
 
 @admin.register(Application)
 class ApplicationAdmin(admin.ModelAdmin):
-    list_display = ('form_code', 'status', 'submitted_date', 'approved_date', 'professional')
-    list_filter = ('form_code', 'status')
+    list_display = (
+        'form_code', 'status', 'identity_verification_status',
+        'identity_risk_score', 'submitted_date', 'approved_date', 'professional',
+    )
+    list_filter = ('form_code', 'status', 'identity_verification_status')
     search_fields = ('reviewer_notes',)
-    actions = [export_as_csv, export_as_xlsx, export_as_pdf]
+    readonly_fields = ('identity_risk_score', 'identity_risk_snapshot', 'identity_verified_at')
+    actions = [
+        refresh_identity_risk_review,
+        mark_identity_verified_action,
+        export_as_csv,
+        export_as_xlsx,
+        export_as_pdf,
+    ]
 
 
 @admin.register(ApplicationFormResponse)
@@ -970,13 +1058,19 @@ class ImportedWorkbookSheetAdmin(admin.ModelAdmin):
 
 @admin.register(PracticingLicenseRecord)
 class PracticingLicenseRecordAdmin(admin.ModelAdmin):
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        from apps.workforce.services.medical_review_sync import sync_medical_record_review
+        sync_medical_record_review(obj, create=True, actor=request.user)
+
     list_display = (
-        'full_name', 'record_type', 'record_year', 'registration_no',
-        'practitioner_number', 'category', 'province', 'payment_date'
+        'platform_id', 'full_name', 'record_type', 'record_year', 'registration_no',
+        'practitioner_number', 'category', 'specialty', 'province', 'payment_date'
     )
     list_filter = ('record_type', 'record_year', 'target_model', 'province', 'applicant_type')
-    search_fields = ('full_name', 'registration_no', 'practitioner_number', 'category', 'province')
+    search_fields = ('platform_id', 'full_name', 'registration_no', 'practitioner_number', 'category', 'specialty', 'province')
     autocomplete_fields = ('batch', 'sheet')
+    readonly_fields = ('platform_id', 'created_at', 'updated_at')
     actions = [export_as_csv, export_as_xlsx, export_as_pdf]
 
 
@@ -1007,3 +1101,6 @@ class MissingDataReviewAdmin(admin.ModelAdmin):
         'notified_at', 'resolved_at', 'created_at', 'updated_at'
     )
     actions = [export_as_csv, export_as_xlsx, export_as_pdf]
+
+from .models import MedicalWorkflowPolicy
+admin.site.register(MedicalWorkflowPolicy)

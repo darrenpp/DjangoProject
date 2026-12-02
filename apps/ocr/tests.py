@@ -3,8 +3,12 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
 from PIL import Image
+
+from apps.documents.models import Document, DocumentFolder, DocumentVersion
 
 from .ai_pipeline import evaluate_import_readiness, preprocess_form_image
 from .extraction import analyse_ocr_text
@@ -172,3 +176,151 @@ class ReviewedExampleLearningTests(TestCase):
         correction = OCRCorrection.objects.get(ocr_document=saved)
         self.assertFalse(correction.approved_for_training)
         self.assertFalse(saved.import_ready)
+
+
+class OCRScopeIsolationTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.medical_registrar = user_model.objects.create_user(
+            username="medical.scope.registrar",
+            password="testpass123",
+            role="registrar",
+            department="Medical Board",
+        )
+        self.nursing_registrar = user_model.objects.create_user(
+            username="nursing.scope.registrar",
+            password="testpass123",
+            role="registrar",
+            department="Nursing Council",
+        )
+        self.medical_folder = DocumentFolder.objects.create(
+            office_scope="medical",
+            name="Medical Board OCR",
+        )
+        self.medical_document = Document.objects.create(
+            office_scope="medical",
+            title="Medical OCR Document",
+            folder=self.medical_folder,
+            status="active",
+        )
+        self.medical_version = DocumentVersion.objects.create(
+            document=self.medical_document,
+            version_number=1,
+            file=SimpleUploadedFile("medical-ocr.txt", b"medical", content_type="text/plain"),
+        )
+
+    def test_medical_review_form_excludes_nursing_form_and_body_choices(self):
+        ocr_document = OCRDocument.objects.create(
+            file="ocr_uploads/misclassified.pdf",
+            document_version=self.medical_version,
+            form_type="NC2",
+            regulatory_body="nursing",
+        )
+
+        form = OCRStructuredReviewForm(
+            ocr_document=ocr_document,
+            reviewer=self.medical_registrar,
+            office_scope="medical",
+            visible_scopes=["general", "medical"],
+        )
+
+        form_type_values = {value for value, _label in form.fields["form_type"].choices}
+        regulatory_values = {value for value, _label in form.fields["regulatory_body"].choices}
+        self.assertNotIn("NC2", form_type_values)
+        self.assertNotIn("nursing", regulatory_values)
+        self.assertIn("MD1", form_type_values)
+        self.assertIn("medical", regulatory_values)
+        self.assertEqual(form.initial["form_type"], "UNKNOWN")
+        self.assertEqual(form.initial["regulatory_body"], "medical")
+
+    def test_medical_user_cannot_open_standalone_nursing_ocr_record(self):
+        ocr_document = OCRDocument.objects.create(
+            file="ocr_uploads/nursing.pdf",
+            form_type="NC2",
+            regulatory_body="nursing",
+        )
+
+        self.client.force_login(self.medical_registrar)
+        response = self.client.get(reverse("ocr_detail", args=[ocr_document.pk]))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_medical_user_cannot_see_general_document_with_nursing_ocr_record(self):
+        general_folder = DocumentFolder.objects.create(
+            office_scope="general",
+            name="Shared OCR",
+        )
+        general_document = Document.objects.create(
+            office_scope="general",
+            title="Shared OCR Document",
+            folder=general_folder,
+            status="active",
+        )
+        general_version = DocumentVersion.objects.create(
+            document=general_document,
+            version_number=1,
+            file=SimpleUploadedFile("shared-ocr.txt", b"shared", content_type="text/plain"),
+        )
+        ocr_document = OCRDocument.objects.create(
+            file="ocr_uploads/general-nursing.pdf",
+            document_version=general_version,
+            form_type="NC2",
+            regulatory_body="nursing",
+        )
+
+        self.client.force_login(self.medical_registrar)
+        response = self.client.get(reverse("ocr_import"))
+
+        visible_ocr_ids = {item.pk for item in response.context["ocr_documents"].object_list}
+        self.assertNotIn(ocr_document.pk, visible_ocr_ids)
+
+        detail_response = self.client.get(reverse("ocr_detail", args=[ocr_document.pk]))
+        self.assertEqual(detail_response.status_code, 403)
+
+    def test_medical_ocr_queue_filters_choices_and_records_to_medical_scope(self):
+        medical_ocr = OCRDocument.objects.create(
+            file="ocr_uploads/medical.pdf",
+            form_type="MD1",
+            regulatory_body="medical",
+        )
+        OCRDocument.objects.create(
+            file="ocr_uploads/nursing.pdf",
+            form_type="NC2",
+            regulatory_body="nursing",
+        )
+
+        self.client.force_login(self.medical_registrar)
+        response = self.client.get(reverse("ocr_import"))
+
+        self.assertEqual(response.status_code, 200)
+        form_type_values = {value for value, _label in response.context["form_type_choices"]}
+        regulatory_values = {value for value, _label in response.context["regulatory_body_choices"]}
+        visible_ocr_ids = {item.pk for item in response.context["ocr_documents"].object_list}
+        self.assertNotIn("NC2", form_type_values)
+        self.assertNotIn("nursing", regulatory_values)
+        self.assertIn("MD1", form_type_values)
+        self.assertEqual(visible_ocr_ids, {medical_ocr.pk})
+
+    def test_medical_user_cannot_save_nursing_classification_by_tampering(self):
+        ocr_document = OCRDocument.objects.create(
+            file="ocr_uploads/medical.pdf",
+            document_version=self.medical_version,
+            form_type="MD1",
+            regulatory_body="medical",
+        )
+
+        self.client.force_login(self.medical_registrar)
+        response = self.client.post(
+            reverse("ocr_detail", args=[ocr_document.pk]),
+            {
+                "form_type": "NC2",
+                "regulatory_body": "nursing",
+                "review_status": "corrected",
+                "applicant_name": "Tampered Classification",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        ocr_document.refresh_from_db()
+        self.assertEqual(ocr_document.form_type, "MD1")
+        self.assertEqual(ocr_document.regulatory_body, "medical")

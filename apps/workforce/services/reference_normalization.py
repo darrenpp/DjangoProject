@@ -223,6 +223,10 @@ def canonical_institution_label(value: object, *, scope: str = "") -> str:
     if overseas_match:
         return f"Overseas - {clean_reference_text(overseas_match.group(1))}"
     if scope == "nursing":
+        from .nursing_school_reference import match_nursing_school
+        school = match_nursing_school(text)
+        if school:
+            return school["name"]
         return NURSING_INSTITUTION_ALIASES.get(key, INSTITUTION_SPELLING_ALIASES.get(key, text))
     if scope == "medical":
         return MEDICAL_CHW_INSTITUTION_ALIASES.get(key, INSTITUTION_SPELLING_ALIASES.get(key, text))

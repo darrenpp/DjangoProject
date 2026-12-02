@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from io import BytesIO
 import os
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -22,6 +23,7 @@ from apps.workforce.models import (
     ApplicationFormResponse,
     AuditLog,
     DeceasedNotification,
+    EmploymentRecord,
     EmployerVerificationRequest,
     ApplicationPathway,
     Cadre,
@@ -37,10 +39,22 @@ from apps.workforce.models import (
     NurseAide,
     NursingProfessional,
     IssuedLicenceDocument,
+    NursingIdentifierSequence,
     PracticingLicenseRecord,
+    Qualification,
     RegulatoryBody,
     SupervisorAssignment,
     TrainingInstitution,
+)
+from apps.workforce.services.nursing_identifiers import (
+    NursingIdentifierConfigurationError,
+    allocate_nursing_identifier,
+    ensure_full_licence_identifiers,
+)
+from apps.workforce.services.identity_assurance import (
+    build_identity_assurance_review,
+    identity_assurance_errors,
+    mark_identity_verified,
 )
 from apps.notifications.models import EnquiryMessageAttachment, EnquiryThread, Notification
 from apps.workforce.forms import (
@@ -71,6 +85,12 @@ from apps.workforce.services.nursing_council_workflows import (
     ensure_nursing_council_configuration,
     generate_application_checklist,
     search_public_nursing_register,
+)
+from apps.workforce.services.medical_board_workflows import (
+    MEDICAL_BOARD_CODE,
+    FORM_DEFINITIONS as MEDICAL_BOARD_FORM_DEFINITIONS,
+    PATHWAY_DEFINITIONS as MEDICAL_BOARD_PATHWAY_DEFINITIONS,
+    ensure_medical_board_configuration,
 )
 from apps.workforce.services.licence_issuance import issue_application_licence_document
 from apps.workforce.services.ai_import_cleanser import cleanse_import_row
@@ -224,6 +244,61 @@ class ProfessionalDetailAccessTests(TestCase):
         self.assertEqual(list_response.status_code, 404)
         self.assertEqual(detail_response.status_code, 404)
 
+    def test_chw_record_edit_shows_and_saves_employment_status(self):
+        chw = CommunityHealthWorker.objects.create(
+            first_name="Yongafen",
+            last_name="Jennifer",
+            applicant_type="national",
+            registration_no="CHW-5886",
+            registration_number="MB-PN-2008-000235",
+            nationality="PNG",
+            full_address="KUMIN CHWTSP O BOX 69, MENDI SOUTHERN H'LANDS PROVINCE",
+        )
+        content_type = ContentType.objects.get_for_model(chw)
+        EmploymentRecord.objects.create(
+            content_type=content_type,
+            object_id=chw.pk,
+            employment_status="unknown",
+            is_current=True,
+        )
+
+        self.client.force_login(self.medical_registrar)
+        edit_url = reverse("record_update", args=["communityhealthworker", chw.pk])
+        response = self.client.get(edit_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Employment status")
+        self.assertContains(response, 'value="unknown"')
+
+        response = self.client.post(edit_url, {
+            "title": "",
+            "first_name": "Yongafen",
+            "middle_name": "",
+            "last_name": "Jennifer",
+            "applicant_type": "national",
+            "registration_no": "CHW-5886",
+            "gender": "",
+            "date_of_birth": "",
+            "marital_status": "",
+            "nationality": "PNG",
+            "primary_phone": "",
+            "email": "",
+            "full_address": "KUMIN CHWTSP O BOX 69, MENDI SOUTHERN H'LANDS PROVINCE",
+            "province": "",
+            "registration_number": "MB-PN-2008-000235",
+            "cadre": "",
+            "is_active": "on",
+            "community_id": "",
+            "training_level": "",
+            "employment_status": "employed",
+        })
+
+        self.assertRedirects(response, reverse("record_detail", args=["communityhealthworker", chw.pk]))
+        self.assertEqual(
+            EmploymentRecord.objects.get(content_type=content_type, object_id=chw.pk).employment_status,
+            "employed",
+        )
+
 
 class RecordHubOfficeScopeTests(TestCase):
     def setUp(self):
@@ -310,6 +385,11 @@ class RecordHubOfficeScopeTests(TestCase):
             role="admin",
             is_superuser=True,
             is_staff=True,
+        )
+        self.nursing_import_batch = DataImportBatch.objects.create(
+            source_file_name="nursing-atp.xlsx",
+            source_kind="nursing_workbook",
+            status="completed",
         )
 
     def test_medical_board_records_hub_excludes_nursing_record_types(self):
@@ -398,6 +478,36 @@ class RecordHubOfficeScopeTests(TestCase):
         self.assertIn(reverse("record_update", args=["nursingprofessional", self.nurse.pk]), payload["data"][0]["actions"])
         self.assertIn(reverse("record_delete", args=["nursingprofessional", self.nurse.pk]), payload["data"][0]["actions"])
 
+    def test_practicing_license_records_datatable_searches_person_name_and_returns_edit_action(self):
+        record = PracticingLicenseRecord.objects.create(
+            batch=self.nursing_import_batch,
+            record_type="practicing_license",
+            target_model="nursingprofessional",
+            source_sheet_name="ATP RECORD 2026",
+            source_row=17,
+            record_year=2026,
+            full_name="Berek Erita Hoare",
+            registration_no="NC-ATP-100",
+            practitioner_number="PN-ATP-100",
+            category="Registered Nurse",
+        )
+        self.client.force_login(self.nursing_registrar)
+
+        response = self.client.get(reverse("record_list_data", args=["practicinglicenserecord"]), {
+            "draw": "4",
+            "start": "0",
+            "length": "25",
+            "search[value]": "BEREK ERITA HOARE",
+        })
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["draw"], 4)
+        self.assertEqual(payload["recordsFiltered"], 1)
+        self.assertEqual(payload["data"][0]["full_name"], "Berek Erita Hoare")
+        self.assertIn(reverse("record_detail", args=["practicinglicenserecord", record.pk]), payload["data"][0]["actions"])
+        self.assertIn(reverse("record_update", args=["practicinglicenserecord", record.pk]), payload["data"][0]["actions"])
+
     def test_nursing_professionals_list_keeps_page_size_in_pagination_links(self):
         for index in range(30):
             NursingProfessional.objects.create(
@@ -475,9 +585,7 @@ class RecordHubOfficeScopeTests(TestCase):
         nursing_response = self.client.get(reverse("record_detail", args=["practicinglicenserecord", chw_import_record.pk]))
         nursing_edit_response = self.client.get(reverse("record_update", args=["practicinglicenserecord", chw_import_record.pk]))
 
-        self.assertEqual(nursing_response.status_code, 200)
-        self.assertContains(nursing_response, "Aine Tongamp")
-        self.assertNotContains(nursing_response, reverse("record_update", args=["practicinglicenserecord", chw_import_record.pk]))
+        self.assertEqual(nursing_response.status_code, 404)
         self.assertEqual(nursing_edit_response.status_code, 404)
 
     def test_medical_board_edit_form_uses_medical_cadres_and_specialty_dropdown(self):
@@ -932,13 +1040,34 @@ class MedicalBoardWorkbookImportTests(TestCase):
         )
         self.client.force_login(user)
 
-        response = self.client.post(reverse("import_data"), {"file": upload})
+        response = self.client.post(reverse("import_data"), {"file": upload, "confirmed": "1"})
 
         self.assertEqual(response.status_code, 302)
         batch = DataImportBatch.objects.get()
         self.assertEqual(batch.source_kind, "medical_board_workbook")
         self.assertEqual(CommunityHealthWorker.objects.count(), 2)
         self.assertFalse(DataImportBatch.objects.filter(source_kind="ndata_workbook").exists())
+
+    def test_medical_board_bulk_upload_requires_confirmation(self):
+        user = get_user_model().objects.create_user(
+            username="medical_import_unconfirmed",
+            password="StrongPass123!",
+            role="registrar",
+            department="Medical Board",
+        )
+        upload = SimpleUploadedFile(
+            "medical-board-chw.xlsx",
+            _medical_board_chw_workbook_bytes(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        self.client.force_login(user)
+
+        response = self.client.post(reverse("import_data"), {"file": upload})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Confirm the import before it starts.")
+        self.assertFalse(DataImportBatch.objects.exists())
+        self.assertFalse(CommunityHealthWorker.objects.exists())
 
 
 class MedicalBoardLegacyWorkbookImportTests(TestCase):
@@ -982,7 +1111,7 @@ class MedicalBoardLegacyWorkbookImportTests(TestCase):
         )
         self.client.force_login(user)
 
-        response = self.client.post(reverse("import_data"), {"file": upload})
+        response = self.client.post(reverse("import_data"), {"file": upload, "confirmed": "1"})
 
         self.assertEqual(response.status_code, 302)
         batch = DataImportBatch.objects.get()
@@ -1018,39 +1147,32 @@ class NursingCouncilNC2FormTests(TestCase):
     def test_part_b_matches_paper_registration_details(self):
         form = NC2FullLicenceForm()
         sections = {section["title"]: [field.name for field in section["fields"]] for section in form.section_layout}
+        self.assertEqual(sections["Part B: Undergraduate Qualifications"], [
+            "qualification_type", "date_started", "date_completed", "institution_attended",
+        ])
+        self.assertEqual(list(form.fields["qualification_type"].choices), [
+            ("diploma", "Diploma General Nursing"), ("bachelor", "Bachelor General Nursing"),
+        ])
+        self.assertIn("province", sections["Part A: Personal Details"])
+        self.assertIn("Part C: Probationary Engagement Details", sections)
+        self.assertIn("Part D: Declaration", sections)
+        self.assertIn("Part E: Payment Details", sections)
+        for obsolete in ("nursing_categories", "employment_status", "qualification_type_1", "pg_institution"):
+            self.assertNotIn(obsolete, form.fields)
 
-        self.assertEqual(
-            sections["Part B: Application Details"],
-            ["nursing_categories", "nursing_category_other"],
-        )
-        self.assertEqual(
-            list(form.fields["nursing_categories"].choices),
-            [
-                ("general_nurse", "General Nurse"),
-                ("midwife", "Midwife"),
-                ("maternal_child_health", "Maternal Child Health"),
-                ("acute_care_nurse", "Acute Care Nurse"),
-                ("paediatric_nurse", "Paediatric Nurse"),
-                ("mental_health_nurse", "Mental Health Nurse"),
-                ("nurse_aide", "Nurse Aide"),
-                ("eye_care", "Eye Care"),
-                ("other", "Others (please specify)"),
-            ],
-        )
-        self.assertNotIn("competency_domains", form.fields)
-        self.assertNotIn("supervisor_assessment", form.fields)
-        self.assertIn("Part C: Employment Details", sections)
-        self.assertIn("Part D: Post-Graduate Qualifications", sections)
-        self.assertIn("Part E: Declaration", sections)
-        self.assertIn("Part F: Payment Details", sections)
-        self.assertNotIn("Part F: Payment Details (Office Use Only)", sections)
-        self.assertNotIn("officer_receiving", form.fields)
-        self.assertNotIn("stamp", form.fields)
+    def test_nc2b_validates_other_facility_dates_and_fixed_fee(self):
+        form = NC2FullLicenceForm(data={
+            "facility_type": "other", "date_started": "2026-06-01",
+            "date_completed": "2026-05-01", "amount": "119",
+        })
+        self.assertFalse(form.is_valid())
+        for field in ("facility_type_other", "date_completed", "amount"):
+            self.assertIn(field, form.errors)
 
     def test_nc2_date_fields_use_calendar_controls(self):
         form = NC2FullLicenceForm()
         for field_name in (
-            "date_of_birth", "pg_date_started", "pg_date_completed",
+            "date_of_birth", "date_started", "date_completed",
             "assessment_date", "oath_date", "payment_date",
         ):
             with self.subTest(field=field_name):
@@ -1184,15 +1306,18 @@ class NursingCouncilNC2FormTests(TestCase):
             "full_address": "Waigani, Port Moresby",
             "contact_number": "71234567",
             "email_address": "maria.nc2@example.com",
-            "nursing_categories": ["general_nurse"],
-            "employment_status": "full_time",
-            "area_of_employment": "government",
-            "name_of_employer": "Port Moresby General Hospital",
-            "occupation": "Nurse",
-            "function_type": "Clinical nursing",
-            "place_of_work": "Medical Ward",
-            "business_address": "Port Moresby General Hospital",
-            "business_number": "3248200",
+            "province": "National Capital District",
+            "qualification_type": "diploma",
+            "date_started": "2022-02-01",
+            "date_completed": "2025-11-30",
+            "institution_attended": "Lae School of Nursing",
+            "facility_type": "government",
+            "facility_name_address": "Port Moresby General Hospital, Port Moresby",
+            "nurse_in_charge": "Jane Kila",
+            "supervisor_phone": "3248200",
+            "supervisor_email": "supervisor@example.com",
+            "amount": "120.00",
+            "official_receipt_number": "YELLOW-NC2B-9001",
             "declaration_acceptance": "on",
             "applicant_attestation": "on",
             "applicant_e_signature": "Maria Kalo",
@@ -1212,6 +1337,12 @@ class NursingCouncilNC2FormTests(TestCase):
             self.assertEqual(application.applicant_e_signature, "Maria Kalo")
             self.assertIsNotNone(application.applicant_attested_at)
             self.assertFalse(application.payload.get("practitioner_number"))
+            self.assertEqual(application.payload["facility_type"], "government")
+            self.assertEqual(application.professional.province, "National Capital District")
+            qualification = Qualification.objects.get(object_id=application.object_id, qualification_name="Diploma General Nursing")
+            self.assertEqual(qualification.institution_name, "Lae School of Nursing")
+            self.assertEqual(qualification.date_completed.isoformat(), "2025-11-30")
+            self.assertEqual(Receipt.objects.get(application=application).amount, Decimal("120.00"))
             self.assertTrue(
                 application.checklist_items.filter(
                     document_requirement__document_type_code="signed_nc2_application",
@@ -1235,21 +1366,13 @@ class NursingCouncilNC2FormTests(TestCase):
     def test_full_registration_checklist_matches_required_document_order(self):
         form = NC2FullRegistrationChecklistForm()
         sections = {section["title"]: [field.name for field in section["fields"]] for section in form.section_layout}
+        documents = ["nc2_application_document", "nc6_competency_document", "provisional_registration_certificate", "supervisor_recommendation_letter", "treasury_receipt"]
+        self.assertEqual(sections["Required Documents (arrange in this order)"], [name for doc in documents for name in (doc + "_provided", doc)])
+        for doc in documents:
+            self.assertTrue(form.fields[doc + "_provided"].required)
+            self.assertEqual(list(form.fields[doc + "_provided"].choices), [("yes", "Yes"), ("no", "No")])
+        self.assertIn("K120.00", form.fields["treasury_receipt_provided"].label)
 
-        self.assertEqual(
-            sections["Required Documents (arrange in this order)"],
-            [
-                "nc2_application_document",
-                "nc6_competency_document",
-                "provisional_registration_certificate",
-                "supervisor_recommendation_letter",
-                "treasury_receipt",
-            ],
-        )
-        self.assertTrue(all(
-            form.fields[name].required
-            for name in sections["Required Documents (arrange in this order)"]
-        ))
 
 
 class MedicalBoardMappedFormTests(TestCase):
@@ -1271,6 +1394,11 @@ class MedicalBoardMappedFormTests(TestCase):
             "institute_name": "Nazarene College of Nursing",
             "program_completed": "Community Health Worker Certificate",
             "date_of_completion": "2012-12-10",
+            "employment_status": "full_time",
+            "employer_name": "Port Moresby General Hospital",
+            "place_of_work": "Community clinic",
+            "area_of_employment": "public",
+            "duration_of_employment": "3 years",
             "applicant_signature": "Samuel Henao",
             "assessment_date": "2026-08-06",
             "official_receipt_number": "MB-CHW-REC-1001",
@@ -1285,7 +1413,14 @@ class MedicalBoardMappedFormTests(TestCase):
             for section in form.section_layout
         }
         self.assertEqual(
-            sections["Part D: Payment Details"],
+            sections["Part C: Employment Details"],
+            [
+                "employment_status", "employer_name", "place_of_work",
+                "area_of_employment", "duration_of_employment", "reasons_for_unemployment",
+            ],
+        )
+        self.assertEqual(
+            sections["Part E: Payment Details"],
             [
                 "official_receipt_number", "amount", "payment_date",
                 "provincial_treasury_office_payment_made",
@@ -1293,6 +1428,10 @@ class MedicalBoardMappedFormTests(TestCase):
         )
 
         application = form.save()
+        employment = EmploymentRecord.objects.get(object_id=application.object_id)
+        self.assertEqual(employment.employment_status, "full_time")
+        self.assertEqual(employment.employer_name, "Port Moresby General Hospital")
+        self.assertEqual(employment.place_of_work, "Community clinic")
         receipt = Receipt.objects.get(application=application)
         self.assertEqual(receipt.official_receipt_no, "MB-CHW-REC-1001")
         self.assertEqual(str(receipt.amount), "75.00")
@@ -1545,6 +1684,50 @@ class NursingCouncilWorkflowConfigurationTests(TestCase):
         )
         self.assertFalse(any("DECEASED_NOTICE" in pathway for pathway in guide))
 
+    def test_nursing_form_page_explains_usage_and_exposes_read_aloud_hook(self):
+        response = self.client.get(reverse("public_form_code_register", args=["NC2"]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "How to use this form")
+        self.assertContains(response, "Use NC2 to apply for full Nursing Council registration")
+        self.assertContains(response, 'data-read-aloud-label="Read form instructions"')
+        self.assertContains(response, "Before you start, prepare:")
+        self.assertContains(response, "Steps:")
+
+    def test_medical_board_form_page_explains_usage_and_exposes_read_aloud_hook(self):
+        response = self.client.get(reverse("medical_board_form_register", args=["MD1"]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Back")
+        self.assertContains(response, "Dashboard Home")
+        self.assertContains(response, "How to use this form")
+        self.assertContains(response, "Use MD1 for initial Medical Board practitioner registration")
+        self.assertContains(response, 'data-read-aloud-label="Read form instructions"')
+        self.assertContains(response, "Before you start, prepare:")
+        self.assertContains(response, "Steps:")
+
+    def test_heo_form_page_explains_usage_and_exposes_read_aloud_hook(self):
+        response = self.client.get(reverse("medical_board_form_register", args=["HEO1"]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Health Extension Officer Registration")
+        self.assertContains(response, "Use HEO1 for Health Extension Officer registration")
+        self.assertContains(response, "Employment status")
+        self.assertContains(response, "Employer name")
+        self.assertContains(response, "Place of work / facility")
+        self.assertContains(response, 'data-read-aloud-label="Read form instructions"')
+        self.assertContains(response, "Before you start, prepare:")
+        self.assertContains(response, "Steps:")
+
+    def test_chw_form_page_shows_employment_fields(self):
+        response = self.client.get(reverse("medical_board_form_register", args=["CHW1"]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Community Health Worker Registration")
+        self.assertContains(response, "Employment status")
+        self.assertContains(response, "Employer name")
+        self.assertContains(response, "Place of work")
+
     def test_dashboard_workflow_rows_include_full_configured_pathways(self):
         rows = build_nursing_workflow_rows()
         codes = {row["code"] for row in rows}
@@ -1574,6 +1757,7 @@ class NursingCouncilWorkflowConfigurationTests(TestCase):
 
         self.assertFalse(result["can_proceed"])
         self.assertIn("Renewal applications must capture employment status.", result["errors"])
+
 
     def test_checklist_generator_creates_required_items_from_pathway_config(self):
         professional = NursingProfessional.objects.create(
@@ -1658,6 +1842,7 @@ class NursingCouncilWorkflowConfigurationTests(TestCase):
             date_of_birth=date(1992, 4, 8),
             registration_no="RN-FULL-APPROVED-001",
             registration_number="P-FULL-APPROVED-001",
+            id_document_image="profiles/ids/lina-full.pdf",
         )
         application = Application.objects.create(
             content_type=ContentType.objects.get_for_model(professional),
@@ -1666,9 +1851,29 @@ class NursingCouncilWorkflowConfigurationTests(TestCase):
             pathway="local_nursing_graduate",
             payload={
                 "pathway_code": "PNG_PROV_TO_FULL",
+                "provisional_licence_number": "PROV-FULL-APPROVED-001",
                 "declaration_acceptance": True,
                 "institution_attended": "Test Nursing College",
             },
+            paper_application="applications/nursing/full_licence/test-nc2.pdf",
+            applicant_e_signature="Lina Full",
+        )
+        provisional_batch = DataImportBatch.objects.create(
+            source_file_name="test nursing provisional registrations.xlsx",
+            source_kind="nursing_test",
+            status="completed",
+        )
+        PracticingLicenseRecord.objects.create(
+            batch=provisional_batch,
+            source_sheet_name="Provisional",
+            source_row=1,
+            record_type="provisional",
+            record_year=date.today().year,
+            full_name="Lina Full",
+            first_name="Lina",
+            last_name="Full",
+            registration_no="PROV-FULL-APPROVED-001",
+            practitioner_number="",
         )
         for item in generate_application_checklist(application):
             item.status = "accepted"
@@ -1732,6 +1937,7 @@ class NursingCouncilWorkflowConfigurationTests(TestCase):
             password="pass",
             role="registrar",
             role_approved=True,
+            system_admin_approved=True,
             department="Nursing Council",
         )
         application = Application.objects.create(
@@ -1763,10 +1969,24 @@ class NursingCouncilWorkflowConfigurationTests(TestCase):
         approve_nursing_application(application, actor=registrar)
         application.refresh_from_db()
 
+        import fitz
+        from apps.workforce.services.nc3_certificates import prepare_nc3_certificate
+
         with TemporaryDirectory() as media_root, override_settings(
             MEDIA_ROOT=media_root,
+            PRIVATE_COLLECTION_ROOT=os.path.join(media_root, "private"),
             EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+            NC3_CERTIFICATE_TEMPLATE_PATH=os.path.join(media_root, "synthetic-background.pdf"),
         ):
+            with fitz.open() as template:
+                page = template.new_page(width=595, height=842)
+                page.insert_text((43, 100), "SYNTHETIC TEST TEMPLATE - NO OFFICIAL SIGNATURE OR SEAL")
+                template.save(os.path.join(media_root, "synthetic-background.pdf"))
+            application = prepare_nc3_certificate(application, actor=registrar, data={
+                "valid_from": "2026-03-01", "valid_until": "2028-03-31",
+                "category": "Diploma General Nursing", "professional_title": "Registered Nurse",
+                "speciality": "N/A", "authorisation": "on",
+            })
             mail.outbox = []
             issued = issue_application_licence_document(
                 application,
@@ -1976,6 +2196,8 @@ class NursingCouncilWorkflowConfigurationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Initial Medical Practitioner Registration")
         self.assertContains(response, reverse("medical_board_form_register", args=["MD1"]))
+        self.assertContains(response, "Health Extension Officer Registration")
+        self.assertContains(response, reverse("medical_board_form_register", args=["HEO1"]))
 
     def test_deceased_notification_approval_deactivates_practitioner(self):
         professional = NursingProfessional.objects.create(
@@ -2055,3 +2277,194 @@ class NursingCouncilWorkflowConfigurationTests(TestCase):
         self.assertTrue(assessment.is_passed)
         self.assertTrue(SupervisorAssignment.objects.filter(pk=assignment.pk).exists())
         self.assertTrue(CompetencyAssessment.objects.filter(pk=assessment.pk).exists())
+
+
+class NursingIdentifierSequenceTests(TestCase):
+    def test_allocate_registration_identifier_skips_existing_manual_number(self):
+        NursingIdentifierSequence.objects.update_or_create(
+            sequence_type="registration",
+            prefix="GD",
+            defaults={"next_number": 68920, "is_active": True},
+        )
+        batch = DataImportBatch.objects.create(
+            source_file_name="manual.xlsx",
+            source_kind="nursing_manual",
+            status="completed",
+        )
+        PracticingLicenseRecord.objects.create(
+            batch=batch,
+            source_sheet_name="Manual",
+            source_row=1,
+            record_type="full_approved",
+            full_name="Existing Nurse",
+            registration_no="GD 68920",
+        )
+
+        self.assertEqual(
+            allocate_nursing_identifier(sequence_type="registration", prefix="GD"),
+            "GD 68921",
+        )
+        self.assertEqual(
+            NursingIdentifierSequence.objects.get(sequence_type="registration", prefix="GD").next_number,
+            68922,
+        )
+
+    def test_ensure_full_licence_identifiers_preserves_manual_values(self):
+        professional = NursingProfessional.objects.create(
+            first_name="Manual",
+            last_name="Nurse",
+            gender="Female",
+            date_of_birth=date(1990, 1, 1),
+            registration_no="GD 120",
+            registration_number="PN 42",
+        )
+        application = Application.objects.create(
+            content_type=ContentType.objects.get_for_model(professional),
+            object_id=professional.pk,
+            form_code="NC2",
+            payload={"pathway_code": "PNG_FULL_REG"},
+        )
+
+        self.assertEqual(ensure_full_licence_identifiers(application), {})
+        professional.refresh_from_db()
+        self.assertEqual(professional.registration_no, "GD 120")
+        self.assertEqual(professional.registration_number, "PN 42")
+
+    def test_ensure_full_licence_identifiers_allocates_missing_numbers(self):
+        NursingIdentifierSequence.objects.update_or_create(
+            sequence_type="registration",
+            prefix="GD",
+            defaults={"next_number": 68920, "is_active": True},
+        )
+        NursingIdentifierSequence.objects.update_or_create(
+            sequence_type="practitioner",
+            prefix="PN",
+            defaults={"next_number": 1, "is_active": True},
+        )
+        professional = NursingProfessional.objects.create(
+            first_name="New",
+            last_name="Nurse",
+            gender="Female",
+            date_of_birth=date(1995, 2, 2),
+            qualification_level="General Nursing",
+        )
+        application = Application.objects.create(
+            content_type=ContentType.objects.get_for_model(professional),
+            object_id=professional.pk,
+            form_code="NC2",
+            payload={"pathway_code": "PNG_FULL_REG"},
+        )
+
+        assigned = ensure_full_licence_identifiers(application)
+        professional.refresh_from_db()
+
+        self.assertEqual(assigned["registration_no"], "GD 68920")
+        self.assertEqual(assigned["registration_number"], f"NC-PN-{date.today().year}-000001")
+        self.assertEqual(professional.registration_no, "GD 68920")
+        self.assertEqual(professional.registration_number, f"NC-PN-{date.today().year}-000001")
+
+    def test_unconfirmed_prefix_is_blocked_until_sequence_is_active(self):
+        NursingIdentifierSequence.objects.update_or_create(
+            sequence_type="registration",
+            prefix="PG",
+            defaults={"next_number": 44613, "is_active": False},
+        )
+
+        with self.assertRaises(NursingIdentifierConfigurationError):
+            allocate_nursing_identifier(sequence_type="registration", prefix="PG")
+
+
+class NursingIdentityAssuranceTests(TestCase):
+    def test_high_risk_nc2_identity_review_blocks_until_verified(self):
+        professional = NursingProfessional.objects.create(
+            first_name="Risk",
+            last_name="Applicant",
+            gender="Female",
+            date_of_birth=date(1997, 3, 3),
+        )
+        application = Application.objects.create(
+            content_type=ContentType.objects.get_for_model(professional),
+            object_id=professional.pk,
+            form_code="NC2",
+            payload={"pathway_code": "PNG_FULL_REG"},
+        )
+
+        errors = identity_assurance_errors(application)
+        application.refresh_from_db()
+
+        self.assertIn("High-risk identity/fraud review must be resolved", errors[0])
+        self.assertEqual(application.identity_verification_status, "manual_review")
+        self.assertGreaterEqual(application.identity_risk_score, 70)
+
+        mark_identity_verified(application)
+        application.refresh_from_db()
+
+        self.assertEqual(application.identity_verification_status, "verified")
+        self.assertEqual(identity_assurance_errors(application), [])
+
+    def test_receipt_reuse_is_high_risk(self):
+        professional = NursingProfessional.objects.create(
+            first_name="Receipt",
+            last_name="Applicant",
+            gender="Female",
+            date_of_birth=date(1996, 6, 6),
+        )
+        first_application = Application.objects.create(
+            content_type=ContentType.objects.get_for_model(professional),
+            object_id=professional.pk,
+            form_code="NC2",
+            payload={"pathway_code": "PNG_FULL_REG", "provisional_licence_number": "PROV 1"},
+        )
+        second_application = Application.objects.create(
+            content_type=ContentType.objects.get_for_model(professional),
+            object_id=professional.pk,
+            form_code="NC2",
+            payload={
+                "pathway_code": "PNG_FULL_REG",
+                "provisional_licence_number": "PROV 1",
+                "official_receipt_number": "OR-IDENTITY-1",
+            },
+        )
+        Receipt.objects.create(
+            receipt_number="RCT-IDENTITY-1",
+            official_receipt_no="OR-IDENTITY-1",
+            amount="50.00",
+            status="completed",
+            application=first_application,
+        )
+
+        review = build_identity_assurance_review(second_application)
+
+        self.assertIn("receipt_reused", {finding["code"] for finding in review["findings"]})
+        self.assertEqual(review["risk_level"], "high")
+
+
+class MedicalBoardWorkflowConfigurationTests(TestCase):
+    def test_configuration_seed_creates_all_governed_medical_board_forms_and_pathways(self):
+        first_summary = ensure_medical_board_configuration()
+        second_summary = ensure_medical_board_configuration()
+        body = RegulatoryBody.objects.get(code=MEDICAL_BOARD_CODE)
+
+        self.assertTrue(body.is_active)
+        self.assertEqual(first_summary["pathways"], len(MEDICAL_BOARD_PATHWAY_DEFINITIONS))
+        self.assertEqual(second_summary["forms"], len(MEDICAL_BOARD_FORM_DEFINITIONS))
+        self.assertEqual(
+            ApplicationPathway.objects.filter(regulatory_body=body, active=True).count(),
+            len(MEDICAL_BOARD_PATHWAY_DEFINITIONS),
+        )
+        self.assertEqual(
+            DynamicFormDefinition.objects.filter(
+                regulatory_body=body,
+                version="2026.1",
+                active=True,
+            ).count(),
+            len(MEDICAL_BOARD_FORM_DEFINITIONS),
+        )
+
+        paid_pathways = ApplicationPathway.objects.filter(
+            regulatory_body=body,
+            requires_payment=True,
+        )
+        self.assertTrue(paid_pathways.exists())
+        self.assertTrue(all(pathway.fee_rule_code for pathway in paid_pathways))
+        self.assertEqual(FeeSchedule.objects.filter(regulatory_body=body).count(), 0)

@@ -77,6 +77,14 @@
       {% endfor %}
     {% endif %}
 
+    {% if local_mfa_code %}
+      <div class="alert alert-warning" role="status">
+        <strong>Local offline-LAN test code:</strong>
+        <code class="d-inline-block ml-1">{{ local_mfa_code }}</code>
+        <div class="small mt-1">This code is shown only in this signed-in browser session while local-LAN test mode is explicitly enabled. It is never shown in online or production mode.</div>
+      </div>
+    {% endif %}
+
     <form method="post" novalidate>
       {% csrf_token %}
       <div class="form-group">

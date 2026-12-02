@@ -1087,17 +1087,32 @@
 {% block extra_js %}
 <script src="{% static 'vendor/axios/axios.min.js' %}"></script>
 <script>
+const adminImportCommands = new Set([
+    'import_ndata_workbook',
+    'import_medical_board_workbook',
+    'import_medical_board_legacy_workbooks',
+    'import_workforce_files'
+]);
+
 function executeCommand(command, message, confirmationText) {
-    if (confirmationText && !window.confirm(confirmationText)) {
+    const isImportCommand = adminImportCommands.has(command);
+    const promptText = confirmationText || (
+        isImportCommand ? 'Import records now? This will update registry records, import batches, and dashboard statistics.' : ''
+    );
+    if (promptText && !window.confirm(promptText)) {
         return;
     }
     if (window.showAppLoading) {
         window.showAppLoading('Running staff command', message || 'Please wait while the system processes the requested command.', 'The status bar remains active during imports, exports, and statistics refreshes.');
     }
-    axios.post('{% url "execute_management_command" %}', {
+    const payload = {
         command: command,
         csrfmiddlewaretoken: '{{ csrf_token }}'
-    }, {
+    };
+    if (isImportCommand) {
+        payload.confirmed = '1';
+    }
+    axios.post('{% url "execute_management_command" %}', payload, {
         headers: {'X-CSRFToken': '{{ csrf_token }}'}
     }).then(function (response) {
         const message = response.data && response.data.message ? response.data.message : 'The staff command completed successfully.';

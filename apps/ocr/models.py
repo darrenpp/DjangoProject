@@ -16,6 +16,10 @@ from .ai_pipeline import (
     evaluate_import_readiness,
     preprocess_form_image,
 )
+from .scoping import (
+    coerce_classification_for_scope,
+    trusted_ocr_scope_from_document_version,
+)
 
 easyocr = SimpleNamespace(Reader=None)
 
@@ -44,6 +48,11 @@ def _silence_ocr_console_output():
 
 
 class OCRDocument(models.Model):
+    OFFICE_SCOPE_CHOICES = [
+        ("general", "General Registry"),
+        ("nursing", "Nursing Council"),
+        ("medical", "Medical Board"),
+    ]
     STATUS_CHOICES = [
         ("pending", "Pending"),
         ("completed", "Completed"),
@@ -60,6 +69,12 @@ class OCRDocument(models.Model):
         ("unknown", "Unclassified"),
         ("nursing", "Nursing Council"),
         ("medical", "Medical Board"),
+    ]
+    MATCH_STATUS_CHOICES = [
+        ("unmatched", "No safe account match"),
+        ("suggested", "Existing account suggested"),
+        ("staged", "Profile update staged for review"),
+        ("rejected", "Match rejected"),
     ]
 
     file = models.FileField(upload_to='ocr/')
@@ -94,15 +109,59 @@ class OCRDocument(models.Model):
         blank=True,
         related_name="ocr_documents",
     )
+    # A standalone scan carries its own body scope; linked repository records
+    # continue to inherit the trusted document scope.
+    office_scope = models.CharField(
+        max_length=20,
+        choices=OFFICE_SCOPE_CHOICES,
+        default="",
+        blank=True,
+        db_index=True,
+    )
     processing_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     processing_error = models.TextField(blank=True)
+    proposed_profile_changes = models.JSONField(default=dict, blank=True)
+    matched_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="matched_ocr_documents",
+    )
+    profile_update_request = models.ForeignKey(
+        "workforce.ProfessionalProfileUpdateRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="source_ocr_documents",
+    )
+    match_status = models.CharField(
+        max_length=20,
+        choices=MATCH_STATUS_CHOICES,
+        default="unmatched",
+        db_index=True,
+    )
+    match_method = models.CharField(max_length=120, blank=True)
+    matched_at = models.DateTimeField(null=True, blank=True)
     processed_at = models.DateTimeField(auto_now_add=True)
 
     @property
     def confidence_percent(self):
         return round((self.average_confidence or 0) * 100)
 
-    def process_ocr(self, *, raise_errors=True):
+    @property
+    def effective_office_scope(self):
+        """Return the document-controlled scope without trusting OCR labels."""
+        linked_scope = trusted_ocr_scope_from_document_version(self.document_version)
+        if linked_scope:
+            return linked_scope
+        if self.office_scope in {"general", "nursing", "medical"}:
+            return self.office_scope
+        if self.regulatory_body in {"nursing", "medical"}:
+            return self.regulatory_body
+        return ""
+
+    def process_ocr(self, *, raise_errors=True, trusted_regulatory_body=""):
         try:
             self._last_confidence = 0
             self._last_rotation = 0
@@ -113,9 +172,25 @@ class OCRDocument(models.Model):
             if getattr(self, "_last_rotation", 0):
                 self.extracted_metadata["ocr_rotation_degrees"] = [self._last_rotation]
             analysis = analyse_ocr_text(self.extracted_text)
+            trusted_scope = trusted_regulatory_body or trusted_ocr_scope_from_document_version(self.document_version)
+            detected_form_type = analysis["form_type"]
+            detected_regulatory_body = analysis["regulatory_body"]
+            form_type, regulatory_body = coerce_classification_for_scope(
+                detected_form_type,
+                detected_regulatory_body,
+                trusted_scope,
+            )
+            if trusted_scope:
+                self.extracted_metadata["ocr_detected_classification"] = {
+                    "form_type": detected_form_type,
+                    "regulatory_body": detected_regulatory_body,
+                    "trusted_scope": trusted_scope,
+                    "saved_form_type": form_type,
+                    "saved_regulatory_body": regulatory_body,
+                }
             self.extracted_fields = analysis["fields"]
-            self.form_type = analysis["form_type"]
-            self.regulatory_body = analysis["regulatory_body"]
+            self.form_type = form_type
+            self.regulatory_body = regulatory_body
             self.applicant_name = self.extracted_fields.get("applicant_name", "")
             self.registration_number = self.extracted_fields.get("registration_number", "")
             self.practitioner_number = self.extracted_fields.get("practitioner_number", "")
@@ -141,6 +216,17 @@ class OCRDocument(models.Model):
             self.processing_status = "completed"
             self.processing_error = ""
             self.save()
+
+            # A suggestion is non-authoritative.  It may only identify a
+            # strong existing-account candidate for a later staff review.
+            try:
+                from .profile_linking import refresh_existing_account_suggestion
+                refresh_existing_account_suggestion(self)
+            except Exception:
+                # OCR output remains available even if optional matching is
+                # unavailable (for example while the related migration waits
+                # to be applied during a staged deployment).
+                pass
 
             if self.document_version:
                 self.document_version.extracted_text = self.extracted_text

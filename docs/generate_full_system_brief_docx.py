@@ -421,6 +421,16 @@ def build_document():
     for text in conclusion:
         doc.add_paragraph(text)
 
+    import os
+    import sys
+    import django
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "NDOH_regulatory_bodies.settings")
+    django.setup()
+    from apps.dashboard.medical_report_coverage import append_medical_coverage_docx
+    from apps.dashboard.nursing_report_coverage import append_nursing_coverage_docx
+    append_nursing_coverage_docx(doc)
+    append_medical_coverage_docx(doc)
     doc.save(OUTPUT_PATH)
     return OUTPUT_PATH
 

@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}Imported Institution Lists{% endblock %}
+{% block title_label %}Imported Institution Lists{% endblock %}
+{% block content %}
+<div class="card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+        <h3 class="card-title">{{ scope_label }} — Imported Institution Lists</h3>
+        {% if scope == "medical" %}<a href="{% url 'medical_board_portal' %}#recent-imported-institution-lists" class="btn btn-sm btn-outline-secondary">Dashboard</a>{% else %}<a href="{% url 'nursing_council_portal' %}#recent-imported-institution-lists" class="btn btn-sm btn-outline-secondary">Dashboard</a>{% endif %}
+    </div>
+    <div class="card-body">
+        <form method="get" class="form-inline mb-3">
+            <input type="hidden" name="scope" value="{{ scope }}">
+            <label for="institution-query" class="sr-only">Institution or source file</label>
+            <input id="institution-query" class="form-control mr-2" type="search" name="q" value="{{ q }}" placeholder="Institution or source file">
+            <button class="btn btn-primary" type="submit">Search</button>
+        </form>
+        {% include "dashboard/_institution_list_table.html" with institution_list_rows=page_obj.object_list %}
+        {% include "dashboard/_institution_list_pagination.html" %}
+    </div>
+</div>
+{% endblock %}

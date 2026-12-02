@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" role="img" aria-label="Papua New Guinea schematic outline">
+  <rect width="900" height="520" fill="#eef5f7"/>
+  <g fill="#d9eadf" stroke="#7da48e" stroke-width="3" stroke-linejoin="round" opacity="0.92">
+    <path d="M107 303 148 269 205 253 261 226 338 212 401 180 477 168 542 184 588 214 637 228 683 255 738 275 785 311 771 345 706 343 657 330 610 347 550 330 493 343 440 322 385 337 327 317 263 341 206 332 151 340z"/>
+    <path d="M596 172 636 146 690 139 737 154 762 181 721 202 669 197 625 194z"/>
+    <path d="M724 108 764 83 815 86 836 114 808 140 763 137z"/>
+    <path d="M700 383 742 369 786 379 805 407 777 430 733 421z"/>
+    <path d="M471 132 524 103 578 110 599 141 558 163 503 158z"/>
+  </g>
+  <g fill="none" stroke="#9db4cc" stroke-width="2" opacity="0.45">
+    <path d="M125 308c102-37 187-73 285-92 104-20 189 3 285 57"/>
+    <path d="M241 333c88-52 176-77 280-83 77-5 146 10 231 71"/>
+  </g>
+</svg>

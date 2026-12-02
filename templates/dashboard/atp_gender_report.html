@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}ATP Gender Distribution{% endblock %}
+{% block title_label %}ATP Gender Distribution{% endblock %}
+{% block content %}
+<div class="card"><div class="card-header"><h3 class="card-title">Nursing Council ATP Gender Distribution</h3></div><div class="card-body">
+<p>Calculate ATP gender distribution across the whole Nursing Council operational register for a selected year range.</p>
+<form method="get" class="form-inline mb-4">
+<label for="start_year" class="mr-2">From year</label><input id="start_year" name="start_year" type="number" min="1900" max="{{ current_year }}" value="{{ report.start_year }}" required class="form-control mr-3">
+<label for="end_year" class="mr-2">To year</label><input id="end_year" name="end_year" type="number" min="1900" max="{{ current_year }}" value="{{ report.end_year }}" required class="form-control mr-3">
+<button type="submit" class="btn btn-primary mr-2">Calculate</button>
+<button type="submit" name="format" value="pdf" class="btn btn-success">Download PDF</button></form>
+<div class="alert alert-info"><strong>{{ report.total }} ATP records | {{ report.start_year }}-{{ report.end_year }}</strong><br>Includes all Nursing Council import batches and records awaiting quality clearance. Repeat renewals and overlapping imports may represent the same practitioner; these are record totals, not unique people.</div>
+<h4>Overall gender distribution</h4><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>Gender</th><th>ATP records</th><th>Percentage of all records</th></tr></thead><tbody>{% for row in report.gender_rows %}<tr><td>{{ row.label }}</td><td>{{ row.count }}</td><td>{{ row.percentage|floatformat:2 }}%</td></tr>{% endfor %}<tr class="font-weight-bold"><td>Total</td><td>{{ report.total }}</td><td>{% if report.total %}100.00%{% else %}Not applicable{% endif %}</td></tr></tbody></table></div>
+<h4>Distribution by recorded ATP year</h4><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>Year</th><th>Female</th><th>Male</th><th>Not stated</th><th>Needs review</th><th>Total</th></tr></thead><tbody>{% for row in report.year_rows %}<tr><td>{{ row.year }}</td><td>{{ row.female }}</td><td>{{ row.male }}</td><td>{{ row.missing }}</td><td>{{ row.invalid }}</td><td>{{ row.total }}</td></tr>{% endfor %}</tbody></table></div>
+<p>A zero means no records are stored under that year. It does not establish that no ATPs were issued.</p>
+<h4>Source import batches</h4><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>Batch</th><th>Source workbook</th><th>ATP records</th></tr></thead><tbody>{% for row in report.source_rows %}<tr><td>{{ row.batch }}</td><td>{{ row.file }}</td><td>{{ row.count }}</td></tr>{% empty %}<tr><td colspan="3">No records in the selected range.</td></tr>{% endfor %}</tbody></table></div>
+<p>Common gender spelling variants are consolidated for this report; database values are unchanged. Medical Board imports and non-ATP records are excluded. PDF downloads include the counting method and gender-value reconciliation, and are saved in <a href="{% url 'generated_report_list' %}">My Reports</a>.</p>
+<a href="{% url 'nursing_council_portal' %}#atp-gender-report" class="btn btn-outline-primary">Back to Nursing Council Portal</a>
+</div></div>
+{% endblock %}

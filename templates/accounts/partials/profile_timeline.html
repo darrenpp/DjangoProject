@@ -1,0 +1,33 @@
+<section class="card card-outline card-primary profile-side-card mb-4" id="professional-timeline" aria-labelledby="professional-timeline-heading">
+    <div class="card-header">
+        <h3 class="card-title mb-0" id="professional-timeline-heading"><i class="fas fa-history mr-1" aria-hidden="true"></i>Work &amp; Education Timeline</h3>
+    </div>
+    <div class="card-body">
+        {% if profile_timeline %}
+        <ol class="professional-timeline-list">
+            {% for entry in profile_timeline %}
+            <li class="professional-timeline-entry">
+                <span class="professional-timeline-icon" aria-hidden="true"><i class="fas {% if entry.kind == 'education' %}fa-graduation-cap{% else %}fa-briefcase{% endif %}"></i></span>
+                <div class="small text-muted">{% if entry.kind == 'education' %}Education{% else %}Work experience{% endif %}{% if entry.current %} · Current{% endif %}</div>
+                <h4 class="h6 mb-1 font-weight-bold">{{ entry.title }}</h4>
+                <div class="mb-1">
+                    {% if entry.maps_url %}<a href="{{ entry.maps_url }}" target="_blank" rel="noopener noreferrer" aria-label="Open {{ entry.name }} in Google Maps (new tab)">{{ entry.name }} <i class="fas fa-map-marker-alt" aria-hidden="true"></i></a>{% else %}{{ entry.name }}{% endif %}
+                </div>
+                <div class="small">{{ entry.period }}</div>
+                {% if entry.duration %}<div class="small font-weight-bold mt-1">{{ entry.duration }}{% if entry.kind == 'work' %} worked{% endif %}</div>{% endif %}
+                {% if entry.location %}<div class="small text-muted mt-1">{{ entry.location }}</div>{% endif %}
+                <div class="small text-muted mt-1">{{ entry.source }}</div>
+            </li>
+            {% endfor %}
+        </ol>
+        <p class="small text-muted mb-2">Select a facility or institution to find it in Google Maps.</p>
+        {% else %}
+        <p class="text-muted">Your work and education history will appear here once it has been recorded. Add your current workplace in Profile Settings to get started.</p>
+        {% endif %}
+        {% if can_request_identity_correction %}
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'professional_profile_update_request' %}">Update work or education history</a>
+        {% else %}
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'user_profile' %}?settings=1" data-bs-toggle="modal" data-bs-target="#profileSettingsModal">Profile Settings</a>
+        {% endif %}
+    </div>
+</section>

@@ -1,19 +1,34 @@
 import random
+import ipaddress
 from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.mail import send_mail
+from django.utils.dateparse import parse_datetime
 from django.utils import timezone
 
 from .models import SecurityAuditEvent, UserMFAChallenge
 
 
 def get_client_ip(request):
-    forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    if forwarded_for:
-        return forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR') or None
+    peer = request.META.get('REMOTE_ADDR', '')
+    trusted = set(getattr(settings, 'TRUSTED_PROXY_IPS', []))
+    candidates = [peer]
+    if peer in trusted:
+        candidates = request.META.get('HTTP_X_FORWARDED_FOR', '').split(',') + [peer]
+    # Walk back through known proxies; a client-supplied first value is untrusted.
+    for candidate in reversed(candidates):
+        try:
+            value = str(ipaddress.ip_address(candidate.strip()))
+        except ValueError:
+            continue
+        if value not in trusted:
+            return value
+    try:
+        return str(ipaddress.ip_address(peer))
+    except ValueError:
+        return None
 
 
 def audit_security_event(action, *, user=None, username='', request=None, details=None):
@@ -33,6 +48,11 @@ def staff_mfa_enabled():
 
 
 def staff_mfa_required(user):
+    # Correspondence membership always requires MFA, independently of broad staff settings.
+    if getattr(user, 'is_authenticated', False) and getattr(user, 'is_active', False):
+        from apps.correspondence.models import Membership
+        if Membership.objects.filter(user=user, active=True).exists():
+            return True
     if not staff_mfa_enabled():
         return False
     return (
@@ -42,20 +62,55 @@ def staff_mfa_required(user):
     )
 
 
-def session_has_valid_mfa(request, user):
-    return (
-        request.session.get('staff_mfa_verified_user_id') == user.pk
-        and bool(request.session.get('staff_mfa_verified_at'))
+def staff_mfa_timeout_seconds():
+    """Return a fail-closed MFA lifetime from the configured security control."""
+
+    try:
+        return max(0, int(getattr(settings, 'STAFF_MFA_TIMEOUT_SECONDS', 600)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def staff_mfa_local_lan_code_display_enabled(request=None):
+    """Allow session-bound MFA delivery only for explicit offline-LAN UAT."""
+
+    return bool(
+        getattr(settings, 'STAFF_MFA_LOCAL_LAN_CODE_DISPLAY', False)
+        and getattr(settings, 'PLATFORM_DEPLOYMENT_MODE', '') == 'offline_lan'
+        and request is not None
+        and hasattr(request, 'session')
     )
 
 
-def clear_staff_mfa_session(request):
+def session_has_valid_mfa(request, user):
+    if request.session.get('staff_mfa_verified_user_id') != user.pk:
+        clear_staff_mfa_session(request)
+        return False
+
+    verified_at = parse_datetime(str(request.session.get('staff_mfa_verified_at') or ''))
+    if verified_at is None:
+        clear_staff_mfa_session(request)
+        return False
+    if timezone.is_naive(verified_at):
+        verified_at = timezone.make_aware(verified_at, timezone.get_current_timezone())
+
+    now = timezone.now()
+    timeout = timedelta(seconds=staff_mfa_timeout_seconds())
+    if verified_at > now or now - verified_at >= timeout:
+        clear_staff_mfa_session(request)
+        return False
+    return True
+
+
+def clear_staff_mfa_session(request, *, clear_local_code=False):
     request.session.pop('staff_mfa_verified_user_id', None)
     request.session.pop('staff_mfa_verified_at', None)
+    if clear_local_code:
+        request.session.pop('staff_mfa_local_code', None)
 
 
 def create_staff_mfa_challenge(user, *, request=None):
-    timeout_seconds = int(getattr(settings, 'STAFF_MFA_TIMEOUT_SECONDS', 600))
+    timeout_seconds = staff_mfa_timeout_seconds()
     code = f"{random.SystemRandom().randint(0, 999999):06d}"
     challenge = UserMFAChallenge.objects.create(
         user=user,
@@ -72,6 +127,18 @@ def create_staff_mfa_challenge(user, *, request=None):
 
     if not user.email:
         raise ValueError('Staff MFA requires a registered email address.')
+
+    if staff_mfa_local_lan_code_display_enabled(request):
+        # This preserves MFA in the explicitly configured offline LAN UAT
+        # environment without logging or otherwise exposing the code.
+        request.session['staff_mfa_local_code'] = code
+        audit_security_event(
+            'MFA_CHALLENGE_CREATED',
+            user=user,
+            request=request,
+            details={'delivery': 'controlled_local_lan_session'},
+        )
+        return challenge
 
     try:
         send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)

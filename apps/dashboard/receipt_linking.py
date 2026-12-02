@@ -349,7 +349,7 @@ def find_receipt_owner_match(receipt: Receipt, indexes: ReceiptLinkingIndexes | 
 
 def _receipt_scope_query(scope: str | None):
     if scope == "medical":
-        return Q(application__form_code__in={"MD1", "MD2", "CHW1", "CHWP", "CHWF", "MBSP", "MBRN", "MBAC", "MBPF", "MBTC"})
+        return Q(application__form_code__in={"MD1", "MD2", "HEO1", "CHW1", "CHWP", "CHWF", "MBSP", "MBRN", "MBAC", "MBPF", "MBTC"})
     if scope == "nursing":
         return (
             Q(application__isnull=True)

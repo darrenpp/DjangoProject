@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}PNG Regulatory Desktop{% endblock %}
+{% block content %}
+<div class="container py-4" style="max-width:1000px">
+    <h1>PNG Regulatory Desktop</h1>
+    <p class="lead">Open Nursing Council and Medical Board workspaces in their own Windows desktop windows.</p>
+    <div class="row">
+        <section class="col-lg-7 mb-3">
+            <div class="card h-100"><div class="card-body">
+                <h2 class="h4">Install on Windows</h2>
+                <ol>
+                    <li>Download the desktop package and extract the entire ZIP.</li>
+                    <li>Double-click <strong>Install.cmd</strong>. Installation is for your Windows account.</li>
+                    <li>Choose a Nursing Council or Medical Board shortcut for <strong>LAN</strong>, <strong>hotspot</strong> or <strong>Docker</strong>.</li>
+                    <li>Sign in with your platform account. Your existing access permissions apply.</li>
+                </ol>
+                <a class="btn btn-primary" href="{% url 'desktop_download' %}">Download Windows desktop app (x64)</a>
+                <p class="small text-muted mt-3">Requires Windows x64, .NET Framework 4.7.2 or later and Microsoft Edge WebView2 Runtime. This internal build is unsigned. Use your organisation&#8217;s approved installation process.</p>
+                <p class="small"><a href="https://developer.microsoft.com/microsoft-edge/webview2/" target="_blank" rel="noopener noreferrer">Get Microsoft WebView2 Runtime</a></p>
+            </div></div>
+        </section>
+        <section class="col-lg-5 mb-3">
+            <div class="card h-100"><div class="card-body">
+                <h2 class="h4">Already installed?</h2>
+                <p>Open this server in the desktop app. Your browser may ask permission to launch it.</p>
+                <a class="btn btn-outline-primary" href="#" data-desktop-open>Open in desktop app</a>
+                <p class="small mt-3" data-desktop-launch-status role="status"></p>
+                <hr>
+                <h3 class="h5">Install from your browser</h3>
+                <p>On the HTTPS platform, Edge or Chrome may show an install icon beside the address bar. You can also use the browser&#8217;s Apps / Install menu.</p>
+                <button class="btn btn-outline-secondary" type="button" data-pwa-install hidden>Install browser app</button>
+                <p class="small text-muted mt-2">For plain HTTP LAN and hotspot addresses, use the Windows package above.</p>
+            </div></div>
+        </section>
+    </div>
+    <section class="card"><div class="card-body">
+        <h2 class="h5">Choose the correct connection</h2>
+        <p><strong>Level 2 LAN:</strong> connect to the building network. <strong>Hotspot:</strong> connect to the host PC&#8217;s Wi-Fi. <strong>Docker:</strong> connect Tailscale and use the configured private HTTPS address.</p>
+        <p>The desktop app uses the selected server&#8217;s records. The Docker gateway may serve UAT or the private platform; check its environment banner before working. Accounts and records in separate UAT environments do not automatically synchronise.</p>
+        <p class="mb-0">A network connection is required. Closing the desktop app does not stop the server. Desktop sign-in is separate from your regular browser.</p>
+    </div></section>
+</div>
+{% endblock %}

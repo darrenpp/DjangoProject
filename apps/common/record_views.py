@@ -31,6 +31,7 @@ from apps.dashboard.registry_archive import (
     archive_context_for_request,
 )
 from apps.dashboard.report_freshness import mark_report_data_changed
+from apps.workforce.services.medical_review_sync import medical_record_review_context, sync_medical_record_review
 from apps.dashboard.forms import MedicalBoardATPReceiptForm
 from apps.dashboard.models import Receipt
 from apps.workforce.forms import MEDICAL_BOARD_SPECIALIST_CHOICES, MultipleDocumentFileField
@@ -41,6 +42,7 @@ from apps.workforce.models import (
     Cadre,
     CommunityHealthWorker,
     CPDRecord,
+    EmploymentRecord,
     Facility,
     HealthStudent,
     MedicalDoctor,
@@ -168,6 +170,7 @@ DEFAULT_CADRES = {
     "NurseAide": (("Nurse Aide", "nursing"),),
     "HealthStudent": (("Nursing Graduand", "nursing"), ("Midwifery Graduand", "midwifery")),
 }
+EMPLOYMENT_STATUS_EDIT_MODELS = {"MedicalDoctor", "CommunityHealthWorker"}
 
 
 def _report_scope_for_record_change(model, model_slug, obj=None):
@@ -361,6 +364,16 @@ def build_form_class(model):
                 if id_document_field:
                     id_document_field.label = "ID document (PDF or image)"
                     id_document_field.widget.attrs["accept"] = ".pdf,image/jpeg,image/png,image/tiff"
+                if model.__name__ in EMPLOYMENT_STATUS_EDIT_MODELS:
+                    self.fields["employment_status"] = forms.ChoiceField(
+                        choices=[("", "---------")] + list(EmploymentRecord.EMPLOYMENT_STATUS_CHOICES),
+                        required=False,
+                        label="Employment status",
+                    )
+                    if self.instance and self.instance.pk:
+                        current_employment = _current_employment_record_for_professional(self.instance)
+                        if current_employment:
+                            self.initial["employment_status"] = current_employment.employment_status
             elif model.__name__ == "PracticingLicenseRecord":
                 self.fields["supporting_documents"] = MultipleDocumentFileField(
                     required=False,
@@ -377,6 +390,20 @@ def build_form_class(model):
                     "amount": "Receipt amount (PGK)",
                     "payment_method": "Receipt payment method",
                 }
+                specialty_field = self.fields.get("specialty")
+                if specialty_field:
+                    specialty_field.label = "Specialty"
+                    specialty_field.help_text = (
+                        "Update this when the practitioner receives a recognised specialty. "
+                        "Leave blank if none has been confirmed."
+                    )
+                qualification_field = self.fields.get("qualification_name")
+                if qualification_field:
+                    qualification_field.label = "Qualifications"
+                    qualification_field.help_text = (
+                        "Record the qualification that supports the practitioner's specialty, "
+                        "or their highest relevant professional qualification."
+                    )
                 for field_name, label in payment_labels.items():
                     if field_name in self.fields:
                         self.fields[field_name].label = label
@@ -428,6 +455,51 @@ def build_form_class(model):
                         field.label_from_instance = lambda obj: f"{obj.app_label}.{obj.model}"
 
     return StyledForm
+
+
+def _current_employment_record_for_professional(professional):
+    if professional is None or not getattr(professional, "pk", None):
+        return None
+    return (
+        EmploymentRecord.objects.filter(
+            content_type=ContentType.objects.get_for_model(professional),
+            object_id=professional.pk,
+        )
+        .order_by("-is_current", "-created_at", "-pk")
+        .first()
+    )
+
+
+def _save_employment_status_from_form(professional, form, request):
+    if professional.__class__.__name__ not in EMPLOYMENT_STATUS_EDIT_MODELS:
+        return
+    if "employment_status" not in form.fields or "employment_status" not in form.cleaned_data:
+        return
+    if "employment_status" not in form.changed_data:
+        return
+
+    employment_status = form.cleaned_data.get("employment_status") or ""
+    content_type = ContentType.objects.get_for_model(professional)
+    employment = _current_employment_record_for_professional(professional)
+    old_status = employment.employment_status if employment else ""
+    if employment is None:
+        employment = EmploymentRecord(
+            content_type=content_type,
+            object_id=professional.pk,
+            is_current=True,
+            source_type="records_hub_edit",
+        )
+    employment.employment_status = employment_status
+    employment.save()
+    AuditLog.objects.create(
+        actor=request.user if request.user.is_authenticated else None,
+        action="EMPLOYMENT_STATUS_UPDATED",
+        entity_type=professional.__class__.__name__,
+        entity_id=str(professional.pk),
+        old_values_json={"employment_status": old_status},
+        new_values_json={"employment_status": employment_status},
+        **_request_audit_metadata(request),
+    )
 
 
 def _professional_identifiers(professional):
@@ -638,6 +710,29 @@ def _is_professional_model(model):
 
 
 def _list_fields_for_model(model):
+    if model.__name__ == "PracticingLicenseRecord":
+        return [
+            "platform_id",
+            "full_name",
+            "registration_no",
+            "practitioner_number",
+            "record_type",
+            "target_model",
+            "record_year",
+            "category",
+            "source_sheet_name",
+        ]
+    if _is_professional_model(model):
+        return [
+            "platform_id",
+            "first_name",
+            "last_name",
+            "registration_no",
+            "registration_number",
+            "applicant_type",
+            "gender",
+            "is_active",
+        ]
     return [field.name for field in model._meta.fields[:8]]
 
 
@@ -977,9 +1072,6 @@ def _medical_receipt_filter():
         | medical_payer
         | (unlinked & Q(user__role__in=MEDICAL_RECEIPT_ROLES))
         | (unlinked & Q(user__department__icontains="medical"))
-        | (unlinked & Q(user__username__icontains="medical"))
-        | (unlinked & Q(user__username__icontains="doctor"))
-        | (unlinked & Q(user__username__icontains="chw"))
     )
 
 
@@ -992,8 +1084,6 @@ def _nursing_receipt_filter():
         | (unlinked & Q(user__role__in=NURSING_RECEIPT_ROLES))
         | (unlinked & Q(user__department__icontains="nursing"))
         | (unlinked & Q(user__department__icontains="nurse"))
-        | (unlinked & Q(user__username__icontains="nursing"))
-        | (unlinked & Q(user__username__icontains="nurse"))
     )
 
 
@@ -1012,9 +1102,6 @@ def _scope_user_queryset(queryset, user, scope):
         return queryset.filter(
             Q(role__in=MEDICAL_RECEIPT_ROLES)
             | Q(department__icontains="medical")
-            | Q(username__icontains="medical")
-            | Q(username__icontains="doctor")
-            | Q(username__icontains="chw")
             | current_user
         )
     if scope == "nursing":
@@ -1022,8 +1109,6 @@ def _scope_user_queryset(queryset, user, scope):
             Q(role__in=NURSING_RECEIPT_ROLES)
             | Q(department__icontains="nursing")
             | Q(department__icontains="nurse")
-            | Q(username__icontains="nursing")
-            | Q(username__icontains="nurse")
             | current_user
         )
     return queryset
@@ -1143,6 +1228,11 @@ def _records_hub_count(model, user, model_slug, scope):
 
 
 def _scope_record_form(form, user):
+    for field in form.fields.values():
+        queryset = getattr(field, "queryset", None)
+        if queryset is not None and queryset.model is TrainingInstitution:
+            current_id = getattr(getattr(form, "instance", None), "institution_id", None)
+            field.queryset = queryset.filter(Q(is_active=True) | Q(pk=current_id))
     scope = _records_scope_for_user(user)
     model = getattr(getattr(form, "_meta", None), "model", None)
     _scope_form_code_choices(form, scope)
@@ -1173,6 +1263,9 @@ def apply_search(queryset, model, search_term):
     if not search_term:
         return queryset
 
+    if model.__name__ == "PracticingLicenseRecord":
+        return _apply_practicing_license_search(queryset, search_term)
+
     search_fields = [
         field.name
         for field in model._meta.fields
@@ -1185,6 +1278,57 @@ def apply_search(queryset, model, search_term):
     for field_name in search_fields:
         filters |= Q(**{f"{field_name}__icontains": search_term})
     return queryset.filter(filters)
+
+
+def _apply_practicing_license_search(queryset, search_term):
+    terms = [term for term in str(search_term or "").replace(",", " ").split() if term]
+    if not terms:
+        return queryset
+
+    searchable_fields = [
+        "platform_id",
+        "full_name",
+        "first_name",
+        "last_name",
+        "registration_no",
+        "practitioner_number",
+        "source_sheet_name",
+        "qualification_name",
+        "category",
+        "institution_name",
+        "workplace_address",
+        "province",
+        "reference_number",
+    ]
+    query = Q()
+    for field_name in searchable_fields:
+        query |= Q(**{f"{field_name}__icontains": search_term})
+
+    # Name searches often arrive as "first middle last" while legacy imports
+    # may store only some parts or arrange them differently. Require every
+    # typed word to be present somewhere on the licence row.
+    token_query = Q()
+    for term in terms:
+        per_term = Q()
+        for field_name in searchable_fields:
+            per_term |= Q(**{f"{field_name}__icontains": term})
+        token_query &= per_term
+    query |= token_query
+
+    professional_models = [
+        (NursingProfessional, "nursingprofessional"),
+        (Midwife, "midwife"),
+        (NurseAide, "nurseaide"),
+        (HealthStudent, "healthstudent"),
+        (MedicalDoctor, "medicaldoctor"),
+        (CommunityHealthWorker, "communityhealthworker"),
+    ]
+    for professional_model, target_model in professional_models:
+        matches = apply_search(professional_model.objects.all(), professional_model, search_term)
+        registration_numbers = matches.exclude(registration_no__isnull=True).exclude(registration_no="").values("registration_no")
+        query |= Q(target_model=target_model, registration_no__in=Subquery(registration_numbers))
+
+    return queryset.filter(query).distinct()
 
 
 def _can_access_records(user):
@@ -1507,9 +1651,7 @@ class RecordDetailView(View):
         scoped_queryset = scoped_record_queryset(model, request.user, model_slug)
         obj = scoped_queryset.filter(pk=pk).first()
         record_is_in_scope = obj is not None
-        if obj is None and model.__name__ == "PracticingLicenseRecord":
-            obj = get_object_or_404(model.objects.select_related("batch", "sheet"), pk=pk)
-        elif obj is None:
+        if obj is None:
             raise Http404(f"No {model.__name__} matches the given query.")
         media_fields = [
             field.name
@@ -1572,6 +1714,7 @@ class RecordDetailView(View):
                     else None
                 ),
                 "can_update_records": record_is_in_scope and _can_update_records(request.user),
+                "medical_record_review": medical_record_review_context(obj),
                 "can_delete_records": _can_delete_records(request.user, model_slug, model),
             },
         )
@@ -1705,7 +1848,9 @@ class RecordCreateView(View):
             if hasattr(obj, "updated_by") and request.user.is_authenticated:
                 obj.updated_by = request.user
             obj.save()
+            _save_employment_status_from_form(obj, form, request)
             _save_supporting_documents_from_form(obj, form, request)
+            sync_medical_record_review(obj, create=True, actor=request.user)
             _mark_reports_stale_for_record_change(model, model_slug, obj, "create")
             return redirect("record_detail", model_slug=model_slug, pk=obj.pk)
         return render(request, self.template_name, {
@@ -1761,7 +1906,9 @@ class RecordUpdateView(View):
                 obj.updated_by = request.user
             _preserve_analytics_promotion_provenance(obj, old_values)
             obj.save()
+            _save_employment_status_from_form(obj, form, request)
             _save_supporting_documents_from_form(obj, form, request)
+            sync_medical_record_review(obj, create=True, actor=request.user)
             if old_values:
                 changed_fields = [field for field in form.changed_data if field in old_values]
                 if changed_fields:

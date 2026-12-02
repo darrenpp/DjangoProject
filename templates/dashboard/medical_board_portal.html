@@ -298,6 +298,13 @@
         </div>
     </div>
 
+    {% if medical_import_review_notice.latest_batch %}
+    <div class="alert alert-warning d-flex justify-content-between align-items-center mb-3"><div><strong>Recent imports &middot; Medical Board data quality review required</strong><p class="mb-1">{{ medical_import_review_notice.pending }} source rows awaiting review. {{ medical_import_review_notice.duplicates }} exact duplicate observations retained. No licence approval is inferred from imported records.</p><small>Latest batch #{{ medical_import_review_notice.latest_batch.pk }} &middot; {{ medical_import_review_notice.latest_batch.started_at|date:'d M Y H:i' }}</small></div><a href="{% url 'medical_import_review' %}" class="btn btn-secondary btn-sm">Review recent imports</a></div>
+    {% endif %}
+    <a href="{% url 'medical_case_queue' %}" class="btn btn-outline-primary mb-3">Medical Board workflow queue</a>
+    <a href="{% url 'data_processing_visualization' %}?scope=medical" class="btn btn-outline-primary mb-3">Data visualization &middot; Follow the data journey</a>
+    {% include "dashboard/_scoped_kpis.html" %}
+
     <div class="mb-risk-grid">
         {% for tile in medical_risk_tiles %}
         <a class="mb-risk-tile mb-risk-{{ tile.theme }}" href="{{ tile.href }}">
@@ -309,6 +316,7 @@
     </div>
 
     {% include "dashboard/_medical_board_intelligence.html" %}
+    {% include "dashboard/_recent_institution_lists.html" %}
     {% include "dashboard/_medical_workforce_forecast.html" %}
 
     <div class="card mb-panel mb-4" id="medical-dashboard-shortcuts">
@@ -323,9 +331,63 @@
             <a class="btn btn-sm btn-outline-primary" href="{% url 'facilities_directory' %}?scope=medical"><i class="fas fa-building mr-1"></i>Facilities &amp; Institutions</a>
             <a class="btn btn-sm btn-outline-primary" href="#registrar-worker-origin-table"><i class="fas fa-users mr-1"></i>Individuals</a>
             <a class="btn btn-sm btn-outline-primary" href="#medical-specialty-assurance"><i class="fas fa-stethoscope mr-1"></i>Specialists</a>
+            <a class="btn btn-sm btn-outline-primary" href="#recent-medical-applications"><i class="fas fa-list mr-1"></i>Recent Applications</a>
+            <a class="btn btn-sm btn-outline-primary" href="#recent-medical-records"><i class="fas fa-address-card mr-1"></i>Recently Added Records</a>
+            <a class="btn btn-sm btn-outline-primary" href="#recent-imported-institution-lists"><i class="fas fa-school mr-1"></i>Imported Institution Lists</a>
             <a class="btn btn-sm btn-outline-primary" href="#medical-application-readiness"><i class="fas fa-clipboard-check mr-1"></i>Applications</a>
+            <a class="btn btn-sm btn-outline-info" href="{% url 'data_processing_visualization' %}?scope=medical"><i class="fas fa-chart-line mr-1" aria-hidden="true"></i>Data Visualization</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'cleansing_workbench' %}?scope=medical"><i class="fas fa-broom mr-1" aria-hidden="true"></i>AI Cleansing Workbench</a>
+<a class="btn btn-sm btn-outline-primary" href="#medical-reports"><i class="fas fa-chart-column mr-1"></i>Reports</a>
             <a class="btn btn-sm btn-outline-primary" href="{% url 'workforce_map' %}?office=medical"><i class="fas fa-map-location-dot mr-1"></i>Medical Map</a>
             <a class="btn btn-sm btn-outline-primary" href="{% url 'staff_ai_assistant' %}"><i class="fas fa-robot mr-1"></i>Staff Assistant</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'public_medical_board_register_search_root' %}"><i class="fas fa-search mr-1"></i>Register Search</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'complaint_case_list' %}?office=medical"><i class="fas fa-scale-balanced mr-1"></i>Complaints &amp; ICMS</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'disciplinary_case_list' %}?office=medical"><i class="fas fa-gavel mr-1"></i>Discipline</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'regulatory_decision_list' %}?office=medical"><i class="fas fa-file-signature mr-1"></i>Decisions</a>
+        </div>
+    </div>
+
+    <div class="card mb-panel mb-4" id="medical-reports">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+            <div>
+                <h3 class="card-title mb-0"><i class="fas fa-chart-column mr-2"></i>Medical Board Reports</h3>
+                <div class="small text-muted">Medical Board scoped reporting for PHA, cadre, facility, institution, licence and application statistics.</div>
+            </div>
+            <span class="badge badge-light border">Reports section</span>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-4 mb-3">
+                    {% if request.user.role == 'admin' or request.user.role == 'registrar' %}
+                    <a href="{% url 'export_monthly_analytics_pdf' %}?office=medical" class="btn btn-danger btn-block" data-progress-link data-download-link data-success-redirect="{% url 'medical_board_portal' %}" data-progress-text="Preparing the Medical Board PHA statistics report.">
+                        <i class="fas fa-file-pdf mr-1"></i> Generate PHA Statistics Report
+                    </a>
+                    {% else %}
+                    <button type="button" class="btn btn-danger btn-block" disabled>
+                        <i class="fas fa-file-pdf mr-1"></i> Generate PHA Statistics Report
+                    </button>
+                    {% endif %}
+                    <div class="small text-muted mt-2">Exports Medical Board PHA-level statistics with cadre and institution/facility breakdowns.</div>
+                </div>
+                <div class="col-md-4 mb-3">
+                    {% if request.user.role == 'admin' or request.user.role == 'registrar' %}
+                    <a href="{% url 'export_monthly_analytics_excel' %}?office=medical" class="btn btn-outline-success btn-block" data-progress-link data-download-link data-success-redirect="{% url 'medical_board_portal' %}" data-progress-text="Preparing the Medical Board monthly analytics workbook with tables and charts.">
+                        <i class="fas fa-file-excel mr-1"></i> Monthly Excel Report
+                    </a>
+                    {% else %}
+                    <button type="button" class="btn btn-outline-success btn-block" disabled>
+                        <i class="fas fa-file-excel mr-1"></i> Monthly Excel Report
+                    </button>
+                    {% endif %}
+                    <div class="small text-muted mt-2">Spreadsheet export for deeper Medical Board analysis.</div>
+                </div>
+                <div class="col-md-4 mb-3">
+                    <a href="#medical-facility-sector-breakdown" class="btn btn-outline-primary btn-block">
+                        <i class="fas fa-hospital mr-1"></i> PHA Facility and Institution Breakdown
+                    </a>
+                    <div class="small text-muted mt-2">Jump to the on-page PHA table with clickable facilities, institutions and individual totals.</div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -549,6 +611,91 @@
             </a>
         </div>
         <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+                <div class="text-muted small">Map references are stored locally and reviewed separately from legal registry records.</div>
+                <div>
+                    <a href="{% url 'workforce_map' %}?office=medical&type=school" class="btn btn-sm btn-outline-primary">
+                        <i class="fas fa-school mr-1"></i> Open Medical Training Map
+                    </a>
+                    <a href="{% url 'workforce_map' %}?office=medical&type=facility" class="btn btn-sm btn-outline-success">
+                        <i class="fas fa-hospital mr-1"></i> Open Facilities Map
+                    </a>
+                </div>
+            </div>
+            <div class="alert alert-light border mb-4">
+                The Medical Board view separates PHA facilities, hospitals, CHS/CCHS, private and NGO workplace references, CHW and medical training institutions, practitioner cadre mapping, competency pathway status, full licence progress, licence status, and facility or institution accreditation evidence.
+            </div>
+            <div class="mb-4">
+                <h4 class="h6 font-weight-bold mb-2">PHA Facility and Institution Breakdown</h4>
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped table-hover">
+                        <thead>
+                            <tr>
+                                <th>PHA / Province</th>
+                                <th>Facilities</th>
+                                <th>Institutions</th>
+                                <th>Cadre mapping</th>
+                                <th>Competency and full-licence pathway</th>
+                                <th>Licence status</th>
+                                <th>Accreditation</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in medical_pha_breakdown_rows %}
+                            <tr>
+                                <td>
+                                    <div class="font-weight-bold"><a href="{{ row.detail_url }}">{{ row.pha }}</a></div>
+                                    <div class="small text-muted"><a href="{{ row.detail_url }}#workers-list">{{ row.practitioner_count }} practitioner/workbook references</a></div>
+                                </td>
+                                <td>
+                                    <div>{{ row.facility_count }} verified / {{ row.imported_facility_count }} imported</div>
+                                    {% for facility in row.facility_examples %}
+                                    <div class="small">
+                                        {% if facility.detail_url %}<a href="{{ facility.detail_url }}">{{ facility.name }}</a>{% else %}{{ facility.name }}{% endif %}
+                                        <span class="text-muted">({{ facility.worker_count|default:"0" }})</span>
+                                    </div>
+                                    {% endfor %}
+                                </td>
+                                <td>
+                                    <div>{{ row.institution_count }} recognised institution references</div>
+                                    {% for institution in row.institution_examples %}
+                                    <div class="small">
+                                        {% if institution.detail_url %}<a href="{{ institution.detail_url }}">{{ institution.name }}</a>{% else %}{{ institution.name }}{% endif %}
+                                    </div>
+                                    {% endfor %}
+                                </td>
+                                <td>
+                                    {% for item in row.cadre_summary %}
+                                    <a class="badge bg-primary mr-1 mb-1" href="{{ row.detail_url }}&amp;cadre={{ item.label|urlencode }}#workers-list">{{ item.label }}: {{ item.count }}</a>
+                                    {% empty %}
+                                    <span class="text-muted">No cadre mapped</span>
+                                    {% endfor %}
+                                </td>
+                                <td>
+                                    <div class="small"><a href="{{ row.detail_url }}&amp;metric=record_provisional#workers-list">Competency: {{ row.provisional_competency_count }}</a></div>
+                                    <div class="small"><a href="{{ row.detail_url }}&amp;metric=record_full#workers-list">Full applicants: {{ row.full_licence_applicant_count }}</a></div>
+                                    <div class="small"><a href="{{ row.detail_url }}&amp;metric=record_full_approved#workers-list">Full approved: {{ row.full_licence_approved_count }}</a></div>
+                                </td>
+                                <td>
+                                    <div class="small"><a href="{{ row.detail_url }}&amp;metric=licence_current#workers-list">Current: {{ row.current_count }}</a></div>
+                                    <div class="small"><a href="{{ row.detail_url }}&amp;metric=licence_expired#workers-list">Expired: {{ row.expired_count }}</a></div>
+                                    <div class="small"><a href="{{ row.detail_url }}&amp;metric=licence_under_review#workers-list">Under review: {{ row.under_review_count }}</a></div>
+                                </td>
+                                <td>
+                                    <div class="small">Captured: {{ row.accreditation_captured_count }}</div>
+                                    <div class="small">Needs evidence: {{ row.accreditation_review_count }}</div>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="7" class="text-center text-muted">No Medical Board PHA facility or institution breakdown is available yet.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <p class="small text-muted mb-0">Open a facility or institution to view cadre mapping, Age Distribution, individual records, licence status, and accreditation details.</p>
+            </div>
+
+            <h4 class="h6 font-weight-bold mb-2">Sector Facility and Institution Breakdown</h4>
             <div class="table-responsive mb-4">
                 <table class="table table-sm table-bordered mb-0">
                     <thead class="thead-light">
@@ -763,13 +910,13 @@
                             </a>
                         </div>
                         <div class="col-md-4 mb-2">
-                            <a href="{% url 'export_monthly_analytics_excel' %}?office=medical" class="btn btn-outline-success btn-block" data-progress-link data-download-link data-success-redirect="{% url 'main_dashboard' %}" data-progress-text="Preparing the Medical Board monthly analytics workbook with tables and charts.">
+                            <a href="{% url 'export_monthly_analytics_excel' %}?office=medical" class="btn btn-outline-success btn-block" data-progress-link data-download-link data-success-redirect="{% url 'medical_board_portal' %}" data-progress-text="Preparing the Medical Board monthly analytics workbook with tables and charts.">
                                 <i class="fas fa-chart-column mr-1"></i> Monthly Excel
                             </a>
                         </div>
                         <div class="col-md-4 mb-2">
-                            <a href="{% url 'export_monthly_analytics_pdf' %}?office=medical" class="btn btn-outline-danger btn-block" data-progress-link data-download-link data-success-redirect="{% url 'main_dashboard' %}" data-progress-text="Preparing the Medical Board monthly analytics PDF report.">
-                                <i class="fas fa-file-pdf mr-1"></i> Monthly PDF
+                            <a href="{% url 'export_monthly_analytics_pdf' %}?office=medical" class="btn btn-outline-danger btn-block" data-progress-link data-download-link data-success-redirect="{% url 'medical_board_portal' %}" data-progress-text="Preparing the Medical Board PHA statistics report.">
+                                <i class="fas fa-file-pdf mr-1"></i> PHA Statistics PDF
                             </a>
                         </div>
                         <div class="col-md-4 mb-2">
@@ -786,7 +933,8 @@
                     {% else %}
                     <div class="alert alert-warning mb-0">
                         <strong>Operations locked for reviewer accounts.</strong>
-                        Your account can view Medical Board dashboard information within your assigned scope, but snapshot generation, management exports, secure registry data access, audit commands, and operational changes are restricted to approved Registrar or System Admin users. To request full operational access, open My Profile and use the approval request button.
+                        Your account can view Medical Board dashboard information within your assigned scope. Request data entry access to add and update records using the operational tools, subject to Registrar or System Admin approval.
+                        <div class="mt-3">{% include 'accounts/partials/data_entry_access_button.html' %}</div>
                     </div>
                     {% endif %}
                 </div>
@@ -911,21 +1059,24 @@
         </div>
     </div>
 
+    {% include "dashboard/_practitioner_number_batches.html" %}
+
     <div class="row">
-        <div class="col-lg-7 mb-4">
-            <div class="card mb-panel">
+        <div class="col-12 mb-4">
+            <div class="card mb-panel" id="recent-medical-applications">
                 <div class="card-header">
                     <h3 class="card-title mb-0">Recent Medical Board Applications</h3>
                 </div>
                 <div class="card-body table-responsive">
-                    <table class="table mb-table {% if recent_applications %}datatable{% endif %}">
+                    {% include "dashboard/_medical_recent_filters.html" with section=medical_recent_applications %}
+                    <table class="table mb-table">
                         <thead>
                             <tr>
                                 <th>ID</th>
                                 <th>Applicant / Facility</th>
                                 <th>Licence No</th>
                                 <th>Year</th>
-                                <th>Form</th>
+                                <th>Cadre / applicant group</th><th>Specialty</th><th>Form</th>
                                 <th>Status</th>
                                 <th>Submitted</th>
                                 <th></th>
@@ -948,16 +1099,17 @@
                                         {% endif %}
                                     </td>
                                     <td>{% if app.approved_date %}{{ app.approved_date|date:'Y' }}{% else %}{{ app.submitted_date|date:'Y' }}{% endif %}</td>
-                                    <td>{{ app.form_code }}</td>
+                                    <td>{{ app.recent_cadre }}</td><td>{{ app.recent_specialty }}</td><td>{{ app.form_code }}</td>
                                     <td><span class="badge badge-{% if app.status == 'approved' %}success{% elif app.status == 'rejected' %}danger{% else %}warning{% endif %}">{{ app.status|title }}</span></td>
                                     <td>{{ app.submitted_date|date:'d M Y' }}</td>
                                     <td><a href="{% url 'application_detail' app.pk %}" class="btn btn-sm btn-outline-success">Review</a></td>
                                 </tr>
                             {% empty %}
-                                <tr><td colspan="8" class="text-center text-muted">No Medical Board applications yet.</td></tr>
+                                <tr><td colspan="10" class="text-center text-muted">No Medical Board applications match these filters.</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
+                    {% include "dashboard/_medical_recent_pagination.html" with section=medical_recent_applications label="Recent applications" %}
                 </div>
             </div>
         </div>
@@ -975,17 +1127,18 @@
 
     <div class="row">
         <div class="col-12 mb-4">
-            <div class="card mb-panel">
+            <div class="card mb-panel" id="recent-medical-records">
                 <div class="card-header">
                     <h3 class="card-title mb-0">Recent Medical Board Registration and Licence Records</h3>
                 </div>
                 <div class="card-body table-responsive">
-                    <table class="table mb-table {% if medical_registration_records %}datatable{% endif %}">
+                    {% include "dashboard/_medical_recent_filters.html" with section=medical_recent_records %}
+                    <table class="table mb-table">
                         <thead>
                             <tr>
                                 <th>Year</th>
                                 <th>Name</th>
-                                <th>Professional Type</th>
+                                <th>Cadre</th><th>Specialty</th><th>Added</th>
                                 <th>Licence / Reg No</th>
                                 <th>Practitioner No</th>
                                 <th>Record Type</th>
@@ -997,8 +1150,8 @@
                             {% for record in medical_registration_records %}
                             <tr>
                                 <td>{{ record.record_year|default:"-" }}</td>
-                                <td>{{ record.full_name }}</td>
-                                <td>{% if record.target_model == 'communityhealthworker' %}CHW{% elif record.target_model == 'medicaldoctor' %}Doctor{% elif record.target_model == 'other' %}Allied Health / Other{% else %}{{ record.target_model }}{% endif %}</td>
+                                <td><a href="{% url 'record_detail' 'practicinglicenserecord' record.pk %}">{{ record.full_name }}</a></td>
+                                <td>{{ record.recent_cadre }}</td><td>{{ record.recent_specialty }}</td><td>{{ record.created_at|date:"d M Y H:i" }}</td>
                                 <td>{{ record.registration_no|default:"-" }}</td>
                                 <td>{{ record.practitioner_number|default:"-" }}</td>
                                 <td>{{ record.get_record_type_display }}</td>
@@ -1006,10 +1159,11 @@
                                 <td>{{ record.source_sheet_name }}</td>
                             </tr>
                             {% empty %}
-                            <tr><td colspan="8" class="text-center text-muted">No Medical Board registration/licence records found.</td></tr>
+                            <tr><td colspan="10" class="text-center text-muted">No Medical Board registration/licence records found.</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
+                    {% include "dashboard/_medical_recent_pagination.html" with section=medical_recent_records label="Recently added records" %}
                 </div>
             </div>
         </div>
@@ -1019,17 +1173,30 @@
 
 {% block extra_js %}
 <script>
+const medicalBoardImportCommands = new Set([
+    'import_medical_board_workbook',
+    'import_medical_board_legacy_workbooks'
+]);
+
 function executeCommand(command) {
-    if (!confirm('Run this Medical Board operation now?')) {
+    const isImportCommand = medicalBoardImportCommands.has(command);
+    const confirmationText = isImportCommand
+        &middot; 'Import Medical Board records now? This will update registry records, import batches, and dashboard statistics.'
+        : 'Run this Medical Board operation now?';
+    if (!confirm(confirmationText)) {
         return;
     }
     if (window.showAppLoading) {
         window.showAppLoading('Running Medical Board task', 'Running Medical Board import/export task. This may take a little while for large workbooks.', 'The status bar remains active while records and statistics are updated.');
     }
-    axios.post('{% url "execute_management_command" %}', {command: command}, {
+    const payload = {command: command};
+    if (isImportCommand) {
+        payload.confirmed = '1';
+    }
+    axios.post('{% url "execute_management_command" %}', payload, {
         headers: {'X-CSRFToken': '{{ csrf_token }}'}
     }).then((response) => {
-        const message = response.data && response.data.message ? response.data.message : 'The Medical Board task completed successfully.';
+        const message = response.data && response.data.message &middot; response.data.message : 'The Medical Board task completed successfully.';
         if (window.showAppSuccess) {
             window.showAppSuccess('Successful', message, 'Redirecting you back to your dashboard.', '{% url "main_dashboard" %}', 1600);
         } else {

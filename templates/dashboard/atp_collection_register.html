@@ -19,6 +19,17 @@
     .atp-register-table td { vertical-align: middle; }
     .atp-register-number { color: #075e55; font-weight: 800; white-space: nowrap; }
     .atp-register-signature { color: #264c69; font-family: cursive; font-size: 1.05rem; }
+    .atp-record-search-panel {
+        background: #f5fbfa;
+        border: 1px solid #cfe5e1;
+        border-radius: 8px;
+        padding: 14px;
+    }
+    .atp-record-picker {
+        min-height: 13rem;
+        max-height: 16rem;
+        overflow-y: auto;
+    }
     @media print {
         .app-sidebar, .main-header, .content-header, .page-toolbar, .app-footer, .atp-register-form, .atp-register-actions, .platform-resilience-banner { display: none !important; }
         .content-wrapper { margin-left: 0 !important; }
@@ -30,6 +41,7 @@
 {% endblock %}
 
 {% block content %}
+{% include "dashboard/_collection_register_tabs.html" %}
 <div class="atp-register-hero ndoh-dark-surface mb-4">
     <div class="d-flex flex-wrap justify-content-between align-items-start">
         <div>
@@ -55,13 +67,37 @@
         {% if editing_entry %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'atp_collection_register' %}">New entry</a>{% endif %}
     </div>
     <div class="card-body">
+        <form method="get" class="atp-record-search-panel mb-3">
+            <label class="font-weight-bold" for="atp-record-search">Find issued ATP record</label>
+            <div class="input-group">
+                <input id="atp-record-search" class="form-control" name="record_q" value="{{ record_query }}" placeholder="Name, registration no., practitioner no., facility, institute, source sheet, or year">
+                <div class="input-group-append">
+                    <button class="btn btn-primary" type="submit"><i class="fas fa-search mr-1"></i>Search</button>
+                    <a class="btn btn-outline-secondary" href="{% if editing_entry %}{% url 'atp_collection_register_edit' editing_entry.pk %}{% else %}{% url 'atp_collection_register' %}{% endif %}">Clear</a>
+                </div>
+            </div>
+            <div class="small text-muted mt-2">
+                {% if record_query %}
+                    Showing matches for "{{ record_query }}".
+                    {% if form.record_has_more_results %}Only the first {{ form.record_picker_limit }} matches are shown; refine the search if the record is not visible.{% endif %}
+                {% else %}
+                    Showing the latest {{ form.record_picker_limit }} uncollected Nursing Council ATP records. Search to narrow the list.
+                {% endif %}
+            </div>
+        </form>
         <form method="post" enctype="multipart/form-data">
             {% csrf_token %}
+            <input type="hidden" name="_record_search" value="{{ record_query }}">
             <div class="row">
                 {% for field in form %}
-                <div class="col-md-6 mb-3{% if field.name == 'notes' or field.name == 'collection_evidence' %} col-12{% endif %}">
+                <div class="{% if field.name == 'notes' or field.name == 'collection_evidence' or field.name == 'practicing_record' %}col-12{% else %}col-md-6{% endif %} mb-3">
                     <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
                     {{ field }}
+                    {% if field.name == 'practicing_record' %}
+                    <small class="form-text text-muted">
+                        {{ form.record_total_matches }} matching uncollected ATP record{% if form.record_total_matches != 1 %}s{% endif %} found{% if form.record_has_more_results %}; first {{ form.record_picker_limit }} shown{% endif %}.
+                    </small>
+                    {% endif %}
                     {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
                     {% if field.errors %}<div class="invalid-feedback d-block">{{ field.errors|join:", " }}</div>{% endif %}
                 </div>

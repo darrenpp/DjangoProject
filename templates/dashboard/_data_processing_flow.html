@@ -1,0 +1,66 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'css/data-processing.css' %}">
+<section id="regulatory-data-processing" class="data-flow" data-processing-flow data-scope="{% firstof processing_scope recent_institution_lists.scope 'nursing' %}" aria-label="Data capture and processing visualisation">
+    <header class="flow-header">
+        <div><p class="flow-eyebrow">FROM SOURCE TO STATISTICS</p><h2>Follow the data journey</h2>
+            <p class="flow-intro">See how a source record becomes evidence for a reliable register.</p></div>
+        <div class="flow-office"><span class="flow-office-dot"></span><span data-flow-office>{% if processing_scope == 'medical' or recent_institution_lists.scope == 'medical' %}Medical Board{% else %}Nursing Council{% endif %}</span><small>Office-scoped view</small></div>
+    </header>
+    <div class="flow-layout">
+        <div class="flow-main">
+            <div class="flow-toolbar">
+                <div class="flow-source-options" role="group" aria-label="Capture source">
+                    <button type="button" data-source="workbook" aria-pressed="true">Spreadsheet</button>
+                    <button type="button" data-source="paper" aria-pressed="false">Paper file</button>
+                    <button type="button" data-source="portal" aria-pressed="false">Online application</button>
+                </div>
+                <span class="flow-demo-label">Illustrative walkthrough · no records changed</span>
+            </div>
+            <div class="flow-scene">
+                <div class="flow-grid" aria-hidden="true"></div>
+                <div class="flow-record" aria-hidden="true"><span data-record-icon>▤</span><div><b data-record-title>Source workbook</b><small data-record-subtitle>Original values preserved</small></div><span class="flow-record-status" data-record-status>RECEIVED</span></div>
+                <svg class="flow-connections" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true">
+                    <defs><linearGradient id="flow-line-gradient"><stop offset="0%" stop-color="#41dcc2"/><stop offset="100%" stop-color="#94baff"/></linearGradient></defs>
+                    <path class="flow-route-base" d="M125 65H875V340H125"/>
+                    <path class="flow-route-pulse" d="M125 65H875V340H125"/>
+                </svg>
+                <div class="flow-nodes">
+                    <button type="button" class="flow-node is-active" data-stage="0" aria-current="step"><span class="flow-node-icon">▤</span><b>Capture</b><small>Keep the source</small></button>
+                    <button type="button" class="flow-node" data-stage="1"><span class="flow-node-icon">▦</span><b>Stage</b><small>Map the fields</small></button>
+                    <button type="button" class="flow-node" data-stage="2"><span class="flow-node-icon">⌁</span><b>Cleanse</b><small>Standardise values</small></button>
+                    <button type="button" class="flow-node" data-stage="3"><span class="flow-node-icon">✓</span><b>Validate</b><small>Check the evidence</small></button>
+                    <button type="button" class="flow-node" data-stage="7"><span class="flow-node-icon">▥</span><b>Report</b><small>Explain the figures</small></button>
+                    <button type="button" class="flow-node" data-stage="6"><span class="flow-node-icon">▣</span><b>Update registry</b><small>Controlled changes</small></button>
+                    <button type="button" class="flow-node" data-stage="5"><span class="flow-node-icon">◎</span><b>Officer review</b><small>Authorised decision</small></button>
+                    <button type="button" class="flow-node" data-stage="4"><span class="flow-node-icon">⋈</span><b>Match identity</b><small>Resolve conflicts</small></button>
+                </div>
+                <div class="flow-hold" data-flow-hold hidden><span>!</span> Missing or conflicting evidence stays in review</div>
+            </div>
+            <div class="flow-controls">
+                <button class="flow-play" type="button" data-flow-play>▶ Play journey</button>
+                <button type="button" data-flow-reset>Restart</button>
+                <label>Speed <select data-flow-speed><option value="3200">Steady</option><option value="1600">Fast</option><option value="6000">Detailed</option></select></label>
+                <span class="flow-progress-text" data-flow-progress>Stage 1 of 8</span>
+            </div>
+            <div class="flow-progress-track" aria-hidden="true"><span data-flow-progress-bar></span></div>
+        </div>
+        <aside class="flow-inspector" aria-label="Selected processing stage">
+            <div class="flow-inspector-top"><span class="flow-inspector-label">INSIDE THIS STAGE</span><span data-stage-number>01 / 08</span></div>
+            <h3 data-stage-title>Capture the original</h3><p data-stage-description></p>
+            <div class="flow-evidence"><span>INPUT</span><p data-stage-input></p><span>OUTPUT</span><p data-stage-output></p></div>
+            <div class="flow-before-after"><div><small>SOURCE EXAMPLE</small><code data-example-before></code></div><span aria-hidden="true">↓</span><div><small>AFTER THIS STAGE</small><code data-example-after></code></div></div>
+            <p class="flow-human" data-stage-control></p>
+        </aside>
+    </div>
+    <div class="flow-live-heading"><h3>Current data in this office</h3><span data-flow-freshness>Loading scoped totals…</span><button type="button" data-flow-refresh>Refresh totals</button></div>
+    <div class="flow-metrics" aria-live="polite">
+        <div><small>Review source rows</small><strong data-metric="source_rows">—</strong><span>Source evidence retained</span></div>
+        <div><small>Awaiting review</small><strong data-metric="awaiting_review">—</strong><span>Not licence approval</span></div>
+        <div><small>Duplicate source rows</small><strong data-metric="duplicates">—</strong><span>Kept separately for audit</span></div>
+        <div><small>Registry entries</small><strong data-metric="registry_entries">—</strong><span>Categories may overlap</span></div>
+        <div><small>Historical activity rows</small><strong data-metric="activity_rows">—</strong><span>Repeat years and transactions</span></div>
+    </div>
+    <p class="flow-footnote">These datasets overlap; do not add them together. The animation uses fictional examples and explains the workflow. Live totals describe stored data, not how many records have passed every stage.</p>
+    <noscript><p>Enable JavaScript for the walkthrough. Records are captured, staged, cleansed, validated, matched, reviewed, updated and reported. Each office retains its own data and decisions.</p></noscript>
+</section>
+<script src="{% static 'js/data-processing.js' %}" defer></script>

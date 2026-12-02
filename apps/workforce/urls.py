@@ -1,9 +1,13 @@
+from . import medical_case_views
 # apps/workforce/urls.py
 from django.urls import path, include
+from .graduand_portal import graduand_licensing_portal
+from .nc3_certificate_views import nc3_certificate_prepare, nc3_certificate_preview, nc3_certificate_preview_pdf, nc3_certificate_file, nc3_atp_verify
 
 from .profile_update_views import (
     professional_profile_update_queue,
     professional_profile_update_request,
+    professional_profile_update_evidence,
     review_professional_profile_update_request,
 )
 
@@ -35,6 +39,15 @@ from .views import (
 )
 
 urlpatterns = [
+    path('medical-board/cases/', medical_case_views.queue, name='medical_case_queue'),
+    path('medical-board/cases/<int:pk>/', medical_case_views.detail, name='medical_case_detail'),
+    path('medical-board/application/<int:pk>/case/', medical_case_views.open_case, name='medical_case_open'),
+    path('graduand/licensing/', graduand_licensing_portal, name='graduand_licensing_portal'),
+    path('applications/<int:pk>/atp/prepare/', nc3_certificate_prepare, name='nc3_certificate_prepare'),
+    path('applications/<int:pk>/atp/preview/', nc3_certificate_preview, name='nc3_certificate_preview'),
+    path('applications/<int:pk>/atp/preview.pdf', nc3_certificate_preview_pdf, name='nc3_certificate_preview_pdf'),
+    path('issued-atp/<int:pk>/', nc3_certificate_file, name='nc3_certificate_file'),
+    path('public/atp/<uuid:token>/', nc3_atp_verify, name='nc3_atp_verify'),
     # API endpoints
     path('api/', include(('apps.workforce.api_urls', 'workforce_legacy_api'), namespace='workforce_legacy_api')),
 
@@ -75,6 +88,7 @@ urlpatterns = [
     path('professional-dashboard/', professional_dashboard, name='professional_dashboard'),
     path('professional/profile-updates/', professional_profile_update_request, name='professional_profile_update_request'),
     path('professional/profile-updates/queue/', professional_profile_update_queue, name='professional_profile_update_queue'),
+    path('professional/profile-updates/<int:pk>/evidence/', professional_profile_update_evidence, name='professional_profile_update_evidence'),
     path('professional/profile-updates/<int:pk>/review/', review_professional_profile_update_request, name='review_professional_profile_update_request'),
     path('admin-dashboard/', admin_dashboard, name='legacy_admin_dashboard'),
     path('registrar-dashboard/', registrar_dashboard, name='legacy_registrar_dashboard'),

@@ -301,8 +301,10 @@ class NDataWorkbookImporter:
         deduplicate_cycle_identities=False,
         blank_row_limit=200,
         sheet_names=None,
+        source_file_name=None,
     ):
         self.workbook_path = Path(workbook_path)
+        self.source_file_name = source_file_name or self.workbook_path.name
         self.initiated_by = initiated_by
         self.sync_live_profiles = sync_live_profiles
         self.deduplicate_rows = deduplicate_rows
@@ -352,7 +354,7 @@ class NDataWorkbookImporter:
             ]
             selected_sheet_names = self._selected_workbook_sheet_names(non_chart_sheets)
             self.batch = DataImportBatch.objects.create(
-                source_file_name=self.workbook_path.name,
+                source_file_name=self.source_file_name,
                 source_file_path=str(self.workbook_path),
                 source_kind="ndata_workbook",
                 status="running",
@@ -368,7 +370,9 @@ class NDataWorkbookImporter:
                             continue
                         self._process_sheet(ws)
                     self._hydrate_from_current_year_rows()
-                    self._sync_snapshots()
+                    # A small institution submission is not a yearly workforce census.
+                    if self.summary["practice_records"] and not all(sheet.metadata.get("institution_list") for sheet in self.batch.sheets.all()):
+                        self._sync_snapshots()
                     self.batch.status = "completed"
                     self.batch.completed_at = timezone.now()
                     self.batch.summary = self._build_summary()
@@ -430,7 +434,13 @@ class NDataWorkbookImporter:
             status="pending",
         )
 
-        if "prov rego" in sheet_key:
+        institution_list_start = self._institution_provisional_start(ws) if "prov rego" not in sheet_key else None
+        if institution_list_start is not None:
+            handler = lambda ws, sheet: self._import_provisional_sheet(ws, sheet, min_row=institution_list_start)
+            sheet_type = "provisional"
+            sheet.metadata = {"institution_list": True, "first_data_row": institution_list_start}
+            sheet.save(update_fields=["metadata"])
+        elif "prov rego" in sheet_key:
             handler = self._import_provisional_sheet
             sheet_type = "provisional"
         elif "full rego" in sheet_key:
@@ -765,10 +775,34 @@ class NDataWorkbookImporter:
         if created:
             self.summary["receipts"] += 1
 
-    def _import_provisional_sheet(self, ws, sheet):
+    def _institution_provisional_start(self, ws):
+        """Recognise the nine-column provisional layout, regardless of tab name.
+
+        Require two complete rows before interpreting a headerless submission.
+        The legacy sheets keep their existing handlers when this does not match.
+        """
+        candidates = []
+        for idx, row in enumerate(ws.iter_rows(min_row=1, max_row=min(ws.max_row, 12), max_col=9, values_only=True), 1):
+            if self._is_institution_provisional_row(row):
+                candidates.append(idx)
+        return candidates[0] if len(candidates) >= 2 else None
+
+    @staticmethod
+    def _is_institution_provisional_row(row):
+        source_id, name, label, prefix, number, issued, institution, year, qualification = row
+        return (normalize_text(label).lower() in {"provisional", "provisional registration"}
+                and normalize_text(prefix).upper() in {"PRO", "PROV", "PROVISIONAL"}
+                and normalize_text(name) and normalize_text(number)
+                and normalize_text(institution) and normalize_text(qualification)
+                and parse_date(issued) and re.fullmatch(r"\d{4}", normalize_text(year)))
+
+    def _import_provisional_sheet(self, ws, sheet, min_row=5):
         imported = 0
         skipped = 0
-        for idx, row in self._iter_value_rows(ws, min_row=5, max_col=9):
+        for idx, row in self._iter_value_rows(ws, min_row=min_row, max_col=9):
+            if sheet.metadata.get("institution_list") and not self._is_institution_provisional_row(row):
+                skipped += 1
+                continue
             source_id, name, registration_label, prefix, provisional_no, issued_raw, institution, year_raw, qualification = row
             full_name = normalize_name(name)
             if not full_name or "NAME" == full_name.upper():
@@ -800,6 +834,9 @@ class NDataWorkbookImporter:
                 applicant_type=infer_applicant_type(institution),
                 raw_payload={
                     "source_id": source_id,
+                    "source_name": normalize_text(name),
+                    "source_institution": normalize_text(institution),
+                    "source_year": normalize_text(year_raw),
                     "registration_label": normalize_text(registration_label),
                     "prefix": normalize_text(prefix),
                     "provisional_no": normalize_text(provisional_no),

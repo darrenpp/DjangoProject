@@ -38,6 +38,16 @@ DOCUMENT_PREFIXES = {
 
 
 def issue_application_licence_document(application, *, issuer, delivery_channel='both', request=None):
+    from .medical_case_workflow import pathway
+    if pathway(application):
+        raise ValueError("Use the Medical Board case workflow for certificate preparation and authorised release.")
+    if application.form_code == "NC3":
+        from .nc3_certificates import issue_nc3_certificate
+        return issue_nc3_certificate(application, issuer=issuer, delivery_channel=delivery_channel, request=request)
+    return _issue_application_licence_document(application, issuer=issuer, delivery_channel=delivery_channel, request=request)
+
+
+def _issue_application_licence_document(application, *, issuer, delivery_channel='both', request=None):
     if application.status != 'approved':
         raise ValueError("Only approved applications can have official practice documents issued.")
 
@@ -60,7 +70,14 @@ def issue_application_licence_document(application, *, issuer, delivery_channel=
     )
     pdf_bytes = _render_licence_pdf(issued, application, practicing_record, recipient)
     filename = _document_filename(issued)
-    issued.file.save(filename, ContentFile(pdf_bytes), save=False)
+    if application.form_code == "NC3":
+        from uuid import uuid4
+        from apps.workforce.collection_storage import CollectionEvidenceStorage
+        storage = CollectionEvidenceStorage()
+        issued.file.name = storage.save(f"nc3_atp_certificates/{uuid4().hex}.pdf", ContentFile(pdf_bytes))
+        issued.file.storage = storage
+    else:
+        issued.file.save(filename, ContentFile(pdf_bytes), save=False)
     issued.save()
 
     subject = f"{issued.get_document_type_display()} issued - {application.form_code}"
@@ -147,7 +164,7 @@ def _document_type_for_application(application, practicing_record=None):
         return "temporary_licence"
     if form_code in {"NC3", "MD2", "MBRN"}:
         return "authority_to_practice"
-    if form_code in {"NC2", "NC5", "NC6", "NC7", "NC10", "NC11", "MD1", "CHW1", "MBSP"}:
+    if form_code in {"NC2", "NC5", "NC6", "NC7", "NC10", "NC11", "MD1", "HEO1", "CHW1", "MBSP"}:
         return "full_licence"
 
     pathway = _resolved_pathway(application)
@@ -263,6 +280,8 @@ def _resolve_delivery_channel(requested, recipient):
 
 
 def _next_document_number(application, document_type):
+    if application.form_code == "NC3" and application.atp_number:
+        return application.atp_number
     prefix = DOCUMENT_PREFIXES[document_type]
     timestamp = timezone.now().strftime("%Y%m%d%H%M%S")
     base = f"{prefix}-{application.pk}-{timestamp}"
@@ -280,6 +299,9 @@ def _document_filename(issued):
 
 
 def _render_licence_pdf(issued, application, practicing_record, recipient):
+    if application.form_code == "NC3":
+        from .nc3_certificates import certificate_snapshot, render_nc3_certificate
+        return render_nc3_certificate(certificate_snapshot(application), issued.document_number)
     buffer = BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=letter)
     width, height = letter

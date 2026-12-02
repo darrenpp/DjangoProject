@@ -1,662 +1,1002 @@
 {% load static %}
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>PNG Regulatory Bodies:The Medical Board &amp; Nursing Council - Portal Selection</title>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      PNG Regulatory Bodies:The Medical Board &amp; Nursing Council - Portal
+      Selection
+    </title>
     <script>
-        window.ndohAssets = {
-            bootstrapCss: "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css",
-            bootstrapJs: "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js",
-            fontawesomeCss: "https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css",
-            adminlteCss: "https://cdn.jsdelivr.net/npm/admin-lte@4.0.0-rc3/dist/css/adminlte.min.css",
-            adminlteJs: "https://cdn.jsdelivr.net/npm/admin-lte@4.0.0-rc3/dist/js/adminlte.min.js",
-            jqueryJs: "https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"
-        };
-        window.ndohLoadCss = function (href, id) {
-            if (id && document.getElementById(id)) return;
-            const link = document.createElement('link');
-            link.rel = 'stylesheet';
-            link.href = href;
-            if (id) link.id = id;
-            document.head.appendChild(link);
-        };
-        window.ndohLoadScript = function (src, test, id) {
-            if (test && test()) return;
-            if (id && document.getElementById(id)) return;
-            const script = document.createElement('script');
-            script.src = src;
-            if (id) script.id = id;
-            document.body.appendChild(script);
-        };
+      window.ndohAssets = {
+        bootstrapCss:
+          "{% static 'vendor/bootstrap/css/bootstrap.min.css' %}",
+        bootstrapJs:
+          "{% static 'vendor/bootstrap/js/bootstrap.bundle.min.js' %}",
+        fontawesomeCss:
+          "{% static 'vendor/fontawesome/css/all.min.css' %}",
+        adminlteCss:
+          "{% static 'vendor/adminlte/css/adminlte.min.css' %}",
+        adminlteJs:
+          "{% static 'vendor/adminlte/js/adminlte.min.js' %}",
+        jqueryJs:
+          "{% static 'vendor/jquery/jquery.min.js' %}",
+      };
+      window.ndohLoadCss = function (href, id) {
+        if (id && document.getElementById(id)) return;
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = href;
+        if (id) link.id = id;
+        document.head.appendChild(link);
+      };
+      window.ndohLoadScript = function (src, test, id) {
+        if (test && test()) return;
+        if (id && document.getElementById(id)) return;
+        const script = document.createElement("script");
+        script.src = src;
+        if (id) script.id = id;
+        document.body.appendChild(script);
+      };
     </script>
-    <link rel="stylesheet" href="{% static 'vendor/bootstrap/css/bootstrap.min.css' %}" onerror="window.ndohLoadCss(window.ndohAssets.bootstrapCss, 'ndoh-bootstrap-cdn')">
-    <link rel="stylesheet" href="{% static 'vendor/fontawesome/css/all.min.css' %}" onerror="window.ndohLoadCss(window.ndohAssets.fontawesomeCss, 'ndoh-fontawesome-cdn')">
-    <link rel="stylesheet" href="{% static 'vendor/adminlte/css/adminlte.min.css' %}" onerror="window.ndohLoadCss(window.ndohAssets.adminlteCss, 'ndoh-adminlte-cdn')">
+    <link
+      rel="stylesheet"
+      href="{% static 'vendor/bootstrap/css/bootstrap.min.css' %}"
+      onerror="
+        window.ndohLoadCss(window.ndohAssets.bootstrapCss, 'ndoh-bootstrap-cdn')
+      "
+    />
+    <link
+      rel="stylesheet"
+      href="{% static 'vendor/fontawesome/css/all.min.css' %}"
+      onerror="
+        window.ndohLoadCss(
+          window.ndohAssets.fontawesomeCss,
+          'ndoh-fontawesome-cdn',
+        )
+      "
+    />
+    <link
+      rel="stylesheet"
+      href="{% static 'vendor/adminlte/css/adminlte.min.css' %}"
+      onerror="
+        window.ndohLoadCss(window.ndohAssets.adminlteCss, 'ndoh-adminlte-cdn')
+      "
+    />
 
     <style>
-        body {
-            background:
-                radial-gradient(circle at top left, rgba(47, 95, 83, 0.12), transparent 28%),
-                radial-gradient(circle at bottom right, rgba(171, 123, 45, 0.10), transparent 26%),
-                linear-gradient(180deg, #f7f7f4 0%, #edf1ee 100%);
-            min-height: 100vh;
-            font-family: "Segoe UI", "Source Sans 3", system-ui, sans-serif;
-        }
+      body {
+        background:
+          radial-gradient(
+            circle at top left,
+            rgba(47, 95, 83, 0.12),
+            transparent 28%
+          ),
+          radial-gradient(
+            circle at bottom right,
+            rgba(171, 123, 45, 0.1),
+            transparent 26%
+          ),
+          linear-gradient(180deg, #f7f7f4 0%, #edf1ee 100%);
+        min-height: 100vh;
+        font-family: "Segoe UI", "Source Sans 3", system-ui, sans-serif;
+      }
 
-        .portal-container {
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-        }
+      .portal-container {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
 
-        .portal-card {
-            background: rgba(255, 255, 255, 0.94);
-            border-radius: 30px;
-            box-shadow: 0 26px 70px rgba(14, 32, 49, 0.10);
-            border: 1px solid #d7dfdb;
-            max-width: 1200px;
-            width: 100%;
-        }
+      .portal-card {
+        background: rgba(255, 255, 255, 0.94);
+        border-radius: 30px;
+        box-shadow: 0 26px 70px rgba(14, 32, 49, 0.1);
+        border: 1px solid #d7dfdb;
+        max-width: 1200px;
+        width: 100%;
+      }
 
-        .portal-header {
-            background:
-                linear-gradient(135deg, #18324a 0%, #244a46 55%, #2f5f53 100%);
-            color: white;
-            border-radius: 30px 30px 0 0;
-            padding: 40px 30px;
-            text-align: center;
-        }
+      .portal-header {
+        background: linear-gradient(
+          135deg,
+          #18324a 0%,
+          #244a46 55%,
+          #2f5f53 100%
+        );
+        color: white;
+        border-radius: 30px 30px 0 0;
+        padding: 40px 30px;
+        text-align: center;
+      }
 
+      .portal-header h1 {
+        font-size: 2.5rem;
+        font-weight: 800;
+        margin-bottom: 10px;
+        letter-spacing: -0.02em;
+      }
+
+      .portal-header p {
+        font-size: 1.2rem;
+        opacity: 0.9;
+        margin: 0;
+      }
+
+      .portal-grid {
+        padding: 40px 30px;
+      }
+
+      .portal-option {
+        background: white;
+        border-radius: 20px;
+        padding: 30px 25px;
+        text-align: center;
+        transition: all 0.3s ease;
+        border: 1px solid #d9e1dd;
+        cursor: pointer;
+        text-decoration: none;
+        color: inherit;
+        display: block;
+        height: 100%;
+      }
+
+      .portal-logo {
+        background: #ffffff;
+        border: 1px solid #d9e1dd;
+        border-radius: 50%;
+        box-shadow: 0 10px 24px rgba(14, 32, 49, 0.1);
+        display: block;
+        height: 72px;
+        margin: 0 auto 16px;
+        object-fit: contain;
+        padding: 4px;
+        width: 72px;
+      }
+
+      .portal-option.nursing-portal,
+      .portal-option.medical-portal,
+      .portal-option.nursing-staff-portal,
+      .portal-option.medical-staff-portal {
+        position: relative;
+        overflow: hidden;
+      }
+
+      .portal-option.nursing-portal::after,
+      .portal-option.medical-portal::after,
+      .portal-option.nursing-staff-portal::after,
+      .portal-option.medical-staff-portal::after {
+        position: absolute;
+        right: -24px;
+        bottom: -28px;
+        width: 150px;
+        height: 150px;
+        content: "";
+        background-repeat: no-repeat;
+        background-position: center;
+        background-size: contain;
+        opacity: 0.08;
+        pointer-events: none;
+      }
+
+      .portal-option.nursing-portal::after,
+      .portal-option.nursing-staff-portal::after {
+        background-image: url("{% static 'img/nursing-council-logo.jpeg' %}");
+      }
+
+      .portal-option.medical-portal::after,
+      .portal-option.medical-staff-portal::after {
+        background-image: url("{% static 'img/medical-board-logo.jpeg' %}");
+      }
+
+      .portal-option.nursing-portal > *,
+      .portal-option.medical-portal > *,
+      .portal-option.nursing-staff-portal > *,
+      .portal-option.medical-staff-portal > * {
+        position: relative;
+        z-index: 1;
+      }
+
+      .portal-option:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 20px 36px rgba(14, 32, 49, 0.1);
+        border-color: #2f5f53;
+      }
+
+      .portal-icon {
+        font-size: 3rem;
+        margin-bottom: 20px;
+        display: block;
+      }
+
+      .nursing-portal .portal-icon {
+        color: #2f5f53;
+      }
+      .board-portal .portal-icon {
+        color: #6b4e16;
+      }
+      .medical-portal .portal-icon {
+        color: #18324a;
+      }
+      .student-portal .portal-icon {
+        color: #ab7b2d;
+      }
+      .staff-portal .portal-icon {
+        color: #4a5d6d;
+      }
+
+      .portal-title {
+        font-size: 1.4rem;
+        font-weight: 600;
+        margin-bottom: 10px;
+        color: #18324a;
+      }
+
+      .portal-description {
+        color: #677883;
+        font-size: 0.95rem;
+        line-height: 1.5;
+      }
+
+      .login-section {
+        background: rgba(24, 50, 74, 0.03);
+        border-radius: 0 0 30px 30px;
+        padding: 30px;
+        text-align: center;
+      }
+
+      .login-section h3 {
+        color: #18324a;
+        margin-bottom: 20px;
+        font-weight: 800;
+      }
+
+      .btn-portal {
+        background: linear-gradient(135deg, #18324a 0%, #2f5f53 100%);
+        border: none;
+        border-radius: 14px;
+        padding: 12px 30px;
+        font-weight: 700;
+        color: white;
+        text-decoration: none;
+        display: inline-block;
+        transition: all 0.3s ease;
+      }
+
+      .btn-portal:hover {
+        background: linear-gradient(135deg, #102538 0%, #294f46 100%);
+        transform: translateY(-2px);
+        box-shadow: 0 14px 26px rgba(24, 50, 74, 0.16);
+        color: white;
+      }
+
+      .auth-links {
+        margin-top: 20px;
+      }
+
+      .auth-links a {
+        color: #667eea;
+        text-decoration: none;
+        margin: 0 10px;
+        font-weight: 500;
+      }
+
+      .auth-links a.btn-portal,
+      .auth-links a.btn-portal:visited,
+      .auth-links a.btn-portal:hover,
+      .auth-links a.btn-portal:focus,
+      .auth-links a.btn-portal:active {
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        font-weight: 800;
+        text-shadow: 0 1px 1px rgba(0, 0, 0, 0.24);
+      }
+
+      .auth-links a:hover {
+        text-decoration: underline;
+      }
+
+      .official-info-section {
+        border-top: 1px solid #d9e1dd;
+        padding: 0 30px 34px;
+      }
+
+      .public-services-section {
+        border-top: 1px solid #d9e1dd;
+        padding: 0 30px 34px;
+      }
+
+      .nursing-profile-section {
+        border-top: 1px solid #d9e1dd;
+        padding: 0 30px 34px;
+      }
+
+      .nursing-profile-card {
+        align-items: center;
+        background: #ffffff;
+        border: 1px solid #d9e1dd;
+        border-left: 6px solid #2f5f53;
+        border-radius: 20px;
+        box-shadow: 0 14px 30px rgba(14, 32, 49, 0.06);
+        display: grid;
+        gap: 18px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        padding: 22px;
+      }
+
+      .nursing-profile-card h2 {
+        color: #18324a;
+        font-size: 1.32rem;
+        font-weight: 900;
+        margin-bottom: 8px;
+      }
+
+      .nursing-profile-card p {
+        color: #425466;
+        line-height: 1.55;
+        margin-bottom: 0;
+      }
+
+      .nursing-profile-card .profile-pill-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+
+      .nursing-profile-card .profile-pill-list span {
+        background: #eef6f3;
+        border: 1px solid #cbd8d4;
+        border-radius: 999px;
+        color: #17443b;
+        font-size: 0.8rem;
+        font-weight: 800;
+        padding: 6px 10px;
+      }
+
+      .public-services-heading {
+        color: #18324a;
+        font-size: 1.28rem;
+        font-weight: 900;
+        margin-bottom: 8px;
+      }
+
+      .public-services-copy {
+        color: #425466;
+        margin-bottom: 18px;
+      }
+
+      .public-service-card {
+        background: #ffffff;
+        border: 1px solid #d9e1dd;
+        border-radius: 20px;
+        height: 100%;
+        padding: 22px;
+        box-shadow: 0 14px 30px rgba(14, 32, 49, 0.06);
+      }
+
+      .public-service-card h3 {
+        color: #18324a;
+        font-size: 1.05rem;
+        font-weight: 900;
+        margin-bottom: 10px;
+      }
+
+      .public-service-card p {
+        color: #425466;
+        line-height: 1.55;
+      }
+
+      .public-service-card .form-control {
+        border-radius: 12px;
+      }
+
+      .public-service-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .official-info-card {
+        background: #ffffff;
+        border: 1px solid #d9e1dd;
+        border-radius: 20px;
+        height: 100%;
+        padding: 22px;
+        box-shadow: 0 14px 30px rgba(14, 32, 49, 0.06);
+      }
+
+      .official-info-card h3 {
+        color: #18324a;
+        font-size: 1.08rem;
+        font-weight: 800;
+        margin-bottom: 12px;
+      }
+
+      .official-info-card p,
+      .official-info-card li {
+        color: #425466;
+        line-height: 1.55;
+      }
+
+      .official-info-card a {
+        color: #075985;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      .official-info-card a:hover {
+        text-decoration: underline;
+      }
+
+      .standards-strip {
+        border-top: 1px solid #d9e1dd;
+        padding: 0 30px 30px;
+      }
+
+      .standards-strip-inner {
+        align-items: center;
+        background: #f7faf9;
+        border: 1px solid #d9e1dd;
+        border-left: 6px solid #2f5f53;
+        border-radius: 14px;
+        display: flex;
+        gap: 18px;
+        justify-content: space-between;
+        padding: 18px 20px;
+      }
+
+      .standards-strip h3 {
+        color: #18324a;
+        font-size: 1.05rem;
+        font-weight: 800;
+        margin: 0 0 4px;
+      }
+
+      .standards-strip p {
+        color: #425466;
+        margin: 0;
+      }
+
+      .standards-badge-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+      }
+
+      .standards-badge-list span {
+        background: #ffffff;
+        border: 1px solid #cbd8d4;
+        border-radius: 999px;
+        color: #18324a;
+        font-size: 0.8rem;
+        font-weight: 800;
+        padding: 6px 10px;
+        white-space: nowrap;
+      }
+
+      @media (max-width: 768px) {
         .portal-header h1 {
-            font-size: 2.5rem;
-            font-weight: 800;
-            margin-bottom: 10px;
-            letter-spacing: -0.02em;
-        }
-
-        .portal-header p {
-            font-size: 1.2rem;
-            opacity: 0.9;
-            margin: 0;
+          font-size: 2rem;
         }
 
         .portal-grid {
-            padding: 40px 30px;
+          padding: 20px 15px;
         }
 
         .portal-option {
-            background: white;
-            border-radius: 20px;
-            padding: 30px 25px;
-            text-align: center;
-            transition: all 0.3s ease;
-            border: 1px solid #d9e1dd;
-            cursor: pointer;
-            text-decoration: none;
-            color: inherit;
-            display: block;
-            height: 100%;
-        }
-
-        .portal-option:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 20px 36px rgba(14, 32, 49, 0.10);
-            border-color: #2f5f53;
-        }
-
-        .portal-icon {
-            font-size: 3rem;
-            margin-bottom: 20px;
-            display: block;
-        }
-
-        .nursing-portal .portal-icon { color: #2f5f53; }
-        .board-portal .portal-icon { color: #6b4e16; }
-        .medical-portal .portal-icon { color: #18324a; }
-        .student-portal .portal-icon { color: #ab7b2d; }
-        .staff-portal .portal-icon { color: #4a5d6d; }
-
-        .portal-title {
-            font-size: 1.4rem;
-            font-weight: 600;
-            margin-bottom: 10px;
-            color: #18324a;
-        }
-
-        .portal-description {
-            color: #677883;
-            font-size: 0.95rem;
-            line-height: 1.5;
-        }
-
-        .login-section {
-            background: rgba(24, 50, 74, 0.03);
-            border-radius: 0 0 30px 30px;
-            padding: 30px;
-            text-align: center;
-        }
-
-        .login-section h3 {
-            color: #18324a;
-            margin-bottom: 20px;
-            font-weight: 800;
-        }
-
-        .btn-portal {
-            background: linear-gradient(135deg, #18324a 0%, #2f5f53 100%);
-            border: none;
-            border-radius: 14px;
-            padding: 12px 30px;
-            font-weight: 700;
-            color: white;
-            text-decoration: none;
-            display: inline-block;
-            transition: all 0.3s ease;
-        }
-
-        .btn-portal:hover {
-            background: linear-gradient(135deg, #102538 0%, #294f46 100%);
-            transform: translateY(-2px);
-            box-shadow: 0 14px 26px rgba(24, 50, 74, 0.16);
-            color: white;
-        }
-
-        .auth-links {
-            margin-top: 20px;
-        }
-
-        .auth-links a {
-            color: #667eea;
-            text-decoration: none;
-            margin: 0 10px;
-            font-weight: 500;
-        }
-
-        .auth-links a.btn-portal,
-        .auth-links a.btn-portal:visited,
-        .auth-links a.btn-portal:hover,
-        .auth-links a.btn-portal:focus,
-        .auth-links a.btn-portal:active {
-            color: #ffffff !important;
-            -webkit-text-fill-color: #ffffff !important;
-            font-weight: 800;
-            text-shadow: 0 1px 1px rgba(0, 0, 0, 0.24);
-        }
-
-        .auth-links a:hover {
-            text-decoration: underline;
-        }
-
-        .official-info-section {
-            border-top: 1px solid #d9e1dd;
-            padding: 0 30px 34px;
-        }
-
-        .public-services-section {
-            border-top: 1px solid #d9e1dd;
-            padding: 0 30px 34px;
-        }
-
-        .nursing-profile-section {
-            border-top: 1px solid #d9e1dd;
-            padding: 0 30px 34px;
-        }
-
-        .nursing-profile-card {
-            align-items: center;
-            background: #ffffff;
-            border: 1px solid #d9e1dd;
-            border-left: 6px solid #2f5f53;
-            border-radius: 20px;
-            box-shadow: 0 14px 30px rgba(14, 32, 49, 0.06);
-            display: grid;
-            gap: 18px;
-            grid-template-columns: minmax(0, 1fr) auto;
-            padding: 22px;
-        }
-
-        .nursing-profile-card h2 {
-            color: #18324a;
-            font-size: 1.32rem;
-            font-weight: 900;
-            margin-bottom: 8px;
-        }
-
-        .nursing-profile-card p {
-            color: #425466;
-            line-height: 1.55;
-            margin-bottom: 0;
-        }
-
-        .nursing-profile-card .profile-pill-list {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-top: 14px;
-        }
-
-        .nursing-profile-card .profile-pill-list span {
-            background: #eef6f3;
-            border: 1px solid #cbd8d4;
-            border-radius: 999px;
-            color: #17443b;
-            font-size: .8rem;
-            font-weight: 800;
-            padding: 6px 10px;
-        }
-
-        .public-services-heading {
-            color: #18324a;
-            font-size: 1.28rem;
-            font-weight: 900;
-            margin-bottom: 8px;
-        }
-
-        .public-services-copy {
-            color: #425466;
-            margin-bottom: 18px;
-        }
-
-        .public-service-card {
-            background: #ffffff;
-            border: 1px solid #d9e1dd;
-            border-radius: 20px;
-            height: 100%;
-            padding: 22px;
-            box-shadow: 0 14px 30px rgba(14, 32, 49, 0.06);
-        }
-
-        .public-service-card h3 {
-            color: #18324a;
-            font-size: 1.05rem;
-            font-weight: 900;
-            margin-bottom: 10px;
-        }
-
-        .public-service-card p {
-            color: #425466;
-            line-height: 1.55;
-        }
-
-        .public-service-card .form-control {
-            border-radius: 12px;
-        }
-
-        .public-service-actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-        }
-
-        .official-info-card {
-            background: #ffffff;
-            border: 1px solid #d9e1dd;
-            border-radius: 20px;
-            height: 100%;
-            padding: 22px;
-            box-shadow: 0 14px 30px rgba(14, 32, 49, 0.06);
-        }
-
-        .official-info-card h3 {
-            color: #18324a;
-            font-size: 1.08rem;
-            font-weight: 800;
-            margin-bottom: 12px;
-        }
-
-        .official-info-card p,
-        .official-info-card li {
-            color: #425466;
-            line-height: 1.55;
-        }
-
-        .official-info-card a {
-            color: #075985;
-            font-weight: 700;
-            text-decoration: none;
-        }
-
-        .official-info-card a:hover {
-            text-decoration: underline;
-        }
-
-        .standards-strip {
-            border-top: 1px solid #d9e1dd;
-            padding: 0 30px 30px;
+          margin-bottom: 20px;
         }
 
         .standards-strip-inner {
-            align-items: center;
-            background: #f7faf9;
-            border: 1px solid #d9e1dd;
-            border-left: 6px solid #2f5f53;
-            border-radius: 14px;
-            display: flex;
-            gap: 18px;
-            justify-content: space-between;
-            padding: 18px 20px;
-        }
-
-        .standards-strip h3 {
-            color: #18324a;
-            font-size: 1.05rem;
-            font-weight: 800;
-            margin: 0 0 4px;
-        }
-
-        .standards-strip p {
-            color: #425466;
-            margin: 0;
+          align-items: flex-start;
+          flex-direction: column;
         }
 
         .standards-badge-list {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            justify-content: flex-end;
+          justify-content: flex-start;
         }
 
-        .standards-badge-list span {
-            background: #ffffff;
-            border: 1px solid #cbd8d4;
-            border-radius: 999px;
-            color: #18324a;
-            font-size: .8rem;
-            font-weight: 800;
-            padding: 6px 10px;
-            white-space: nowrap;
+        .nursing-profile-card {
+          grid-template-columns: 1fr;
         }
-
-        @media (max-width: 768px) {
-            .portal-header h1 {
-                font-size: 2rem;
-            }
-
-            .portal-grid {
-                padding: 20px 15px;
-            }
-
-            .portal-option {
-                margin-bottom: 20px;
-            }
-
-            .standards-strip-inner {
-                align-items: flex-start;
-                flex-direction: column;
-            }
-
-            .standards-badge-list {
-                justify-content: flex-start;
-            }
-
-            .nursing-profile-card {
-                grid-template-columns: 1fr;
-            }
-        }
+      }
     </style>
-    <link rel="stylesheet" href="{% static 'css/government-enterprise.css' %}?v=20260708-dashboard-links-1">
-    <link rel="stylesheet" href="{% static 'css/platform-identity.css' %}?v=20260804-platform-identity-8">
-</head>
-<body class="platform-theme agency-platform">
+    <link
+      rel="stylesheet"
+      href="{% static 'css/government-enterprise.css' %}?v=20260708-dashboard-links-1"
+    />
+    <link
+      rel="stylesheet"
+      href="{% static 'css/platform-identity.css' %}?v=20260804-platform-identity-8"
+    />
+    {% include 'desktop/_metadata.html' %}
+  </head>
+  <body class="platform-theme agency-platform">
+    {% include 'includes/uat_notice.html' %}
     {% include 'includes/page_section_navigation.html' %}
     <div class="portal-container">
-        <div class="container">
-            <div class="portal-card">
-                <!-- Header -->
-                <div class="portal-header">
-                    <div class="mb-4">
-                        <img src="{% static 'img/NDOH_LOGO.png' %}" alt="NDOH Logo"
-                             onerror="this.style.display='none'"
-                             style="max-height: 96px; width: auto; object-fit: contain; margin-bottom: 8px;">
-                    </div>
-                    <h1>PNG Medical Board &amp; Nursing Council Regulatory Agencies.</h1>
-                    <p>National Department of Health - Professional Registration & Licensing System</p>
-                </div>
-
-                <!-- Portal Selection Grid -->
-                <div class="portal-grid">
-                    <div class="row">
-                        <!-- Nursing Council Portal -->
-                        <div class="col-lg-4 col-md-6 mb-4">
-                            <a href="{% url 'login' %}?portal=nursing" class="portal-option nursing-portal">
-                                <i class="fas fa-user-nurse portal-icon"></i>
-                                <div class="portal-title">Nursing Council Portal</div>
-                                <div class="portal-description">
-                                    Professional registration, licensing, and renewal for nurses and midwives across Papua New Guinea.
-                                </div>
-                            </a>
-                        </div>
-
-                        {% if not user.is_authenticated or can_access_nursing_board_portal %}
-                        <!-- Nursing Council Board Portal -->
-                        <div class="col-lg-4 col-md-6 mb-4">
-                            <a href="{% if user.is_authenticated %}{% url 'board_nursing_dashboard' %}{% else %}{% url 'board_login' %}{% endif %}" class="portal-option board-portal">
-                                <i class="fas fa-landmark portal-icon"></i>
-                                <div class="portal-title">{% if user.is_authenticated %}Nursing Council Board Portal{% else %}Nursing Council Board Sign In{% endif %}</div>
-                                <div class="portal-description">
-                                    Secure board governance workspace for meetings, board papers, conflicts, decisions, minutes, and governance actions.
-                                </div>
-                            </a>
-                        </div>
-                        {% endif %}
-
-                        <!-- Medical Board Portal -->
-                        <div class="col-lg-4 col-md-6 mb-4">
-                            <a href="{% url 'login' %}?portal=medical" class="portal-option medical-portal">
-                                <i class="fas fa-user-md portal-icon"></i>
-                                <div class="portal-title">Medical Board Portal</div>
-                                <div class="portal-description">
-                                    Medical practitioner registration, specialist licensing, and professional oversight.
-                                </div>
-                            </a>
-                        </div>
-
-                        <!-- Graduand Portal -->
-                        <div class="col-lg-4 col-md-6 mb-4">
-                            <a href="{% url 'login' %}?portal=graduand" class="portal-option student-portal">
-                                <i class="fas fa-graduation-cap portal-icon"></i>
-                                <div class="portal-title">Graduand Portal</div>
-                                <div class="portal-description">
-                                    Health science graduands can track their progress, submit applications, and access resources.
-                                </div>
-                            </a>
-                        </div>
-
-                        <!-- Medical Staff Portal -->
-                        <div class="col-lg-4 col-md-6 mb-4">
-                            <a href="{% url 'login' %}?portal=staff" class="portal-option staff-portal">
-                                <i class="fas fa-users portal-icon"></i>
-                                <div class="portal-title">Medical Staff Portal</div>
-                                <div class="portal-description">
-                                    Community Health Workers, allied health professionals, and support staff registration.
-                                </div>
-                            </a>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="nursing-profile-section">
-                    <div class="nursing-profile-card">
-                        <div>
-                            <h2><i class="fas fa-landmark mr-2"></i>PNG Nursing Council Regulatory Profile</h2>
-                            <p>Public overview of the Nursing Council mandate, registration and licensing functions, standards, accreditation, complaints management, discipline, policy advice, partnerships, and public-protection responsibilities.</p>
-                            <div class="profile-pill-list" aria-label="Nursing Council profile areas">
-                                <span>Legislative Mandate</span>
-                                <span>Key Functions</span>
-                                <span>Public Protection</span>
-                                <span>Professional Standards</span>
-                            </div>
-                        </div>
-                        <div>
-                            <a href="{% url 'nursing_council_public_profile' %}" class="btn btn-success">
-                                <i class="fas fa-arrow-right mr-1"></i> View Nursing Council Profile
-                            </a>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="public-services-section">
-                    <div class="mb-3">
-                        <h2 class="public-services-heading">Public Verification and Maps</h2>
-                        <p class="public-services-copy">These services are available from the home page without registrar access. Use them to verify public register details and view mapped institutions, schools, and facilities.</p>
-                    </div>
-                    <div class="row">
-                        <div class="col-lg-4 mb-3 mb-lg-0">
-                            <div class="public-service-card">
-                                <h3><i class="fas fa-search mr-2"></i>Nursing Register Verification</h3>
-                                <p>Search public-safe Nursing Council register details by name, registration number, or practitioner number.</p>
-                                <form method="get" action="{% url 'public_nursing_register_search_root' %}">
-                                    <div class="input-group">
-                                        <input type="text" name="q" class="form-control" placeholder="Name or registration number">
-                                        <button class="btn btn-primary" type="submit">Search</button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                        <div class="col-lg-4 mb-3 mb-lg-0">
-                            <div class="public-service-card">
-                                <h3><i class="fas fa-user-doctor mr-2"></i>Medical Board Verification</h3>
-                                <p>Verify doctors, specialists, and CHWs using public-safe Medical Board register fields.</p>
-                                <form method="get" action="{% url 'public_medical_board_register_search_root' %}">
-                                    <div class="input-group">
-                                        <input type="text" name="q" class="form-control" placeholder="Name, registration, or specialty">
-                                        <button class="btn btn-danger" type="submit">Search</button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                        <div class="col-lg-4">
-                            <div class="public-service-card">
-                                <h3><i class="fas fa-map-location-dot mr-2"></i>Institutions and Facilities Map</h3>
-                                <p>View public map references for Nursing Council and Medical Board schools, institutions, and facilities.</p>
-                                <div class="public-service-actions">
-                                    <a href="{% url 'workforce_map' %}" class="btn btn-outline-primary btn-sm">Open Public Map</a>
-                                    <a href="{% url 'workforce_map' %}?office=nursing" class="btn btn-outline-success btn-sm">Nursing Map</a>
-                                    <a href="{% url 'workforce_map' %}?office=medical" class="btn btn-outline-danger btn-sm">Medical Map</a>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-lg-12 mt-3">
-                            <div class="public-service-card">
-                                <h3><i class="fas fa-circle-question mr-2"></i>Public Help and Forms</h3>
-                                <p>Open registration guidance, FAQs, moderated public questions, and application forms.</p>
-                                <div class="public-service-actions">
-                                    <a href="{% url 'public_faqs' %}" class="btn btn-outline-primary btn-sm">FAQs</a>
-                                    <a href="{% url 'forum_index' %}" class="btn btn-outline-success btn-sm">Forum</a>
-                                    <a href="{% url 'public_nursing_account_register' %}" class="btn btn-outline-success btn-sm">Nursing Signup</a>
-                                    <a href="{% url 'public_medical_board_account_register' %}" class="btn btn-outline-danger btn-sm">Medical Signup</a>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="standards-strip">
-                    <div class="standards-strip-inner">
-                        <div>
-                            <h3><i class="fas fa-landmark mr-2"></i>{{ platform_standards_summary.title }}</h3>
-                            <p>{{ platform_standards_summary.subtitle }}</p>
-                        </div>
-                        <div class="standards-badge-list" aria-label="Platform standards">
-                            {% for badge in platform_standard_badges %}
-                            <span><i class="fas {{ badge.icon }} mr-1"></i>{{ badge.label }}</span>
-                            {% endfor %}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="official-info-section">
-                    <div class="row">
-                        <div class="col-lg-6 mb-3 mb-lg-0">
-                            <div class="official-info-card">
-                                <h3><i class="fas fa-building mr-2"></i>Official NDOH Contact</h3>
-                                <p class="mb-2"><strong>{{ official_ndoh_contact.office_name }}</strong></p>
-                                <p class="mb-2">
-                                    {{ official_ndoh_contact.address_line_1 }}, {{ official_ndoh_contact.address_line_2 }}<br>
-                                    {{ official_ndoh_contact.postal_address }}<br>
-                                    {{ official_ndoh_contact.city }}, {{ official_ndoh_contact.province }}
-                                </p>
-                                <p class="mb-0">
-                                    Phone: <a href="tel:{{ official_ndoh_contact.phone_uri }}">{{ official_ndoh_contact.phone }}</a><br>
-                                    Email: <a href="mailto:{{ official_ndoh_contact.email }}">{{ official_ndoh_contact.email }}</a><br>
-                                    Website: <a href="{{ official_ndoh_contact.website }}" target="_blank" rel="noopener">health.gov.pg</a>
-                                </p>
-                            </div>
-                        </div>
-                        <div class="col-lg-6">
-                            <div class="official-info-card">
-                                <h3><i class="fas fa-clipboard-check mr-2"></i>Nursing Council Guidance Covered</h3>
-                                <p class="mb-2">The online workflows align with official Nursing Council registration guidance, policy, competency, workforce-planning, and education-standard references.</p>
-                                <ul class="mb-2 pl-3">
-                                    {% for reference in official_nursing_council_references %}
-                                    <li>{{ reference }}</li>
-                                    {% endfor %}
-                                </ul>
-                                <a href="{{ official_ndoh_contact.nursing_council_url }}" target="_blank" rel="noopener">View official Nursing Council reference page</a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Authentication Section -->
-                <div class="login-section">
-                    <h3>Access Your Professional Portal</h3>
-                    <p class="text-muted mb-4">Select your portal above and sign in with your professional credentials</p>
-
-                    <div class="auth-links">
-                        <a href="{% url 'login' %}" class="btn-portal">
-                            <i class="fas fa-sign-in-alt mr-2"></i>Sign In
-                        </a>
-                        <span class="text-muted">|</span>
-                        <a href="{% url 'public_nursing_account_register' %}">
-                            <i class="fas fa-user-nurse mr-1"></i>Nursing Sign Up
-                        </a>
-                        <span class="text-muted">|</span>
-                        <a href="{% url 'public_medical_board_account_register' %}">
-                            <i class="fas fa-user-doctor mr-1"></i>Medical Sign Up
-                        </a>
-                        <span class="text-muted">|</span>
-                        <a href="{% url 'public_nursing_register_search_root' %}">
-                            <i class="fas fa-search mr-1"></i>Verify Nursing
-                        </a>
-                        <span class="text-muted">|</span>
-                        <a href="{% url 'public_medical_board_register_search_root' %}">
-                            <i class="fas fa-user-doctor mr-1"></i>Verify Medical Board
-                        </a>
-                        <span class="text-muted">|</span>
-                        <a href="{% url 'public_faqs' %}">
-                            <i class="fas fa-circle-question mr-1"></i>FAQs
-                        </a>
-                        <span class="text-muted">|</span>
-                        <a href="{% url 'forum_index' %}">
-                            <i class="fas fa-comments mr-1"></i>Forum
-                        </a>
-                        <span class="text-muted">|</span>
-                        <a href="{% url 'workforce_map' %}">
-                            <i class="fas fa-map-marker-alt mr-1"></i>Map
-                        </a>
-                    </div>
-
-                    <div class="mt-3">
-                        <small class="text-muted">
-                            Need help? Contact the National Department of Health at <a href="mailto:{{ official_ndoh_contact.email }}">{{ official_ndoh_contact.email }}</a>
-                        </small>
-                    </div>
-                </div>
+      <div class="container">
+        <div class="portal-card">
+          <!-- Header -->
+          <div class="portal-header">
+            <div class="mb-4">
+              <img
+                src="{% static 'img/NDOH_LOGO.png' %}"
+                alt="NDOH Logo"
+                onerror="this.style.display = 'none'"
+                style="
+                  max-height: 96px;
+                  width: auto;
+                  object-fit: contain;
+                  margin-bottom: 8px;
+                "
+              />
             </div>
+            <h1>
+              PNG Medical Board &amp; Nursing Council Regulatory Agencies.
+            </h1>
+            <p>
+              National Department of Health - Professional Registration &
+              Licensing System
+            </p>
+          </div>
+
+          <!-- Portal Selection Grid -->
+          <div class="portal-grid">
+            <div class="row">
+              <!-- Nursing Council Portal -->
+              <div class="col-lg-4 col-md-6 mb-4">
+                <a
+                  href="{% url 'nursing_portal_login' %}"
+                  class="portal-option nursing-portal"
+                >
+                  <img
+                    src="{% static 'img/nursing-council-logo.jpeg' %}"
+                    alt="Papua New Guinea Nursing Council logo"
+                    class="portal-logo"
+                  />
+                  <div class="portal-title">Nursing Council Portal</div>
+                  <div class="portal-description">
+                    Professional registration, licensing, and renewal for nurses
+                    and midwives across Papua New Guinea.
+                  </div>
+                </a>
+              </div>
+
+              {% if not user.is_authenticated or can_access_nursing_board_portal %}
+              <!-- Nursing Council Board Portal -->
+              <div class="col-lg-4 col-md-6 mb-4">
+                <a
+                  href="{% if user.is_authenticated %}{% url 'board_nursing_dashboard' %}{% else %}{% url 'board_login' %}{% endif %}"
+                  class="portal-option board-portal"
+                >
+                  <i class="fas fa-landmark portal-icon"></i>
+                  <div class="portal-title">
+                    {% if user.is_authenticated %}Nursing Council Board Portal{% else %}Nursing Council Board Sign In{% endif %}
+                  </div>
+                  <div class="portal-description">
+                    Secure board governance workspace for meetings, board
+                    papers, conflicts, decisions, minutes, and governance
+                    actions.
+                  </div>
+                </a>
+              </div>
+              {% endif %}
+
+              <!-- Medical Board Portal -->
+              <div class="col-lg-4 col-md-6 mb-4">
+                <a
+                  href="{% url 'medical_board_portal_login' %}"
+                  class="portal-option medical-portal"
+                >
+                  <img
+                    src="{% static 'img/medical-board-logo.jpeg' %}"
+                    alt="Papua New Guinea Medical Board logo"
+                    class="portal-logo"
+                  />
+                  <div class="portal-title">Medical Board Portal</div>
+                  <div class="portal-description">
+                    Medical practitioner registration, specialist licensing, and
+                    professional oversight.
+                  </div>
+                </a>
+              </div>
+
+              <!-- Graduand licensing portal -->
+              <div class="col-lg-4 col-md-6 mb-4">
+                <a href="{% url 'graduand_portal_login' %}" class="portal-option student-portal">
+                  <i class="fas fa-graduation-cap portal-icon" aria-hidden="true"></i>
+                  <div class="portal-title">Graduand Portal</div>
+                  <div class="portal-description">Strictly for graduands applying for a provisional licence (NC1) or full licence (NC2).</div>
+                </a>
+              </div>
+
+              <!-- Secure Correspondence Portal -->
+              <div class="col-lg-4 col-md-6 mb-4">
+                <a href="{% url 'correspondence:correspondence_sign_in' %}" class="portal-option correspondence-portal" style="border-top:4px solid #b99246">
+                  <i class="fas fa-envelope-open-text portal-icon" aria-hidden="true"></i>
+                  <div class="portal-title">Secure Correspondence</div>
+                  <div class="portal-description">Dedicated registry and secure inbox for departmental notes, restricted briefings, approvals and receipt tracking.</div>
+                </a>
+              </div>
+
+              <!-- Nursing Council Staff Sign In -->
+              <div class="col-lg-4 col-md-6 mb-4">
+                <a
+                  href="{% url 'nursing_staff_login' %}"
+                  class="portal-option nursing-staff-portal"
+                >
+                  <img
+                    src="{% static 'img/nursing-council-logo.jpeg' %}"
+                    alt="Papua New Guinea Nursing Council logo"
+                    class="portal-logo"
+                  />
+                  <div class="portal-title">Nursing Council Staff Sign In</div>
+                  <div class="portal-description">
+                    Secure access for authorised Nursing Council Registrar,
+                    Admin, and Reviewer accounts.
+                  </div>
+                </a>
+              </div>
+
+              <!-- Medical Board Staff Sign In -->
+              <div class="col-lg-4 col-md-6 mb-4">
+                <a
+                  href="{% url 'medical_board_staff_login' %}"
+                  class="portal-option medical-staff-portal"
+                >
+                  <img
+                    src="{% static 'img/medical-board-logo.jpeg' %}"
+                    alt="Papua New Guinea Medical Board logo"
+                    class="portal-logo"
+                  />
+                  <div class="portal-title">Medical Board Staff Sign In</div>
+                  <div class="portal-description">
+                    Secure access for authorised Medical Board Registrar, Admin,
+                    and Reviewer accounts.
+                  </div>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <div class="nursing-profile-section">
+            <div class="nursing-profile-card">
+              <div>
+                <h2><i class="fas fa-landmark mr-2"></i>PNG Nursing Council Regulatory Profile</h2>
+                <p>
+                  Public overview of the Nursing Council mandate, registration
+                  and licensing functions, standards, accreditation, complaints
+                  management, discipline, policy advice, partnerships, and
+                  public-protection responsibilities.
+                </p>
+                <div
+                  class="profile-pill-list"
+                  aria-label="Nursing Council profile areas"
+                >
+                  <span>Legislative Mandate</span>
+                  <span>Key Functions</span>
+                  <span>Public Protection</span>
+                  <span>Professional Standards</span>
+                </div>
+              </div>
+              <div>
+                <a
+                  href="{% url 'nursing_council_public_profile' %}"
+                  class="btn btn-success"
+                >
+                  <i class="fas fa-arrow-right mr-1"></i> View Nursing Council
+                  Profile
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <div class="public-services-section">
+            <div class="mb-3">
+              <h2 class="public-services-heading">
+                Public Verification and Maps
+              </h2>
+              <p class="public-services-copy">
+                These services are available from the home page without
+                registrar access. Use them to verify public register details and
+                view mapped institutions, schools, and facilities.
+              </p>
+            </div>
+            <div class="row">
+              <div class="col-lg-4 mb-3 mb-lg-0">
+                <div class="public-service-card">
+                  <h3>
+                    <i class="fas fa-search mr-2"></i>Nursing Register
+                    Verification
+                  </h3>
+                  <p>
+                    Search public-safe Nursing Council register details by name,
+                    registration number, or practitioner number.
+                  </p>
+                  <form
+                    method="get"
+                    action="{% url 'public_nursing_register_search_root' %}"
+                  >
+                    <div class="input-group">
+                      <input
+                        type="text"
+                        name="q"
+                        class="form-control"
+                        placeholder="Name or registration number"
+                      />
+                      <button class="btn btn-primary" type="submit">
+                        Search
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+              <div class="col-lg-4 mb-3 mb-lg-0">
+                <div class="public-service-card">
+                  <h3>
+                    <i class="fas fa-user-doctor mr-2"></i>Medical Board
+                    Verification
+                  </h3>
+                  <p>
+                    Verify doctors, specialists, and CHWs using public-safe
+                    Medical Board register fields.
+                  </p>
+                  <form
+                    method="get"
+                    action="{% url 'public_medical_board_register_search_root' %}"
+                  >
+                    <div class="input-group">
+                      <input
+                        type="text"
+                        name="q"
+                        class="form-control"
+                        placeholder="Name, registration, or specialty"
+                      />
+                      <button class="btn btn-danger" type="submit">
+                        Search
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+              <div class="col-lg-4">
+                <div class="public-service-card">
+                  <h3>
+                    <i class="fas fa-map-location-dot mr-2"></i>Institutions and
+                    Facilities Map
+                  </h3>
+                  <p>
+                    View public map references for Nursing Council and Medical
+                    Board schools, institutions, and facilities.
+                  </p>
+                  <div class="public-service-actions">
+                    <a
+                      href="{% url 'workforce_map' %}"
+                      class="btn btn-outline-primary btn-sm"
+                      >Open Public Map</a
+                    >
+                    <a
+                      href="{% url 'workforce_map' %}?office=nursing"
+                      class="btn btn-outline-success btn-sm"
+                      >Nursing Map</a
+                    >
+                    <a
+                      href="{% url 'workforce_map' %}?office=medical"
+                      class="btn btn-outline-danger btn-sm"
+                      >Medical Map</a
+                    >
+                  </div>
+                </div>
+              </div>
+              <div class="col-lg-12 mt-3">
+                <div class="public-service-card">
+                  <h3>
+                    <i class="fas fa-circle-question mr-2"></i>Public Help and
+                    Forms
+                  </h3>
+                  <p>
+                    Open registration guidance, FAQs, moderated public
+                    questions, and application forms.
+                  </p>
+                  <div class="public-service-actions">
+                    <a
+                      href="{% url 'public_faqs' %}"
+                      class="btn btn-outline-primary btn-sm"
+                      >FAQs</a
+                    >
+                    <a
+                      href="{% url 'forum_index' %}"
+                      class="btn btn-outline-success btn-sm"
+                      >Forum</a
+                    >
+                    <a
+                      href="{% url 'public_nursing_account_register' %}"
+                      class="btn btn-outline-success btn-sm"
+                      >Nursing Signup</a
+                    >
+                    <a
+                      href="{% url 'public_medical_board_account_register' %}"
+                      class="btn btn-outline-danger btn-sm"
+                      >Medical Signup</a
+                    >
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="standards-strip">
+            <div class="standards-strip-inner">
+              <div>
+                <h3><i class="fas fa-landmark mr-2"></i>{{ platform_standards_summary.title }}</h3>
+                <p>{{ platform_standards_summary.subtitle }}</p>
+              </div>
+              <div class="standards-badge-list" aria-label="Platform standards">
+                {% for badge in platform_standard_badges %}
+                <span><i class="fas {{ badge.icon }} mr-1"></i>{{ badge.label }}</span>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+
+          <div class="official-info-section">
+            <div class="row">
+              <div class="col-lg-6 mb-3 mb-lg-0">
+                <div class="official-info-card">
+                  <h3>
+                    <i class="fas fa-building mr-2"></i>Official NDOH Contact
+                  </h3>
+                  <p class="mb-2">
+                    <strong>{{ official_ndoh_contact.office_name }}</strong>
+                  </p>
+                  <p class="mb-2">
+                    {{ official_ndoh_contact.address_line_1 }}, {{ official_ndoh_contact.address_line_2 }}<br />
+                    {{ official_ndoh_contact.postal_address }}<br />
+                    {{ official_ndoh_contact.city }}, {{ official_ndoh_contact.province }}
+                  </p>
+                  <p class="mb-0">
+                    Phone:
+                    <a href="tel:{{ official_ndoh_contact.phone_uri }}"
+                      >{{ official_ndoh_contact.phone }}</a
+                    ><br />
+                    Email:
+                    <a href="mailto:{{ official_ndoh_contact.email }}"
+                      >{{ official_ndoh_contact.email }}</a
+                    ><br />
+                    Website:
+                    <a
+                      href="{{ official_ndoh_contact.website }}"
+                      target="_blank"
+                      rel="noopener"
+                      >health.gov.pg</a
+                    >
+                  </p>
+                </div>
+              </div>
+              <div class="col-lg-6">
+                <div class="official-info-card">
+                  <h3>
+                    <i class="fas fa-clipboard-check mr-2"></i>Nursing Council
+                    Guidance Covered
+                  </h3>
+                  <p class="mb-2">
+                    The online workflows align with official Nursing Council
+                    registration guidance, policy, competency,
+                    workforce-planning, and education-standard references.
+                  </p>
+                  <ul class="mb-2 pl-3">
+                    {% for reference in official_nursing_council_references %}
+                    <li>{{ reference }}</li>
+                    {% endfor %}
+                  </ul>
+                  <a
+                    href="{{ official_ndoh_contact.nursing_council_url }}"
+                    target="_blank"
+                    rel="noopener"
+                    >View official Nursing Council reference page</a
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Authentication Section -->
+          <div class="login-section">
+            <h3>Access Your Professional Portal</h3>
+            <p class="text-muted mb-4">
+              Select your portal above and sign in with your professional
+              credentials
+            </p>
+
+            <div class="auth-links">
+              <a href="{% url 'login' %}" class="btn-portal">
+                <i class="fas fa-sign-in-alt mr-2"></i>Sign In
+              </a>
+              <span class="text-muted">|</span>
+              <a href="{% url 'public_nursing_account_register' %}">
+                <i class="fas fa-user-nurse mr-1"></i>Nursing Sign Up
+              </a>
+              <span class="text-muted">|</span>
+              <a href="{% url 'public_medical_board_account_register' %}">
+                <i class="fas fa-user-doctor mr-1"></i>Medical Sign Up
+              </a>
+              <span class="text-muted">|</span>
+              <a href="{% url 'public_nursing_register_search_root' %}">
+                <i class="fas fa-search mr-1"></i>Verify Nursing
+              </a>
+              <span class="text-muted">|</span>
+              <a href="{% url 'public_medical_board_register_search_root' %}">
+                <i class="fas fa-user-doctor mr-1"></i>Verify Medical Board
+              </a>
+              <span class="text-muted">|</span>
+              <a href="{% url 'public_faqs' %}">
+                <i class="fas fa-circle-question mr-1"></i>FAQs
+              </a>
+              <span class="text-muted">|</span>
+              <a href="{% url 'forum_index' %}">
+                <i class="fas fa-comments mr-1"></i>Forum
+              </a>
+              <span class="text-muted">|</span>
+              <a href="{% url 'workforce_map' %}">
+                <i class="fas fa-map-marker-alt mr-1"></i>Map
+              </a>
+            </div>
+
+            <div class="mt-3">
+              <small class="text-muted">
+                Need help? Contact the National Department of Health at
+                <a href="mailto:{{ official_ndoh_contact.email }}"
+                  >{{ official_ndoh_contact.email }}</a
+                >
+              </small>
+            </div>
+          </div>
         </div>
+      </div>
     </div>
 
     <script src="{% static 'vendor/jquery/jquery.min.js' %}"></script>
-    <script>window.jQuery || window.ndohLoadScript(window.ndohAssets.jqueryJs, function(){ return !!window.jQuery; }, 'ndoh-jquery-cdn');</script>
+    <script>
+      window.jQuery ||
+        window.ndohLoadScript(
+          window.ndohAssets.jqueryJs,
+          function () {
+            return !!window.jQuery;
+          },
+          "ndoh-jquery-cdn",
+        );
+    </script>
     <script src="{% static 'vendor/bootstrap/js/bootstrap.bundle.min.js' %}"></script>
-    <script>window.bootstrap || window.ndohLoadScript(window.ndohAssets.bootstrapJs, function(){ return !!window.bootstrap; }, 'ndoh-bootstrap-cdn-js');</script>
+    <script>
+      window.bootstrap ||
+        window.ndohLoadScript(
+          window.ndohAssets.bootstrapJs,
+          function () {
+            return !!window.bootstrap;
+          },
+          "ndoh-bootstrap-cdn-js",
+        );
+    </script>
     <script src="{% static 'vendor/adminlte/js/adminlte.min.js' %}"></script>
-    <script>window.adminlte || window.ndohLoadScript(window.ndohAssets.adminlteJs, function(){ return !!window.adminlte; }, 'ndoh-adminlte-cdn-js');</script>
+    <script>
+      window.adminlte ||
+        window.ndohLoadScript(
+          window.ndohAssets.adminlteJs,
+          function () {
+            return !!window.adminlte;
+          },
+          "ndoh-adminlte-cdn-js",
+        );
+    </script>
     <script src="{% static 'js/page-section-navigation.js' %}?v=20260708-dashboard-links-1"></script>
+    <div class="container py-3">{% include 'desktop/_actions.html' %}</div>
+    <script src="{% static 'js/desktop-launch.js' %}?v=20261110-1" defer></script>
+  <script src="{% static 'js/lan-continuity.js' %}" defer></script>
 </body>
 </html>

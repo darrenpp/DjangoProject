@@ -6,9 +6,11 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
+from apps.documents.forms import DocumentUploadForm
 from apps.documents.models import Document, DocumentAuditEvent, DocumentFolder, DocumentVersion
 from apps.ocr.models import OCRDocument
 from apps.ocr.forms import OCRImportForm
+from apps.workforce.models import Application
 
 
 def make_text_file(name="sample.txt", content=b"sample repository content"):
@@ -187,6 +189,43 @@ class RepositorySearchTests(TestCase):
         self.assertEqual(document.versions.count(), 2)
         self.assertEqual(document.current_version.version_number, 2)
 
+    def test_medical_repository_upload_excludes_nursing_linked_record_choices(self):
+        form = DocumentUploadForm(visible_scopes=["general", "medical"])
+
+        related_values = {value for value, _label in form.fields["related_model"].choices}
+        self.assertIn("workforce.application", related_values)
+        self.assertIn("workforce.medicaldoctor", related_values)
+        self.assertIn("workforce.communityhealthworker", related_values)
+        self.assertNotIn("workforce.nursingprofessional", related_values)
+        self.assertNotIn("workforce.midwife", related_values)
+        self.assertNotIn("workforce.nurseaide", related_values)
+
+    def test_linked_evidence_must_use_same_office_scope_as_record(self):
+        application = Application.objects.create(
+            form_code="MD1",
+            form_title="Medical Board Initial Registration",
+            pathway="medical_board",
+        )
+        form = DocumentUploadForm(
+            data={
+                "office_scope": "general",
+                "folder": "",
+                "title": "Medical application evidence",
+                "description": "",
+                "status": "active",
+                "metadata_text": "",
+                "retention_years": "",
+                "related_model": "workforce.application",
+                "related_object_id": str(application.pk),
+                "version_notes": "",
+            },
+            files={"file": make_text_file("medical-evidence.txt", b"medical")},
+            visible_scopes=["general", "medical"],
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("same regulatory body scope", str(form.errors))
+
 
 class OCRIntegrationTests(TestCase):
     def test_ocr_form_accepts_receipt_image_uploads(self):
@@ -293,7 +332,7 @@ class OCRIntegrationTests(TestCase):
             role="admin",
         )
 
-        def fail_processing(ocr_document, *, raise_errors=True):
+        def fail_processing(ocr_document, *, raise_errors=True, trusted_regulatory_body=""):
             ocr_document.processing_status = "failed"
             ocr_document.processing_error = "EasyOCR is not installed for this Python runtime."
             ocr_document.save(update_fields=["processing_status", "processing_error"])
@@ -332,7 +371,7 @@ class OCRIntegrationTests(TestCase):
             role="admin",
         )
 
-        def complete_processing(ocr_document, *, raise_errors=True):
+        def complete_processing(ocr_document, *, raise_errors=True, trusted_regulatory_body=""):
             ocr_document.extracted_text = "Official Receipt No OR-7788 Registration No RN-1234 ATP No ATP-9922"
             ocr_document.extracted_metadata = {
                 "official_receipt_numbers": ["OR-7788"],

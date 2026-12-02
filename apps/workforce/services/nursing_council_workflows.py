@@ -38,6 +38,8 @@ from apps.workforce.models import (
     SupervisorAssignment,
 )
 from apps.workforce.services.data_quality import quality_approved_import_records
+from apps.workforce.services.identity_assurance import identity_assurance_errors
+from apps.workforce.services.nursing_identifiers import ensure_full_licence_identifiers
 
 
 NURSING_COUNCIL_CODE = "PNG_NURSING_COUNCIL"
@@ -754,6 +756,9 @@ def review_checklist_item(item, *, status, actor=None, request=None, rejection_r
 
 @transaction.atomic
 def approve_nursing_application(application, *, actor=None, request=None, enforce_validation=True):
+    from .medical_case_workflow import pathway
+    if pathway(application):
+        return {"approved": False, "errors": ["Use the Medical Board case workflow for this decision."], "warnings": []}
     if not is_nursing_council_application(application):
         return _approve_basic_application(application, actor=actor, request=request)
 
@@ -807,6 +812,9 @@ def approve_nursing_application(application, *, actor=None, request=None, enforc
 
 @transaction.atomic
 def reject_nursing_application(application, *, actor=None, request=None, reason=""):
+    from .medical_case_workflow import pathway
+    if pathway(application):
+        raise ValueError("Use the authorised Medical Board case decision workflow.")
     old_status = application.status
     application.status = "rejected"
     application.reviewed_by = actor
@@ -1094,6 +1102,10 @@ def build_public_form_guide():
         ]
         if not guide[pathway_label]:
             guide[pathway_label] = [(pathway.primary_form_code, pathway.pathway_name)]
+        if pathway.pathway_code == "PNG_FULL_REG":
+            guide[pathway_label] = [(code, title) for code, title in guide[pathway_label] if code != "NC2C"]
+            guide[pathway_label].append(("NC2C", "Full Nursing Registration Checklist (Revised 2026)"))
+
     nc9 = DynamicFormDefinition.objects.filter(
         regulatory_body__code=NURSING_COUNCIL_CODE,
         form_code="NC9",
@@ -1181,7 +1193,10 @@ def _apply_licence_lifecycle(application, *, actor=None, request=None):
         return None
 
     professional = application.professional
+    assigned_identifiers = {}
     if professional and pathway.creates_licence_type != "deceased_status_update":
+        if pathway.creates_licence_type in {"full_registration", "specialist_recognition", "double_major"}:
+            assigned_identifiers = ensure_full_licence_identifiers(application)
         if hasattr(professional, "date_issued"):
             professional.date_issued = application.approved_date
         if hasattr(professional, "license_expiry_date"):
@@ -1191,7 +1206,13 @@ def _apply_licence_lifecycle(application, *, actor=None, request=None):
 
     if pathway.creates_licence_type in {"provisional", "full_registration", "renewal", "temporary", "specialist_recognition", "double_major"}:
         record = _record_licence_event(application, pathway)
-        audit_action("LICENCE_CREATED" if pathway.creates_licence_type != "renewal" else "LICENCE_RENEWED", application, actor=actor, request=request, new_values={"record_id": record.pk if record else None, "licence_type": pathway.creates_licence_type})
+        audit_values = {
+            "record_id": record.pk if record else None,
+            "licence_type": pathway.creates_licence_type,
+        }
+        if assigned_identifiers:
+            audit_values["assigned_identifiers"] = assigned_identifiers
+        audit_action("LICENCE_CREATED" if pathway.creates_licence_type != "renewal" else "LICENCE_RENEWED", application, actor=actor, request=request, new_values=audit_values)
         return record
     return None
 
@@ -1393,6 +1414,8 @@ class NursingCouncilValidationService:
             errors.extend(self._payment_errors())
             errors.extend(self._competency_errors())
             errors.extend(self._declaration_errors())
+            if self.application.form_code in {"NC2", "NC5", "NC6", "NC7", "NC10", "NC11"}:
+                errors.extend(identity_assurance_errors(self.application))
         if self.application.form_code == "NC3":
             errors.extend(self._renewal_employment_errors())
 

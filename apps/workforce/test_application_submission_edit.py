@@ -57,7 +57,7 @@ class ApplicationSubmissionEditTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Edit submitted NC2 form")
         self.assertContains(response, "Part A: Personal Details")
-        self.assertContains(response, "Part F: Payment Details")
+        self.assertContains(response, "Part E: Payment Details")
 
         response = self.client.post(
             edit_url,

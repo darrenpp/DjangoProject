@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}{{ history_title }}{% endblock %}
+{% block page_title %}{{ history_title }}{% endblock %}
+
+{% block content %}
+<section class="card card-outline card-primary shadow-sm mb-4">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center">
+        <div>
+            <h1 class="h4 mb-1">{{ conversation.title|default:history_title }}</h1>
+            <p class="text-muted mb-0">
+                {{ assistant_kind_label }} &middot; {{ conversation.get_scope_display }} &middot; Updated {{ conversation.updated_at|date:"d M Y H:i" }}
+            </p>
+        </div>
+        <a href="{{ back_url }}" class="btn btn-outline-secondary btn-sm">
+            <i class="fas fa-arrow-left mr-1"></i> Back to History
+        </a>
+    </div>
+</section>
+
+<section class="card card-outline card-info shadow-sm">
+    <div class="card-body">
+        {% for message in messages %}
+        <article class="border rounded p-3 mb-3 {% if message.role == 'user' %}bg-light{% endif %}">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                <strong>{% if message.role == 'assistant' %}Assistant{% elif message.role == 'user' %}You{% else %}System{% endif %}</strong>
+                <span class="small text-muted">{{ message.created_at|date:"d M Y H:i" }}</span>
+            </div>
+            <p class="mb-2">{{ message.content|linebreaksbr }}</p>
+            {% if message.role == "assistant" and message.payload.bullets %}
+            <ul class="mb-2">
+                {% for bullet in message.payload.bullets %}
+                <li>{{ bullet }}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+            {% if message.sources %}
+            <div class="small text-muted font-weight-bold mb-1">Sources</div>
+            <div class="d-flex flex-wrap">
+                {% for source in message.sources %}
+                    {% if source.url %}
+                    <a href="{{ source.url }}" class="btn btn-sm btn-outline-primary mr-2 mb-2">{{ source.label }}</a>
+                    {% else %}
+                    <span class="badge badge-light border mr-2 mb-2">{{ source.label }}</span>
+                    {% endif %}
+                {% endfor %}
+            </div>
+            {% endif %}
+        </article>
+        {% empty %}
+        <div class="text-center py-5 text-muted">No messages are saved for this conversation.</div>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}

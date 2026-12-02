@@ -48,6 +48,9 @@
 
 {% block content %}
 <div class="review-centre-hero mb-4">
+    {% if can_access_nursing_council_portal %}
+    <div class="mb-3"><a class="btn btn-light" href="{% url 'nursing_screening_register' %}?quality=core">Nursing screening data checks</a> <a class="btn btn-light" href="{% url 'nursing_screening_register' %}?quality=follow_up">Screening follow-up comments</a></div>
+    {% endif %}
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
         <div>
             <p class="text-uppercase mb-1" style="letter-spacing:.08em;">Registrar and reviewer workload</p>
@@ -79,6 +82,8 @@
     </form>
 </div>
 
+{% include "dashboard/_scoped_kpis.html" %}
+
 <div class="row">
     {% for card in review_cards %}
     <div class="col-xl-4 col-md-6 mb-3">
@@ -102,24 +107,28 @@
 </div>
 
 <div class="row mt-3">
-    <div id="pending-applications" class="{% if application_queue_active %}col-12{% else %}col-xl-6{% endif %} mb-4">
+    <div id="pending-applications" class="{% if application_queue_active or atp_application_queue_active %}col-12{% else %}col-xl-6{% endif %} mb-4">
         <div class="card review-table-card">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                <h2 class="h5 mb-0">Pending Applications{% if application_queue_active %} &ndash; {{ review_scope_label }}{% endif %}</h2>
+                <h2 class="h5 mb-0">{{ active_application_queue_title }}</h2>
+                {% if atp_application_queue_active %}
+                <span class="badge bg-success">{{ review_counts.pending_atp_applications }}</span>
+                {% else %}
                 <span class="badge bg-primary">{{ review_counts.pending_applications }}</span>
+                {% endif %}
             </div>
             <div class="card-body p-0">
-                {% if application_queue_active %}
+                {% if application_queue_active or atp_application_queue_active %}
                 <div class="p-3 border-bottom bg-light">
                     <p class="mb-2 small text-muted">
-                        Review submitted licence and form applications here. Search by form code (for example, NC6), applicant name, registration number, or a word from the submitted form.
+                        {{ active_application_queue_help }}
                     </p>
                     <form method="get" class="row g-2 align-items-end">
                         <input type="hidden" name="scope" value="{{ review_scope }}">
-                        <input type="hidden" name="queue" value="applications">
+                        <input type="hidden" name="queue" value="{% if atp_application_queue_active %}atp_applications{% else %}applications{% endif %}">
                         <div class="col-md-7">
                             <label class="sr-only" for="application-review-search">Find a submitted application</label>
-                            <input id="application-review-search" type="search" name="application_q" value="{{ application_query }}" class="form-control" placeholder="Find NC6, applicant, or registration number">
+                            <input id="application-review-search" type="search" name="application_q" value="{{ application_query }}" class="form-control" placeholder="{% if atp_application_queue_active %}Find NC3 ATP renewal, applicant, or registration number{% else %}Find NC3, NC6, applicant, or registration number{% endif %}">
                         </div>
                         <div class="col-md-2">
                             <button type="submit" class="btn btn-primary btn-block">Find application</button>
@@ -128,8 +137,13 @@
                             <a href="{% url 'review_centre' %}?scope={{ review_scope }}" class="btn btn-outline-secondary">Back to review summary</a>
                         </div>
                     </form>
-                    {% if review_counts.pending_applications > application_queue_limit and not application_query %}
+                    {% if not atp_application_queue_active and review_counts.pending_applications > application_queue_limit and not application_query %}
                     <div class="small text-muted mt-2">Showing the most recent {{ application_queue_limit }} pending applications. Use the search box to locate an older submission.</div>
+                    {% endif %}
+                    {% if atp_application_queue_active %}
+                    <div class="alert alert-info mt-3 mb-0 py-2">
+                        <strong>Approval location:</strong> open an NC3 row here, complete the application checks, then use the Approve or Reject action on the application detail page. The ATP Collection Register is only for handover of an already-issued ATP.
+                    </div>
                     {% endif %}
                 </div>
                 {% endif %}

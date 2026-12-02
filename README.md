@@ -2,7 +2,29 @@
 
 Status: Controlled operational platform foundation with active Nursing Council analytics snapshot, ICMS case management, and ongoing production readiness work
 
-Last updated: 1 June 2026
+Last updated: 2 December 2026
+
+## December source update
+
+The current source includes the analytics and cleansing workspaces, separate
+Nursing Council and Medical Board source-review queues, screening and licence
+collection registers, controlled Medical Board case workflows, NC3 certificate
+handling, scoped staff assistance, Secure Correspondence pilot, desktop launchers
+and isolated Docker/browser UAT configurations. These are development and
+controlled-operation capabilities; publication of the source is not production
+approval.
+
+Use `python scripts/release_check.py` for dependency compatibility, Django checks,
+migration consistency and the isolated automated suite. The test settings use
+synthetic data and local-memory email. Production configuration and institutional
+sign-off remain separate requirements documented in
+[production readiness](docs/PRODUCTION_READINESS.md).
+
+This public repository contains application source, migrations, templates,
+runtime assets, example configuration and technical documentation. Credentials,
+private registry data, uploads, backups and generated operational reporting packs
+remain on the authorised local system. Historical statistics later in this README
+retain their original source dates and must not be read as current counts.
 
 ## Overview
 

@@ -15,13 +15,32 @@
             <form method="get" class="mailbox-recipient-search">
                 <label for="recipient_search">Find staff or an individual record</label>
                 <div class="input-group">
-                    <input type="search" name="recipient_search" id="recipient_search" class="form-control" value="{{ recipient_search }}" placeholder="Search by staff name, username, registration number, or email">
+                    <input type="search" name="recipient_search" id="recipient_search" class="form-control" value="{{ recipient_search }}" placeholder="Search by staff name, username, registration number, or email" list="staff-recipient-predictions" autocomplete="off" data-staff-recipient-search>
+                    <datalist id="staff-recipient-predictions">
+                        {% for staff_option in staff_recipient_options %}
+                            <option value="{{ staff_option.label }}" data-recipient-value="{{ staff_option.value }}">{{ staff_option.email }}</option>
+                        {% endfor %}
+                    </datalist>
                     <button type="submit" class="btn btn-outline-primary">
                         <i class="fas fa-search mr-1"></i> Find Recipients
                     </button>
                 </div>
                 <div class="small text-muted mt-2">Select a platform staff member for internal mail, or a practitioner/flagged imported record when you need direct follow-up.</div>
             </form>
+            {% if staff_recipient_options %}
+                <div class="mt-3">
+                    <label for="staff-recipient-select" class="mb-1">Authorised platform staff</label>
+                    <select id="staff-recipient-select" class="form-control" data-staff-recipient-select>
+                        <option value="">Select staff member...</option>
+                        {% for staff_option in staff_recipient_options %}
+                            <option value="{{ staff_option.value }}" {% if staff_option.selected %}selected{% endif %}>
+                                {{ staff_option.label }}{% if staff_option.email %} - {{ staff_option.email }}{% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                    <div class="small text-muted mt-2">This list shows active staff accounts authorised for platform messaging. Selecting a staff member updates Send To below.</div>
+                </div>
+            {% endif %}
         </div>
         {% endif %}
         <form method="post" enctype="multipart/form-data">
@@ -93,4 +112,50 @@
         </form>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{{ block.super }}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const staffSelect = document.querySelector('[data-staff-recipient-select]');
+    const recipientSelect = document.getElementById('office');
+    const searchInput = document.querySelector('[data-staff-recipient-search]');
+    const predictionOptions = Array.prototype.slice.call(document.querySelectorAll('#staff-recipient-predictions option'));
+
+    function chooseRecipient(value) {
+        if (!value || !recipientSelect) {
+            return;
+        }
+        const option = Array.prototype.slice.call(recipientSelect.options).find(function (item) {
+            return item.value === value;
+        });
+        if (option) {
+            recipientSelect.value = value;
+            recipientSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+
+    if (staffSelect) {
+        staffSelect.addEventListener('change', function () {
+            chooseRecipient(staffSelect.value);
+        });
+        if (staffSelect.value) {
+            chooseRecipient(staffSelect.value);
+        }
+    }
+
+    if (searchInput && predictionOptions.length) {
+        searchInput.addEventListener('input', function () {
+            const typed = String(searchInput.value || '').trim().toLowerCase();
+            const match = predictionOptions.find(function (option) {
+                return String(option.value || '').trim().toLowerCase() === typed;
+            });
+            if (match) {
+                chooseRecipient(match.getAttribute('data-recipient-value'));
+            }
+        });
+    }
+});
+</script>
 {% endblock %}

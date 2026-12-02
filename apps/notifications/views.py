@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.mail import EmailMessage, send_mail
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -14,12 +15,14 @@ from pathlib import Path
 from apps.accounts.models import User
 from apps.dashboard.access import is_medical_board_user, is_nursing_council_board_member, is_nursing_council_user
 from apps.dashboard.assistant_memory import get_or_create_assistant_conversation, record_assistant_turn
+from apps.dashboard.models import AssistantConversation
 from apps.workforce.models import Application, MissingDataReview
 
 from .helpdesk import DEFAULT_ANSWER, get_helpdesk_response, maybe_generate_live_helpdesk_response
 from .models import EnquiryMailboxState, EnquiryMessage, EnquiryMessageAttachment, EnquiryThread, Notification
 from .services import (
     DIRECT_MESSAGE_DELIVERY_CHANNELS,
+    authorised_staff_direct_message_options,
     build_direct_message_recipient_groups,
     build_staff_notification_summary,
     build_user_notification_summary,
@@ -457,6 +460,10 @@ def enquiry_create(request):
             search=recipient_search,
             selected_reference=selected_recipient,
         ) if _can_create_direct_messages(request.user) else [],
+        "staff_recipient_options": authorised_staff_direct_message_options(
+            request.user,
+            selected_reference=selected_recipient,
+        ) if _can_create_direct_messages(request.user) else [],
     }
     direct_message_context.update(_review_prefill_context(request))
     return render(request, 'notifications/enquiry_form.html', {
@@ -580,6 +587,60 @@ def helpdesk(request):
     suggestions = []
     return render(request, 'notifications/helpdesk.html', {
         'initial_answer': _serialize_helpdesk_answer(answer, suggestions),
+    })
+
+
+def _public_helpdesk_history_queryset(request):
+    queryset = AssistantConversation.objects.filter(assistant_kind="public_helpdesk")
+    if getattr(request.user, "is_authenticated", False):
+        return queryset.filter(user=request.user)
+    if not request.session.session_key:
+        request.session.save()
+    return queryset.filter(user__isnull=True, browser_session_key=request.session.session_key or "")
+
+
+def _assistant_conversation_history_rows(queryset):
+    rows = []
+    for conversation in queryset:
+        rows.append({
+            "conversation": conversation,
+            "message_count": conversation.messages.count(),
+            "last_user_message": conversation.messages.filter(role="user").order_by("-created_at").first(),
+            "last_assistant_message": conversation.messages.filter(role="assistant").order_by("-created_at").first(),
+        })
+    return rows
+
+
+def helpdesk_history(request):
+    if is_nursing_council_board_member(request.user):
+        return redirect("board_nursing_dashboard")
+    queryset = _public_helpdesk_history_queryset(request).prefetch_related("messages").order_by("-updated_at")
+    paginator = Paginator(queryset, 20)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    return render(request, "dashboard/assistant_history.html", {
+        "history_title": "AI Helpdesk Chat History",
+        "history_subtitle": "Your saved public helpdesk conversations for this account or browser session.",
+        "assistant_kind_label": "AI Helpdesk",
+        "conversation_rows": _assistant_conversation_history_rows(page_obj.object_list),
+        "page_obj": page_obj,
+        "back_url": reverse("helpdesk"),
+        "detail_url_name": "helpdesk_history_detail",
+    })
+
+
+def helpdesk_history_detail(request, conversation_id):
+    if is_nursing_council_board_member(request.user):
+        return redirect("board_nursing_dashboard")
+    conversation = get_object_or_404(
+        _public_helpdesk_history_queryset(request).prefetch_related("messages"),
+        pk=conversation_id,
+    )
+    return render(request, "dashboard/assistant_history_detail.html", {
+        "history_title": "AI Helpdesk Conversation",
+        "assistant_kind_label": "AI Helpdesk",
+        "conversation": conversation,
+        "messages": conversation.messages.all(),
+        "back_url": reverse("helpdesk_history"),
     })
 
 

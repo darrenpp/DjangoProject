@@ -1,0 +1,5 @@
+{% extends 'base.html' %}
+{% block title_label %}Nursing Council | Full Licence Screening{% endblock %}
+{% block title %}{{ title }} | Nursing Council{% endblock %}
+{% block extra_css %}{% include 'dashboard/_screening_style.html' %}{% endblock %}
+{% block content %}<div class="scr"><div class="scr-hero"><div class="small text-uppercase">PNG Nursing Council</div><h1 class="h2">{{ title }}</h1><p>{{ description }}</p></div><nav class="scr-nav"><a href="{% url 'nursing_screening_register' %}">Back to screening register</a></nav><form method="post" enctype="multipart/form-data" class="scr-panel">{% csrf_token %}{{ form.non_field_errors }}<div class="scr-grid">{% for field in form %}{% if field.is_hidden %}{{ field }}{% else %}<div class="scr-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<div class="scr-muted">{{ field.help_text }}</div>{% endif %}</div>{% endif %}{% endfor %}</div><button class="btn btn-primary" type="submit">{{ submit_label }}</button></form></div>{% endblock %}

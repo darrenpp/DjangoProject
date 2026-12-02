@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block title %}Analytics supporting records{% endblock %}
+{% block content %}<div class="container-fluid py-4"><h1 class="h3">Supporting records · {{ scope|title }} · {{ dataset|title }}</h1>
+<p>{{ filters }}. {{ page.paginator.count }} records match these filters. Supporting evidence can contain several observations for one person; record counts are not distinct workforce headcounts.</p>
+<a href="{% url 'data_processing_visualization' %}?scope={{ scope }}" class="btn btn-outline-primary mb-3">Back to Data Visualization</a>
+<table class="table table-striped"><caption>Authorized records behind the selected series</caption><thead><tr><th>ID</th><th>Record</th><th>Status / type</th></tr></thead><tbody>{% for row in rows %}<tr><td>{{ row.id }}</td><td>{% if row.url %}<a href="{{ row.url }}">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}</td><td>{{ row.status }}</td></tr>{% empty %}<tr><td colspan="3">No matching records.</td></tr>{% endfor %}</tbody></table>
+<nav aria-label="Supporting records pages">{% if page.has_previous %}<a href="?{{ query }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %} Page {{ page.number }} of {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?{{ query }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}</nav></div>{% endblock %}

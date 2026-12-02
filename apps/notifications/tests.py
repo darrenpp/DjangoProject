@@ -1,5 +1,6 @@
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+import os
 
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
@@ -17,8 +18,11 @@ from apps.notifications.models import (
     EnquiryMessage,
     EnquiryMessageAttachment,
     EnquiryThread,
+    InboundEmailMailbox,
+    InboundEmailMessage,
     Notification,
 )
+from apps.notifications.inbound_email import sync_mailbox
 from apps.notifications.views import send_application_status_email
 from apps.workforce.models import (
     Application,
@@ -514,6 +518,9 @@ class StaffCommunicationsTests(TestCase):
         self.client.force_login(self.registrar)
         registrar_inbox_response = self.client.get(reverse("enquiry_inbox"))
         self.assertContains(registrar_inbox_response, 'class="badge badge-warning navbar-badge" data-notification-badge')
+        self.assertContains(registrar_inbox_response, 'title="Open Staff Inbox and Chat"')
+        self.assertContains(registrar_inbox_response, f'href="{reverse("staff_communications")}"')
+        self.assertContains(registrar_inbox_response, 'class="fas fa-inbox"')
         self.assertContains(registrar_inbox_response, "Unread")
 
         registrar_thread_response = self.client.get(reverse("enquiry_thread", args=[thread.pk]))
@@ -878,6 +885,30 @@ class StaffCommunicationsTests(TestCase):
         self.assertContains(inbox_response, "Internal registry update")
         self.assertContains(inbox_response, "Unread")
 
+    def test_message_form_shows_authorised_staff_dropdown_and_predictions(self):
+        reviewer = get_user_model().objects.create_user(
+            username="nursing.reviewer.dropdown",
+            password="testpass123",
+            first_name="Ovia",
+            last_name="George",
+            role="reviewer",
+            is_staff=True,
+            department="Nursing Council",
+            email="ovia.george@ndoh.gov.pg",
+        )
+        self.client.force_login(self.registrar)
+
+        response = self.client.get(reverse("enquiry_create"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Authorised platform staff")
+        self.assertContains(response, 'id="staff-recipient-select"')
+        self.assertContains(response, 'id="staff-recipient-predictions"')
+        self.assertContains(response, f'value="staff:{reviewer.pk}"')
+        self.assertContains(response, "Ovia George")
+        self.assertContains(response, "ovia.george@ndoh.gov.pg")
+        self.assertContains(response, "data-staff-recipient-search")
+
     def test_financial_forecast_export_excel_is_available_to_registrar(self):
         self.client.force_login(self.registrar)
         response = self.client.get(reverse("export_financial_forecast_excel"))
@@ -913,6 +944,25 @@ class StaffCommunicationsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("answer", response.json())
 
+    def test_helpdesk_api_explains_platform_purpose(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.get(reverse("helpdesk"))
+        csrf_token = csrf_client.cookies["csrftoken"].value
+
+        response = csrf_client.post(
+            reverse("helpdesk_api"),
+            data='{"question":"What does this platform do and how does it help NDOH?"}',
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("PNG Regulatory Bodies Online Platform", payload["answer"])
+        self.assertIn("National Department of Health", payload["answer"])
+        self.assertIn("Nursing Council", payload["answer"])
+        self.assertIn("Medical Board", payload["answer"])
+
     def test_staff_ai_chat_accepts_valid_csrf_token_for_registrar(self):
         csrf_client = Client(enforce_csrf_checks=True)
         csrf_client.force_login(self.registrar)
@@ -930,6 +980,50 @@ class StaffCommunicationsTests(TestCase):
         payload = response.json()
         self.assertIn("title", payload)
         self.assertIn("answer", payload)
+
+    def test_staff_ai_chat_history_is_visible_to_owner(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.registrar)
+        csrf_client.get(reverse("staff_ai_assistant"))
+        csrf_token = csrf_client.cookies["csrftoken"].value
+
+        chat_response = csrf_client.post(
+            reverse("staff_ai_chat"),
+            data='{"question":"Explain this platform","session_id":"staff-history-session-1"}',
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(chat_response.status_code, 200)
+
+        history_response = csrf_client.get(reverse("staff_ai_history"))
+
+        self.assertEqual(history_response.status_code, 200)
+        self.assertContains(history_response, "Staff AI Chat History")
+        self.assertContains(history_response, "Explain this platform")
+
+    def test_public_helpdesk_history_uses_browser_session(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.get(reverse("helpdesk"))
+        csrf_token = csrf_client.cookies["csrftoken"].value
+
+        response = csrf_client.post(
+            reverse("helpdesk_api"),
+            data='{"question":"What does this platform do?","session_id":"public-history-session-1"}',
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(response.status_code, 200)
+
+        history_response = csrf_client.get(reverse("helpdesk_history"))
+
+        self.assertEqual(history_response.status_code, 200)
+        self.assertContains(history_response, "AI Helpdesk Chat History")
+        self.assertContains(history_response, "What does this platform do?")
+
+        other_client = Client()
+        other_response = other_client.get(reverse("helpdesk_history"))
+        self.assertEqual(other_response.status_code, 200)
+        self.assertEqual(len(other_response.context["conversation_rows"]), 0)
 
     def test_staff_ai_chat_returns_live_midwife_total(self):
         self.client.force_login(self.registrar)
@@ -1039,6 +1133,52 @@ class StaffCommunicationsTests(TestCase):
         self.assertEqual(response.json()["returncode"], 0)
         run_mock.assert_called_once()
 
+    @patch("apps.dashboard.views.subprocess.run")
+    def test_execute_management_command_requires_import_confirmation(self, run_mock):
+        run_mock.return_value.returncode = 0
+        run_mock.return_value.stdout = "import complete"
+        run_mock.return_value.stderr = ""
+
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.registrar)
+        csrf_client.get(reverse("user_profile"))
+        csrf_token = csrf_client.cookies["csrftoken"].value
+
+        response = csrf_client.post(
+            reverse("execute_management_command"),
+            data='{"command":"import_ndata_workbook"}',
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+
+        self.assertEqual(response.status_code, 400)
+        payload = response.json()
+        self.assertTrue(payload["confirmation_required"])
+        self.assertIn("Confirm this import", payload["error"])
+        run_mock.assert_not_called()
+
+    @patch("apps.dashboard.views.subprocess.run")
+    def test_execute_management_command_runs_confirmed_import(self, run_mock):
+        run_mock.return_value.returncode = 0
+        run_mock.return_value.stdout = "import complete"
+        run_mock.return_value.stderr = ""
+
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.registrar)
+        csrf_client.get(reverse("user_profile"))
+        csrf_token = csrf_client.cookies["csrftoken"].value
+
+        response = csrf_client.post(
+            reverse("execute_management_command"),
+            data='{"command":"import_ndata_workbook","confirmed":"1"}',
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["returncode"], 0)
+        run_mock.assert_called_once()
+
     @patch("apps.dashboard.views.subprocess.Popen")
     @patch("apps.dashboard.views.subprocess.run")
     def test_execute_management_command_runs_audit_in_background(self, run_mock, popen_mock):
@@ -1083,3 +1223,79 @@ class StaffCommunicationsTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
         run_mock.assert_not_called()
+
+
+class InboundEmailRoutingTests(TestCase):
+    def setUp(self):
+        self.registrar = get_user_model().objects.create_user(
+            username="nursing.inbox.registrar",
+            password="StrongPass123!",
+            email="registrar.nursing@example.test",
+            role="registrar",
+            department="Nursing Council",
+        )
+        self.mailbox = InboundEmailMailbox.objects.create(
+            office="nursing",
+            display_name="Nursing Council Official Inbox",
+            email_address="nursing_council@health.gov.pg",
+            imap_host="imap.example.test",
+            imap_username="nursing_council@health.gov.pg",
+            password_env_var="TEST_NURSING_INBOX_PASSWORD",
+            is_active=True,
+        )
+
+    def test_sync_routes_external_email_to_scoped_staff_mailbox_once(self):
+        raw = (
+            b"From: Applicant Name <applicant@example.test>\r\n"
+            b"To: nursing_council@health.gov.pg\r\n"
+            b"Subject: ATP request for RN-1234\r\n"
+            b"Message-ID: <atp-request-1@example.test>\r\n"
+            b"MIME-Version: 1.0\r\n"
+            b"Content-Type: multipart/mixed; boundary=boundary\r\n\r\n"
+            b"--boundary\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+            b"Please confirm the ATP collection arrangements.\r\n"
+            b"--boundary\r\nContent-Type: application/pdf\r\n"
+            b"Content-Disposition: attachment; filename=receipt.pdf\r\n"
+            b"Content-Transfer-Encoding: base64\r\n\r\n"
+            b"c2FtcGxlLXJlY2VpcHQ=\r\n--boundary--\r\n"
+        )
+
+        class FakeIMAP:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def login(self, *_args):
+                return "OK", [b"logged in"]
+
+            def select(self, *_args, **_kwargs):
+                return "OK", [b"1"]
+
+            def uid(self, command, *_args):
+                if command == "search":
+                    return "OK", [b"55"]
+                if command == "fetch":
+                    return "OK", [(b"55 (RFC822 {1}", raw)]
+                raise AssertionError(command)
+
+            def logout(self):
+                return "BYE", [b"logout"]
+
+        previous = os.environ.get("TEST_NURSING_INBOX_PASSWORD")
+        os.environ["TEST_NURSING_INBOX_PASSWORD"] = "test-secret"
+        try:
+            first = sync_mailbox(self.mailbox, client_factory=FakeIMAP)
+            second = sync_mailbox(self.mailbox, client_factory=FakeIMAP)
+        finally:
+            if previous is None:
+                os.environ.pop("TEST_NURSING_INBOX_PASSWORD", None)
+            else:
+                os.environ["TEST_NURSING_INBOX_PASSWORD"] = previous
+
+        self.assertEqual(first["imported"], 1)
+        self.assertEqual(second["imported"], 0)
+        inbound = InboundEmailMessage.objects.get(mailbox=self.mailbox, imap_uid="55")
+        self.assertEqual(inbound.thread.office, "nursing")
+        self.assertEqual(inbound.sender_email, "applicant@example.test")
+        self.assertEqual(inbound.routed_message.attachments.count(), 1)
+        self.assertTrue(EnquiryMailboxState.objects.filter(user=self.registrar, thread=inbound.thread).exists())
+        self.assertTrue(Notification.objects.filter(user=self.registrar, subject__icontains="external Nursing Council email").exists())

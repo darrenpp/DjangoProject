@@ -1,0 +1,6 @@
+{% load static %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Secure Correspondence | NDOH</title>
+<link rel="stylesheet" href="{% static 'vendor/bootstrap/css/bootstrap.min.css' %}"><link rel="stylesheet" href="{% static 'vendor/adminlte/css/adminlte.min.css' %}"><link rel="stylesheet" href="{% static 'vendor/fontawesome/css/all.min.css' %}"><link rel="stylesheet" href="{% static 'css/correspondence.css' %}"></head>
+<body class="correspondence-app layout-fixed sidebar-expand-lg bg-body-tertiary">{% csrf_token %}<div id="correspondence-root" data-role="{{ workspace_role }}" data-name="{{ request.user.get_full_name }}" data-mode="{{ connection_mode }}" data-key-configured="{{ key_configured|yesno:'true,false' }}"></div>
+<noscript><div class="alert alert-warning m-4">Enable JavaScript to open the secure registry.</div></noscript>
+<script src="{% static 'vendor/bootstrap/js/bootstrap.bundle.min.js' %}"></script><script src="{% static 'vendor/adminlte/js/adminlte.min.js' %}"></script><script src="{% static 'vendor/react/react.production.min.js' %}"></script><script src="{% static 'vendor/react/react-dom.production.min.js' %}"></script><script src="{% static 'js/correspondence.js' %}"></script></body></html>

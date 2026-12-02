@@ -135,6 +135,12 @@ if PLATFORM_DEPLOYMENT_MODE not in {'auto', 'online', 'offline_lan'}:
 PLATFORM_OFFLINE_LAN_ENABLED = _env_bool('PLATFORM_OFFLINE_LAN_ENABLED', True)
 PLATFORM_FORCE_OFFLINE = _env_bool('PLATFORM_FORCE_OFFLINE', False)
 PLATFORM_AUTO_SYNC_ENABLED = _env_bool('PLATFORM_AUTO_SYNC_ENABLED', True)
+# Opt in only for a controlled offline-LAN test session; public/online
+# deployments still require normal MFA email delivery.
+STAFF_MFA_LOCAL_LAN_CODE_DISPLAY = (
+    PLATFORM_DEPLOYMENT_MODE == 'offline_lan'
+    and _env_bool('STAFF_MFA_LOCAL_LAN_CODE_DISPLAY', False)
+)
 PLATFORM_CONNECTIVITY_CHECK_URLS = _env_list(
     'PLATFORM_CONNECTIVITY_CHECK_URLS',
     [
@@ -183,6 +189,7 @@ INSTALLED_APPS = [
     'import_export',
 
     # Local apps
+    'apps.correspondence',
     'apps.accounts',
     'apps.documents',
     'apps.workforce',
@@ -206,6 +213,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'apps.accounts.rate_limit.AuthenticationRateLimitMiddleware',
     'NDOH_regulatory_bodies.middleware.StaffMFAMiddleware',
     'NDOH_regulatory_bodies.middleware.IdleSessionTimeoutMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
@@ -213,7 +221,9 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'NDOH_regulatory_bodies.urls'
-CELERY_BROKER_URL = 'redis://localhost:6379/0'
+CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/0')
+CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', CELERY_BROKER_URL)
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 
 TEMPLATES = [
     {
@@ -224,6 +234,7 @@ TEMPLATES = [
             'context_processors': [
                 'django.template.context_processors.debug',
                 'django.template.context_processors.request',
+                'apps.correspondence.context_processors.workspace_access',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'apps.dashboard.context_processors.portal_access',
@@ -281,9 +292,22 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 SESSION_COOKIE_AGE = 900
 SESSION_SAVE_EVERY_REQUEST = True
-REQUIRE_STAFF_MFA = _env_bool('REQUIRE_STAFF_MFA', False)
+REQUIRE_STAFF_MFA = _env_bool('REQUIRE_STAFF_MFA', not DEBUG)
+AUTH_RATE_LIMIT_ENABLED = _env_bool('AUTH_RATE_LIMIT_ENABLED', not DEBUG)
+AUTH_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get('AUTH_RATE_LIMIT_WINDOW_SECONDS', '300'))
+AUTH_RATE_LIMIT_REQUESTS = int(os.environ.get('AUTH_RATE_LIMIT_REQUESTS', '120'))
+CACHE_URL = os.environ.get('CACHE_URL', '')
+CACHES = {
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+    'authentication': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'authentication'},
+}
+if CACHE_URL:
+    CACHES['authentication'] = {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache', 'LOCATION': CACHE_URL,
+        'OPTIONS': {'socket_connect_timeout': 3, 'socket_timeout': 3},
+    }
 STAFF_MFA_TIMEOUT_SECONDS = int(os.environ.get('STAFF_MFA_TIMEOUT_SECONDS', '600'))
-STAFF_MFA_ROLES = tuple(_env_list('STAFF_MFA_ROLES', ['admin', 'registrar']))
+STAFF_MFA_ROLES = tuple(_env_list('STAFF_MFA_ROLES', ['admin', 'registrar', 'reviewer']))
 AI_ASSISTANT_PROVIDER = os.environ.get('AI_ASSISTANT_PROVIDER', 'local').lower()
 AI_ASSISTANT_EXTERNAL_ENABLED = _env_bool('AI_ASSISTANT_EXTERNAL_ENABLED', False)
 AI_ASSISTANT_LOCAL_LLM_ENABLED = _env_bool('AI_ASSISTANT_LOCAL_LLM_ENABLED', False)
@@ -293,6 +317,9 @@ AI_ASSISTANT_LOCALAI_ENABLED = _env_bool('AI_ASSISTANT_LOCALAI_ENABLED', False)
 AI_REDIS_WORKER_ENABLED = _env_bool('AI_REDIS_WORKER_ENABLED', False)
 AI_IMPORT_CLEANSING_EXTERNAL_ENABLED = _env_bool('AI_IMPORT_CLEANSING_EXTERNAL_ENABLED', False)
 AI_IMPORT_CLEANSING_MODEL_ENABLED = _env_bool('AI_IMPORT_CLEANSING_MODEL_ENABLED', False)
+CLEANSING_LOCAL_AI_ENABLED = _env_bool('CLEANSING_LOCAL_AI_ENABLED', not RUNNING_TESTS)
+CLEANSING_OLLAMA_URL = os.environ.get('CLEANSING_OLLAMA_URL', 'http://127.0.0.1:11434')
+CLEANSING_OLLAMA_MODEL = os.environ.get('CLEANSING_OLLAMA_MODEL', 'qwen2.5:0.5b')
 AI_ASSISTANT_TIMEOUT_SECONDS = int(os.environ.get('AI_ASSISTANT_TIMEOUT_SECONDS', '20'))
 AI_REDIS_URL = os.environ.get('AI_REDIS_URL', os.environ.get('CELERY_BROKER_URL', CELERY_BROKER_URL))
 AI_REDIS_WORKER_QUEUE = os.environ.get('AI_REDIS_WORKER_QUEUE', 'staff_ai_requests')
@@ -361,7 +388,7 @@ REGULATORY_ML_MIN_TRAINING_OBSERVATIONS = int(os.environ.get('REGULATORY_ML_MIN_
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'apps.accounts.jwt_authentication.MFAAwareJWTAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
@@ -385,6 +412,11 @@ WHITENOISE_USE_FINDERS = _env_bool('WHITENOISE_USE_FINDERS', False)
 
 MEDIA_URL = os.environ.get('MEDIA_URL', '/media/')
 MEDIA_ROOT = Path(os.environ.get('MEDIA_ROOT', BASE_DIR / 'media'))
+if not MEDIA_ROOT.is_absolute():
+    MEDIA_ROOT = BASE_DIR / MEDIA_ROOT
+BACKUP_ROOT = os.environ.get('BACKUP_ROOT', '')
+NC3_CERTIFICATE_TEMPLATE_PATH = os.environ.get('NC3_CERTIFICATE_TEMPLATE_PATH', '').strip()
+TRUSTED_PROXY_IPS = _env_list('TRUSTED_PROXY_IPS', [])
 
 LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'UTC'
@@ -399,9 +431,23 @@ EMAIL_BACKEND = os.environ.get(
     'django.core.mail.backends.console.EmailBackend' if DEBUG else 'django.core.mail.backends.smtp.EmailBackend',
 )
 EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com')          # or your SMTP server
-EMAIL_PORT = 587
-EMAIL_USE_TLS = True
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+EMAIL_USE_TLS = _env_bool('EMAIL_USE_TLS', True)
+EMAIL_USE_SSL = _env_bool('EMAIL_USE_SSL', False)
+EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', '15'))
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD')
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'no-reply@ndoh.gov.pg')
 CSRF_FAILURE_VIEW = 'NDOH_regulatory_bodies.views.csrf_failure'
+
+# Secure correspondence has independent membership and mandatory MFA.
+CORRESPONDENCE_KEY_PROVIDER = os.environ.get('CORRESPONDENCE_KEY_PROVIDER', 'apps.correspondence.providers.VaultTransitProvider')
+CORRESPONDENCE_VAULT_URL = os.environ.get('CORRESPONDENCE_VAULT_URL', '')
+CORRESPONDENCE_VAULT_KEY = os.environ.get('CORRESPONDENCE_VAULT_KEY', '')
+CORRESPONDENCE_VAULT_TOKEN_FILE = os.environ.get('CORRESPONDENCE_VAULT_TOKEN_FILE', '')
+
+# LAN continuity never invokes optional cloud AI services during an outage.
+if PLATFORM_FORCE_OFFLINE or PLATFORM_DEPLOYMENT_MODE == 'offline_lan':
+    AI_ASSISTANT_EXTERNAL_ENABLED = False
+    AI_GOOGLE_ADK_ENABLED = False
+    AI_IMPORT_CLEANSING_EXTERNAL_ENABLED = False

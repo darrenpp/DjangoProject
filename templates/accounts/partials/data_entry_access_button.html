@@ -1,0 +1,15 @@
+{% if data_entry_access.eligible %}
+    {% if data_entry_access.pending %}
+    <a class="btn btn-outline-secondary" href="{% url 'user_profile' %}#role-access" title="Your Registrar or System Admin is reviewing your request." role="status">
+        <i class="fas fa-clock mr-1" aria-hidden="true"></i> Data Entry Request Pending
+    </a>
+    {% else %}
+    <form method="post" action="{% url 'request_full_access' %}" class="d-inline-block mb-0">
+        {% csrf_token %}
+        <input type="hidden" name="reason" value="{{ data_entry_access.reason }}">
+        <button type="submit" class="btn btn-warning" title="Request approval to use admin operational tools for data entry.">
+            <i class="fas fa-user-lock mr-1" aria-hidden="true"></i> Request Data Entry Access
+        </button>
+    </form>
+    {% endif %}
+{% endif %}

@@ -1,0 +1,7 @@
+{
+  "profiles": [
+    {"id": "lan", "name": "Local development", "url": "http://127.0.0.1:8000/"},
+    {"id": "hotspot", "name": "PC Wi-Fi hotspot", "url": "http://192.168.137.1:8000/"},
+    {"id": "docker", "name": "Approved HTTPS gateway (configure before use)", "url": "https://regulatory.example.org/"}
+  ]
+}

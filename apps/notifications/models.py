@@ -152,3 +152,66 @@ class EnquiryMailboxState(models.Model):
 
     def __str__(self):
         return f"{self.user} - {self.thread} ({self.get_folder_display()})"
+
+
+class InboundEmailMailbox(models.Model):
+    """Configuration for a monitored regulatory inbox.
+
+    Passwords are deliberately not database fields. ``password_env_var`` is
+    the name of an environment variable managed by NDOH ICT or the deployment
+    secret store.
+    """
+
+    office = models.CharField(max_length=20, choices=EnquiryThread.OFFICE_CHOICES, default="nursing")
+    display_name = models.CharField(max_length=120)
+    email_address = models.EmailField(unique=True)
+    imap_host = models.CharField(max_length=255)
+    imap_port = models.PositiveIntegerField(default=993)
+    imap_username = models.CharField(max_length=255, blank=True)
+    password_env_var = models.CharField(max_length=120)
+    mailbox_name = models.CharField(max_length=120, default="INBOX")
+    is_active = models.BooleanField(default=False)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["office", "display_name"]
+
+    def __str__(self):
+        return f"{self.display_name} ({self.email_address})"
+
+
+class InboundEmailMessage(models.Model):
+    STATUS_CHOICES = [
+        ("routed", "Routed to staff mailbox"),
+        ("failed", "Failed"),
+    ]
+
+    mailbox = models.ForeignKey(InboundEmailMailbox, on_delete=models.CASCADE, related_name="messages")
+    imap_uid = models.CharField(max_length=120)
+    message_id = models.CharField(max_length=998, blank=True)
+    in_reply_to = models.CharField(max_length=998, blank=True)
+    sender_name = models.CharField(max_length=255, blank=True)
+    sender_email = models.EmailField(blank=True)
+    subject = models.CharField(max_length=255, blank=True)
+    received_at = models.DateTimeField(null=True, blank=True)
+    thread = models.ForeignKey(EnquiryThread, null=True, blank=True, on_delete=models.SET_NULL, related_name="inbound_email_messages")
+    routed_message = models.OneToOneField(EnquiryMessage, null=True, blank=True, on_delete=models.SET_NULL, related_name="inbound_email")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="routed")
+    error_message = models.TextField(blank=True)
+    imported_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-imported_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["mailbox", "imap_uid"], name="unique_inbound_email_mailbox_uid"),
+        ]
+        indexes = [
+            models.Index(fields=["mailbox", "message_id"]),
+            models.Index(fields=["status", "imported_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.mailbox.email_address}: {self.subject or self.imap_uid}"

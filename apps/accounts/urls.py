@@ -1,5 +1,8 @@
 from django.urls import path
+from .presence import presence_view
 from .views import (
+    graduand_portal_login_view,
+    public_graduand_account_register,
     RegisterView,
     UserProfileView,
     public_medical_board_account_register,
@@ -14,6 +17,10 @@ from .views import (
     user_profile,
     staff_login_view,
     applicant_login_view,
+    nursing_portal_login_view,
+    medical_board_portal_login_view,
+    nursing_staff_login_view,
+    medical_board_staff_login_view,
     board_register_view,
     UserPasswordResetCompleteView,
     UserPasswordResetConfirmView,
@@ -27,12 +34,16 @@ from .views import (
     local_password_reset_review,
     local_password_reset_decide,
     local_password_reset_complete,
+    user_profile_image,
 )
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from .jwt_auth import MFAAwareTokenObtainPairView, MFAAwareTokenRefreshView
 
 urlpatterns = [
-    path('token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
-    path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('graduand/login/', graduand_portal_login_view, name='graduand_portal_login'),
+    path('register/graduand/', public_graduand_account_register, name='public_graduand_account_register'),
+    path('presence/', presence_view, name='staff_presence'),
+    path('token/', MFAAwareTokenObtainPairView.as_view(), name='token_obtain_pair'),
+    path('token/refresh/', MFAAwareTokenRefreshView.as_view(), name='token_refresh'),
     path('', public_register, name='public_register'),
     path('register/nursing-council/', public_nursing_account_register, name='public_nursing_account_register'),
     path('register/medical-board/', public_medical_board_account_register, name='public_medical_board_account_register'),
@@ -41,7 +52,11 @@ urlpatterns = [
 
     path('login/', applicant_login_view, name='login'),
     path('applicant/login/', applicant_login_view, name='applicant_login'),
+    path('nursing-council/login/', nursing_portal_login_view, name='nursing_portal_login'),
+    path('medical-board/login/', medical_board_portal_login_view, name='medical_board_portal_login'),
     path('staff/login/', staff_login_view, name='staff_login'),
+    path('nursing-council/staff/login/', nursing_staff_login_view, name='nursing_staff_login'),
+    path('medical-board/staff/login/', medical_board_staff_login_view, name='medical_board_staff_login'),
     path('board/login/', board_login_view, name='board_login'),
     path('board/register/', board_register_view, name='board_register'),
     path('mfa/verify/', staff_mfa_verify, name='staff_mfa_verify'),
@@ -56,6 +71,7 @@ urlpatterns = [
     path('local-password-reset/<uuid:request_uuid>/', local_password_reset_complete, name='local_password_reset_complete'),
     path('staff/register/', staff_register, name='staff_register'),
     path('logout/', logout_view, name='logout'),
+    path('profile/image/', user_profile_image, name='user_profile_image'),
     path('profile/', user_profile, name='user_profile'),
     path('profile/request-full-access/', request_full_access, name='request_full_access'),
     path('profile/staff-accounts/<int:user_id>/<str:approval_type>/', decide_staff_account_approval, name='decide_staff_account_approval'),

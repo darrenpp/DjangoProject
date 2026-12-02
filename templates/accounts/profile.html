@@ -1,19 +1,23 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}My Professional Profile - PNG Regulatory Bodies{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/profile-timeline.css' %}">{% endblock %}
 
 {% block content %}
 <div class="professional-profile-page" id="professional-profile-top">
     <div class="profile-hero card mb-4">
-        <div class="profile-hero-cover"></div>
-        <div class="profile-hero-body">
-            <div class="profile-avatar-wrap">
-                {% if user.profile_image %}
-                    <img class="profile-avatar" src="{{ user.profile_image.url }}" alt="Profile picture">
-                {% else %}
-                    <img class="profile-avatar" src="{% static 'img/avatar.png' %}" alt="Profile picture">
-                {% endif %}
-            </div>
+            <div class="profile-hero-cover"></div>
+            <div class="profile-hero-body">
+                <div class="profile-avatar-wrap">
+                    <button type="button" class="profile-avatar-button" data-bs-toggle="modal" data-bs-target="#profilePhotoModal" aria-label="View your private profile photo">
+                    {% if user.profile_image %}
+                        <img class="profile-avatar" data-profile-photo-display src="{% url 'user_profile_image' %}" alt="Your profile picture">
+                    {% else %}
+                        <img class="profile-avatar" data-profile-photo-display src="{% static 'img/avatar.png' %}" alt="Default profile picture">
+                    {% endif %}
+                        <span class="profile-avatar-view-label"><i class="fas fa-expand-alt" aria-hidden="true"></i><span>View photo</span></span>
+                    </button>
+                </div>
             <div class="profile-hero-main">
                 <div class="d-flex flex-wrap align-items-center justify-content-between">
                     <div class="mb-3">
@@ -48,12 +52,127 @@
                 {% if profile_completion.percent < 100 %}
                     <div class="alert alert-warning profile-completion-alert mb-0 mt-3">
                         <strong>Complete your professional profile.</strong>
-                        Your profile is {{ profile_completion.percent }}% complete. Add your photo, contact information, work status, facility, bio, and qualifications so registrars can verify your record quickly.
+                        Your profile is {{ profile_completion.percent }}% complete. Missing: {{ profile_completion.missing_summary }}.
                     </div>
                 {% endif %}
             </div>
         </div>
     </div>
+
+    {% if practitioner_profile.linked_practitioner %}
+    <section class="card card-outline card-primary profile-passport-card mb-4" id="licence-atp-passport" aria-labelledby="licence-atp-passport-heading">
+        <div class="card-header d-flex flex-wrap align-items-center justify-content-between">
+            <div>
+                <div class="profile-card-kicker">Private regulatory record</div>
+                <h3 class="card-title mb-0" id="licence-atp-passport-heading"><i class="fas fa-id-card mr-1"></i>Licence &amp; ATP Passport</h3>
+            </div>
+            <a href="{{ practitioner_profile.professional_passport.renewal_url }}" class="btn btn-{{ practitioner_profile.professional_passport.status_theme }} btn-sm mt-2 mt-sm-0">
+                <i class="fas fa-sync-alt mr-1" aria-hidden="true"></i>{{ practitioner_profile.professional_passport.renewal_label }}
+            </a>
+        </div>
+        <div class="card-body">
+            <div class="profile-passport-grid">
+                <div class="profile-passport-status profile-passport-status-{{ practitioner_profile.professional_passport.status_theme }}">
+                    <span>Licence status</span>
+                    <strong>{{ practitioner_profile.professional_passport.licence_status }}</strong>
+                    {% if practitioner_profile.professional_passport.expiry_date %}
+                    <small>Expires {{ practitioner_profile.professional_passport.expiry_date|date:"d M Y" }}</small>
+                    {% else %}
+                    <small>Expiry needs registrar confirmation</small>
+                    {% endif %}
+                </div>
+                <div class="profile-passport-countdown">
+                    <span>Expiry countdown</span>
+                    {% if practitioner_profile.professional_passport.days_left is not None %}
+                    <strong>{% if practitioner_profile.professional_passport.days_left < 0 %}{{ practitioner_profile.professional_passport.days_left|slice:"1:" }} days overdue{% else %}{{ practitioner_profile.professional_passport.days_left }} days left{% endif %}</strong>
+                    {% else %}
+                    <strong>Not recorded</strong>
+                    {% endif %}
+                    <small>{{ practitioner_profile.professional_passport.renewal_detail }}</small>
+                </div>
+                <div>
+                    <span>Registration</span>
+                    <strong>{{ practitioner_profile.professional_passport.registration_number|default:"Not recorded" }}</strong>
+                    {% if practitioner_profile.professional_passport.platform_id %}<small>Platform ID {{ practitioner_profile.professional_passport.platform_id }}</small>{% endif %}
+                </div>
+                <div>
+                    <span>ATP / authority reference</span>
+                    <strong>{{ practitioner_profile.professional_passport.atp_number|default:"Not issued" }}</strong>
+                    <small>{{ practitioner_profile.professional_passport.domain|title }} regulatory scope</small>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="row">
+        <div class="col-lg-5 mb-4">
+            <section class="card profile-alert-summary h-100" id="renewal-notifications" aria-labelledby="renewal-notifications-heading">
+                <div class="card-header d-flex flex-wrap align-items-center justify-content-between">
+                    <div>
+                        <div class="profile-card-kicker">Action summary</div>
+                        <h3 class="card-title mb-0" id="renewal-notifications-heading"><i class="fas fa-bell mr-1"></i>Renewal &amp; Notifications</h3>
+                    </div>
+                    <a href="{% url 'notification_history' %}" class="btn btn-outline-secondary btn-sm mt-2 mt-sm-0">View inbox{% if notification_summary.unread_total_count %} ({{ notification_summary.unread_total_count }}){% endif %}</a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="list-group list-group-flush">
+                        {% for alert in profile_alerts %}
+                        <a href="{{ alert.url }}" class="list-group-item list-group-item-action profile-alert-item profile-alert-{{ alert.theme }}">
+                            <strong>{{ alert.title }}</strong>
+                            <span>{{ alert.detail }}</span>
+                            <small>{{ alert.action }} <i class="fas fa-arrow-right" aria-hidden="true"></i></small>
+                        </a>
+                        {% empty %}
+                        <div class="list-group-item text-muted py-4">No renewal deadline or unread notification needs action right now.</div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </section>
+        </div>
+        <div class="col-lg-7 mb-4">
+            <section class="card profile-application-card h-100" id="recent-applications" aria-labelledby="recent-applications-heading">
+                <div class="card-header d-flex flex-wrap align-items-center justify-content-between">
+                    <div>
+                        <div class="profile-card-kicker">My applications</div>
+                        <h3 class="card-title mb-0" id="recent-applications-heading"><i class="fas fa-clipboard-list mr-1"></i>Recent Applications &amp; Status</h3>
+                    </div>
+                    <a href="{{ practitioner_profile.professional_passport.renewal_url }}" class="btn btn-outline-primary btn-sm mt-2 mt-sm-0">Start renewal</a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="list-group list-group-flush">
+                        {% for application in practitioner_profile.recent_profile_applications %}
+                        <a class="list-group-item list-group-item-action profile-application-item" href="{% url 'application_detail' application.pk %}">
+                            <span class="profile-application-main"><strong>{{ application.get_form_code_display }}</strong><small>Submitted {{ application.submitted_date|date:"d M Y" }}</small></span>
+                            <span class="badge badge-{% if application.status == 'approved' %}success{% elif application.status == 'rejected' %}danger{% else %}warning{% endif %}">{{ application.get_status_display }}</span>
+                            <i class="fas fa-chevron-right text-muted" aria-hidden="true"></i>
+                        </a>
+                        {% empty %}
+                        <div class="list-group-item text-muted py-4">No applications are linked to this regulatory record yet.</div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <section class="card profile-verified-update-card mb-4" id="verified-profile-updates" aria-labelledby="verified-profile-updates-heading">
+        <div class="card-body d-flex flex-wrap align-items-center justify-content-between">
+            <div class="pr-sm-3">
+                <div class="profile-card-kicker">Registrar-reviewed changes</div>
+                <h3 class="h5 mb-1" id="verified-profile-updates-heading">Keep your verified practitioner record current</h3>
+                <p class="mb-0 text-muted">Request a verified contact, workplace, qualification, CPD, clinical-privilege, or identity update. Nothing changes in the official register until an authorised reviewer approves it.</p>
+            </div>
+            <a href="{% url 'professional_profile_update_request' %}" class="btn btn-primary mt-3 mt-md-0"><i class="fas fa-clipboard-check mr-1" aria-hidden="true"></i>Request a verified update</a>
+        </div>
+        {% if practitioner_profile.recent_profile_update_requests %}
+        <div class="card-footer bg-white small">
+            {% for update_request in practitioner_profile.recent_profile_update_requests %}
+            <span class="mr-3"><strong>{{ update_request.get_update_type_display }}</strong>: <span class="badge badge-{% if update_request.status == 'approved' %}success{% elif update_request.status == 'rejected' %}danger{% else %}warning{% endif %}">{{ update_request.get_status_display }}</span></span>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </section>
+    {% endif %}
 
     <div class="row">
         <div class="col-xl-4">
@@ -85,6 +204,8 @@
                     </div>
                 </div>
             </div>
+
+            {% include 'accounts/partials/profile_timeline.html' %}
 
             <div class="card card-outline card-info profile-side-card mb-4" id="contact-preferences">
                 <div class="card-header">
@@ -158,17 +279,17 @@
                                 </div>
                             </div>
                         </div>
-                        {% if profile_access.can_request_full_access and not profile_access.can_manage_operations %}
+                        {% if data_entry_access.eligible %}
                             <div class="alert alert-warning">
-                                <strong>Full portal functions are locked until approved.</strong>
-                                Reviewer accounts can support review work, but full Nursing Council or Medical Board operations require approval from the responsible Registrar and System Admin.
+                                <strong>Need admin operational tools for data entry?</strong>
+                                Request permission to add and update records for your assigned office. Your Registrar or System Admin will review the request before access is enabled.
                             </div>
-                            <form method="post" action="{% url 'request_full_access' %}" class="d-inline-block mr-2 mb-2">
-                                {% csrf_token %}
-                                <button type="submit" class="btn btn-warning">
-                                    <i class="fas fa-user-shield mr-1"></i> Request Registrar/System Admin Approval
-                                </button>
-                            </form>
+                            {% include 'accounts/partials/data_entry_access_button.html' %}
+                            {% if data_entry_access.pending %}
+                            <p class="small text-muted mt-2 mb-0">Requested {{ data_entry_access.latest.requested_at|date:"d M Y H:i" }}. Data entry tools remain locked while approval is pending.</p>
+                            {% elif data_entry_access.latest.status == 'rejected' %}
+                            <p class="small text-muted mt-2 mb-0">Your previous request was declined.{% if data_entry_access.latest.decision_note %} {{ data_entry_access.latest.decision_note }}{% endif %} You can submit a new request.</p>
+                            {% endif %}
                         {% endif %}
                     {% else %}
                         <p class="text-muted mb-0">This profile is protected by role-based access. Contact the Registrar or System Admin if your dashboard does not match your assigned office duties.</p>
@@ -177,6 +298,36 @@
             </div>
 
             {% if request.user.role == 'admin' or request.user.role == 'registrar' %}
+            {% if request.user.role == 'admin' or request.user.department == 'Medical Board' %}
+            <div class="card card-outline card-danger mt-4" id="medical-board-report-actions">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h3 class="card-title mb-0">Medical Board Reports</h3>
+                    <a href="{% url 'medical_board_portal' %}#medical-facility-sector-breakdown" class="btn btn-outline-danger btn-sm">Open Breakdown</a>
+                </div>
+                <div class="card-body">
+                    <a href="{% url 'export_monthly_analytics_pdf' %}?office=medical" class="btn btn-danger" data-progress-link data-download-link data-success-redirect="{% url 'user_profile' %}" data-progress-text="Preparing the Medical Board PHA statistics report.">
+                        <i class="fas fa-file-pdf mr-1"></i> Generate PHA Statistics Report
+                    </a>
+                    <p class="text-muted small mb-0 mt-2">Exports Medical Board PHA-level statistics with cadre and institution/facility reporting.</p>
+                </div>
+            </div>
+            {% endif %}
+
+            {% if request.user.role == 'admin' or request.user.department == 'Nursing Council' %}
+            <div class="card card-outline card-success mt-4" id="nursing-council-report-actions">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h3 class="card-title mb-0">Nursing Council Reports</h3>
+                    <a href="{% url 'nursing_council_portal' %}#institution-facility-breakdown" class="btn btn-outline-success btn-sm">Open Breakdown</a>
+                </div>
+                <div class="card-body">
+                    <a href="{% url 'export_monthly_analytics_pdf' %}?office=nursing" class="btn btn-success" data-progress-link data-download-link data-success-redirect="{% url 'user_profile' %}" data-progress-text="Preparing the Nursing Council PHA statistics report.">
+                        <i class="fas fa-file-pdf mr-1"></i> Generate PHA Statistics Report
+                    </a>
+                    <p class="text-muted small mb-0 mt-2">Exports Nursing Council PHA-level statistics with age, facility, institute, competency, and licence reporting.</p>
+                </div>
+            </div>
+            {% endif %}
+
             <div class="card card-outline card-warning mt-4" id="staff-review-queue">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h3 class="card-title mb-0">Inbox, Chat & Review Queue</h3>
@@ -246,6 +397,30 @@
 {% endblock %}
 
 {% block body_overlays %}
+<div class="modal fade profile-photo-modal" id="profilePhotoModal" tabindex="-1" aria-labelledby="profilePhotoModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <div class="profile-card-kicker">Private photo</div>
+                    <h5 class="modal-title" id="profilePhotoModalLabel">Your profile picture</h5>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center">
+                {% if user.profile_image %}
+                <img class="profile-photo-modal-image" data-profile-photo-display src="{% url 'user_profile_image' %}" alt="Your private profile picture">
+                {% else %}
+                <img class="profile-photo-modal-image" data-profile-photo-display src="{% static 'img/avatar.png' %}" alt="Default profile picture">
+                {% endif %}
+                <p class="small text-muted mt-3 mb-0">This photo is served only to your signed-in account. Select a new photo in Profile Settings to replace it.</p>
+            </div>
+            <div class="modal-footer">
+                <a href="{% url 'user_profile' %}?settings=1" class="btn btn-primary btn-sm"><i class="fas fa-camera mr-1"></i>Change photo</a>
+            </div>
+        </div>
+    </div>
+</div>
 <div class="modal fade profile-settings-modal" id="profileSettingsModal" tabindex="-1" aria-labelledby="profileSettingsModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable profile-settings-dialog">
         <div class="modal-content">
@@ -276,7 +451,7 @@
                 {% if profile_completion.percent < 100 %}
                     <div class="alert alert-warning">
                         <strong>Your profile is {{ profile_completion.percent }}% complete.</strong>
-                        Complete the missing professional details so the regulatory offices can verify your account and workforce status quickly.
+                        Complete the missing professional details so the regulatory offices can verify your account and workforce status quickly. Missing: {{ profile_completion.missing_summary }}.
                     </div>
                 {% endif %}
 
@@ -303,20 +478,8 @@
                                 <div class="alert alert-danger">{{ form.non_field_errors }}</div>
                             {% endif %}
 
-                            <h5 class="profile-form-section-title">Identity & Contact Information</h5>
+                            <h5 class="profile-form-section-title">Contact Information</h5>
                             <div class="form-row">
-                                <div class="form-group col-md-4">
-                                    <label for="{{ form.first_name.id_for_label }}">First Name</label>
-                                    {{ form.first_name }}
-                                </div>
-                                <div class="form-group col-md-4">
-                                    <label for="{{ form.middle_name.id_for_label }}">Middle Name</label>
-                                    {{ form.middle_name }}
-                                </div>
-                                <div class="form-group col-md-4">
-                                    <label for="{{ form.last_name.id_for_label }}">Last Name</label>
-                                    {{ form.last_name }}
-                                </div>
                                 <div class="form-group col-md-6">
                                     <label>Username</label>
                                     <input type="text" class="form-control" value="{{ user.username }}" readonly>
@@ -342,20 +505,47 @@
                                     <div class="profile-photo-upload">
                                         <div class="profile-photo-upload-preview">
                                             {% if user.profile_image %}
-                                                <img src="{{ user.profile_image.url }}" alt="Current profile picture">
+                                                <img id="profilePhotoUploadPreview" data-profile-photo-display src="{% url 'user_profile_image' %}" alt="Current profile picture">
                                             {% else %}
-                                                <img src="{% static 'img/avatar.png' %}" alt="Current profile picture">
+                                                <img id="profilePhotoUploadPreview" data-profile-photo-display src="{% static 'img/avatar.png' %}" alt="Current profile picture">
                                             {% endif %}
                                         </div>
                                         <div class="profile-photo-upload-control">
                                             {{ form.profile_image }}
-                                            <small>Use a clear head-and-shoulders photo for staff verification.</small>
+                                            <small id="profilePhotoUploadFeedback" aria-live="polite">Use a clear head-and-shoulders photo for staff verification.</small>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="form-group col-md-12">
                                     <label for="{{ form.postal_address.id_for_label }}">Postal Address</label>
                                     {{ form.postal_address }}
+                                </div>
+                            </div>
+
+                            <h5 class="profile-form-section-title">Official Identity & Registration</h5>
+                            <div class="alert alert-light border profile-identity-lock" role="note">
+                                <div class="d-flex flex-wrap justify-content-between align-items-start">
+                                    <div class="pr-3">
+                                        <strong><i class="fas fa-lock mr-1" aria-hidden="true"></i>Registrar-controlled fields</strong>
+                                        <p class="mb-2 small">Legal name, national ID, applicant type, cadre, and Council/Board registration numbers are locked to protect the official register. Changes require evidence and an authorised registrar decision.</p>
+                                    </div>
+                                    {% if can_request_identity_correction %}
+                                    <a class="btn btn-outline-primary btn-sm mb-2" href="{% url 'professional_profile_update_request' %}">
+                                        <i class="fas fa-clipboard-check mr-1" aria-hidden="true"></i>Request identity correction
+                                    </a>
+                                    {% else %}
+                                    <a class="btn btn-outline-primary btn-sm mb-2" href="{% url 'enquiry_create' %}">
+                                        <i class="fas fa-envelope mr-1" aria-hidden="true"></i>Ask registrar for correction
+                                    </a>
+                                    {% endif %}
+                                </div>
+                                <div class="form-row mb-0">
+                                    <div class="form-group col-md-4 mb-2"><label>Legal name</label><input class="form-control" value="{{ user.get_full_name }}" readonly></div>
+                                    <div class="form-group col-md-4 mb-2"><label>Cadre</label><input class="form-control" value="{{ user.cadre_name|default:'Not recorded' }}" readonly></div>
+                                    <div class="form-group col-md-4 mb-2"><label>National / overseas</label><input class="form-control" value="{{ user.get_applicant_type_display }}" readonly></div>
+                                    <div class="form-group col-md-4 mb-0"><label>Licence number</label><input class="form-control" value="{{ user.license_number|default:'Not recorded' }}" readonly></div>
+                                    <div class="form-group col-md-4 mb-0"><label>Registration number</label><input class="form-control" value="{{ user.registration_number|default:'Not recorded' }}" readonly></div>
+                                    <div class="form-group col-md-4 mb-0"><label>National ID</label><input class="form-control" value="{% if user.national_id %}Recorded{% else %}Not recorded{% endif %}" readonly></div>
                                 </div>
                             </div>
 
@@ -419,28 +609,8 @@
                                 </div>
                             </div>
 
-                            <h5 class="profile-form-section-title">Account Identifiers</h5>
+                            <h5 class="profile-form-section-title">Account Preferences</h5>
                             <div class="form-row">
-                                <div class="form-group col-md-3">
-                                    <label for="{{ form.applicant_type.id_for_label }}">National / Overseas</label>
-                                    {{ form.applicant_type }}
-                                </div>
-                                <div class="form-group col-md-3">
-                                    <label for="{{ form.cadre_name.id_for_label }}">Cadre</label>
-                                    {{ form.cadre_name }}
-                                </div>
-                                <div class="form-group col-md-3">
-                                    <label for="{{ form.license_number.id_for_label }}">License Number</label>
-                                    {{ form.license_number }}
-                                </div>
-                                <div class="form-group col-md-3">
-                                    <label for="{{ form.registration_number.id_for_label }}">Registration Number</label>
-                                    {{ form.registration_number }}
-                                </div>
-                                <div class="form-group col-md-6">
-                                    <label for="{{ form.national_id.id_for_label }}">National ID</label>
-                                    {{ form.national_id }}
-                                </div>
                                 <div class="form-group col-md-6">
                                     <label for="{{ form.primary_contact_method.id_for_label }}">Preferred Contact Method</label>
                                     {{ form.primary_contact_method }}
@@ -532,6 +702,40 @@
 {% endblock %}
 
 {% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const photoInput = document.getElementById('{{ form.profile_image.id_for_label }}');
+    const feedback = document.getElementById('profilePhotoUploadFeedback');
+    let previewUrl = '';
+
+    if (!photoInput) return;
+    photoInput.setAttribute('accept', 'image/jpeg,image/png,image/webp');
+    photoInput.addEventListener('change', function () {
+        const file = photoInput.files && photoInput.files[0];
+        if (previewUrl) {
+            URL.revokeObjectURL(previewUrl);
+            previewUrl = '';
+        }
+        if (!file) {
+            if (feedback) feedback.textContent = 'No replacement photo selected. Your current private photo remains unchanged.';
+            return;
+        }
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            if (feedback) feedback.textContent = 'Choose a JPG, PNG, or WebP image for the profile photo preview.';
+            photoInput.value = '';
+            return;
+        }
+        previewUrl = URL.createObjectURL(file);
+        document.querySelectorAll('[data-profile-photo-display]').forEach(function (image) {
+            image.src = previewUrl;
+        });
+        if (feedback) feedback.textContent = 'Selected photo previewed privately on this device. Save Profile Settings to upload it.';
+    });
+    window.addEventListener('beforeunload', function () {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+    });
+});
+</script>
 {% if show_settings_modal %}
 <script>
 document.addEventListener('DOMContentLoaded', function () {

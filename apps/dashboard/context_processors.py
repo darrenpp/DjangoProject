@@ -12,6 +12,8 @@ from .access import (
     is_staff_dashboard_user,
 )
 from apps.documents.access import can_access_document_repository
+from apps.accounts.profile_completion import build_profile_completion
+from apps.accounts.operational_access import data_entry_access_context
 from .platform_standards import PLATFORM_STANDARD_BADGES, PLATFORM_STANDARDS_SUMMARY
 from .platform_resilience import current_platform_status
 
@@ -40,10 +42,32 @@ OFFICIAL_NURSING_COUNCIL_REFERENCES = [
 ]
 
 
+def _staff_welcome_name(user, account_name):
+    """A job title is presentation; an access role must never imply a job title."""
+    if getattr(user, 'role', '') not in {'admin', 'registrar', 'reviewer', 'board_member', 'mobile_collector'}:
+        return account_name
+    job_title = ' '.join(str(getattr(user, 'job_title', '') or '').split())
+    if not job_title:
+        return account_name
+    if job_title.casefold() in {'registrar', 'nursing council registrar', 'medical board registrar'}:
+        job_title = 'Registrar'
+    if account_name.casefold().startswith(job_title.casefold() + ' '):
+        return account_name
+    # The office has explicitly confirmed Ms Romanah's formal form of address.
+    # This display-only rule never participates in permissions or office scope.
+    honorific = ''
+    if (job_title == 'Registrar'
+            and str(getattr(user, 'first_name', '')).strip().casefold() == 'romanah'
+            and str(getattr(user, 'last_name', '')).strip().casefold() == 'kuaisombi'):
+        honorific = 'Ms. '
+    return f'{job_title} {honorific}{account_name}'
+
+
 def _dashboard_platform_title(request, user):
     path = getattr(request, 'path', '') or ''
     role = getattr(user, 'role', '')
     account_name = getattr(user, 'account_display_name', '') or getattr(user, 'username', '') or 'User'
+    account_name = _staff_welcome_name(user, account_name)
 
     if role in {'doctor', 'chw'} or '/medical-board/' in path:
         return f'Welcome, {account_name} To Your Medical Board Online Platform Dashboard'
@@ -54,11 +78,13 @@ def _dashboard_platform_title(request, user):
     if is_medical_board_user(user) and not is_nursing_council_user(user):
         return f'Welcome, {account_name} To Your Medical Board Online Platform Dashboard'
     if is_nursing_council_user(user) and not is_medical_board_user(user):
-        return f'Welcome, {account_name} To Your PNG Nursing Council Online Platform Dashboard'
+        return f'Welcome, {account_name} to your PNG Nursing Council Platform dashboard'
     return f'Welcome, {account_name} To Your PNG Regulatory Bodies Online Platform Dashboard'
 
 
 def _dashboard_platform_header_variant(title):
+    if 'PNG Nursing Council Platform dashboard' in title:
+        return 'nursing'
     if 'PNG Nursing Council Online Platform Dashboard' in title:
         return 'nursing'
     if 'PNG Nursing Council Board Portal' in title:
@@ -106,7 +132,22 @@ def _staff_page_guide(request, user):
         ],
     }
 
-    if url_name == 'scope_workspace':
+    if url_name.startswith('nursing_screening_'):
+        guide.update({
+            'key': 'v1-nursing-full-licence-screening',
+            'title': 'Full Licence Screening guide',
+            'purpose': 'Use this Nursing Council register to review screening applications, source committee lists and receipt evidence before linking the application workflow.',
+            'steps': [
+                'Import a workbook or add a screening application. Use batch and status filters to find the records you are reviewing.',
+                'Open an applicant, correct missing details, attach evidence and record review notes. Mark ready, then confirm the existing applicant match or create a pending application.',
+                'Reconcile repeated receipt references and enter each actual amount. Verify only with receipt evidence. Continue approval, issuance and collection through the existing application workflow.',
+            ],
+            'terms': [
+                {'label': 'Source approved list', 'description': 'Membership in the supplied committee worksheet. It does not automatically approve an application or issue a licence.'},
+                {'label': 'Recorded payment', 'description': 'The combined source amount. Individual receipt amounts and verified collections are reported separately.'},
+            ],
+        })
+    elif url_name == 'scope_workspace':
         guide.update({
             'title': 'My Workspace guide',
             'purpose': 'This is your personal starting point. It shows the tools, work queues, and reports that are available to your approved role and office.',
@@ -507,6 +548,11 @@ def portal_access(request):
     has_board_access = can_access_nursing_board_portal(user)
     dashboard_platform_title = _dashboard_platform_title(request, user)
     platform_resilience_status = current_platform_status()
+    profile_completion_warning = None
+    if getattr(user, 'is_authenticated', False):
+        completion = build_profile_completion(user)
+        if not completion['is_complete']:
+            profile_completion_warning = completion
     can_access_nursing_regulatory_alignment = (
         is_system_admin(user)
         or (getattr(user, 'role', '') == 'registrar' and is_nursing_council_staff(user))
@@ -522,6 +568,7 @@ def portal_access(request):
         'show_board_ai_assistant': has_board_access and (is_board_portal_context or is_board_member),
         'show_staff_ai_assistant': is_staff_dashboard_user(user) and not is_board_portal_context,
         'can_manage_regulatory_operations': can_manage_regulatory_operations(user),
+        'data_entry_access': data_entry_access_context(user),
         'is_system_admin': is_system_admin(user),
         'is_nursing_board_member': is_board_member,
         'can_access_nursing_regulatory_alignment': can_access_nursing_regulatory_alignment,
@@ -536,5 +583,6 @@ def portal_access(request):
         'dashboard_platform_header_variant': _dashboard_platform_header_variant(dashboard_platform_title),
         'dashboard_account_display_name': getattr(user, 'account_display_name', '') or getattr(user, 'username', '') or 'User',
         'platform_resilience_status': platform_resilience_status,
+        'profile_completion_warning': profile_completion_warning,
         'staff_page_guide': _staff_page_guide(request, user),
     }

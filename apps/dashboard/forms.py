@@ -145,6 +145,8 @@ class MedicalBoardATPReceiptForm(forms.ModelForm):
 class ATPLicenceCollectionRegisterForm(forms.ModelForm):
     """Staff entry form that mirrors the Nursing Council paper register book."""
 
+    RECORD_PICKER_LIMIT = 80
+
     class Meta:
         model = ATPLicenceCollectionRegister
         fields = [
@@ -161,7 +163,11 @@ class ATPLicenceCollectionRegisterForm(forms.ModelForm):
             "notes",
         ]
         widgets = {
-            "practicing_record": forms.Select(attrs={"class": "form-control"}),
+            "practicing_record": forms.Select(attrs={
+                "class": "form-control atp-record-picker",
+                "size": "8",
+                "data-atp-record-picker": "true",
+            }),
             "receipt": forms.Select(attrs={"class": "form-control"}),
             "applicant_name": forms.TextInput(attrs={"class": "form-control"}),
             "hospital_clinic_or_institution": forms.TextInput(attrs={"class": "form-control"}),
@@ -177,7 +183,7 @@ class ATPLicenceCollectionRegisterForm(forms.ModelForm):
             "notes": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
         }
 
-    def __init__(self, *args, receipt_queryset=None, **kwargs):
+    def __init__(self, *args, receipt_queryset=None, record_search="", **kwargs):
         super().__init__(*args, **kwargs)
         practicing_records = PracticingLicenseRecord.objects.filter(
             record_type="practicing_license",
@@ -190,10 +196,51 @@ class ATPLicenceCollectionRegisterForm(forms.ModelForm):
             )
         else:
             practicing_records = practicing_records.filter(atp_collection_register_entry__isnull=True)
-        self.fields["practicing_record"].queryset = practicing_records.order_by("-record_year", "full_name", "pk")
+        selected_record_id = None
+        selected_value = None
+        if self.is_bound:
+            selected_value = self.data.get(self.add_prefix("practicing_record"))
+        elif self.instance and self.instance.pk:
+            selected_value = self.instance.practicing_record_id
+        else:
+            selected_value = self.initial.get("practicing_record")
+        try:
+            selected_record_id = int(selected_value)
+        except (TypeError, ValueError):
+            selected_record_id = None
+
+        self.record_search = " ".join(str(record_search or "").split())
+        filtered_records = practicing_records
+        if self.record_search:
+            search_filter = (
+                Q(full_name__icontains=self.record_search)
+                | Q(registration_no__icontains=self.record_search)
+                | Q(practitioner_number__icontains=self.record_search)
+                | Q(workplace_address__icontains=self.record_search)
+                | Q(institution_name__icontains=self.record_search)
+                | Q(source_sheet_name__icontains=self.record_search)
+            )
+            if self.record_search.isdigit():
+                search_filter |= Q(record_year=int(self.record_search))
+            filtered_records = filtered_records.filter(search_filter)
+
+        ordered_records = filtered_records.order_by("-record_year", "full_name", "pk")
+        self.record_total_matches = ordered_records.count()
+        picker_ids = list(ordered_records.values_list("pk", flat=True)[:self.RECORD_PICKER_LIMIT])
+        if selected_record_id and selected_record_id not in picker_ids:
+            picker_ids.append(selected_record_id)
+        self.record_has_more_results = self.record_total_matches > self.RECORD_PICKER_LIMIT
+        self.record_picker_limit = self.RECORD_PICKER_LIMIT
+        self.fields["practicing_record"].queryset = practicing_records.filter(pk__in=picker_ids).order_by("-record_year", "full_name", "pk")
+        self.fields["practicing_record"].label = "Issued ATP / practising licence record"
+        self.fields["practicing_record"].empty_label = "Search or choose an issued ATP record"
+        self.fields["practicing_record"].help_text = (
+            "Search by applicant name, registration number, practitioner number, facility, institute, source sheet, or year. "
+            "Only Nursing Council ATP/practising licence records not already collected are shown."
+        )
         self.fields["practicing_record"].label_from_instance = lambda record: (
-            f"{record.full_name} — {record.registration_no or record.practitioner_number or 'No registration'} "
-            f"({record.record_year or 'No year'})"
+            f"{record.full_name} - {record.registration_no or record.practitioner_number or 'No registration'} "
+            f"({record.record_year or 'No year'}) - {record.workplace_address or record.institution_name or record.source_sheet_name or 'No facility'}"
         )
         self.fields["receipt"].required = False
         self.fields["receipt"].queryset = receipt_queryset if receipt_queryset is not None else Receipt.objects.none()

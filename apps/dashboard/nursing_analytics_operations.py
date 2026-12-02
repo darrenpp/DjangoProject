@@ -9,6 +9,7 @@ They never write to the analytics snapshot.
 from __future__ import annotations
 
 from datetime import date
+import re
 
 from django import forms
 from django.db.models import Q
@@ -34,6 +35,25 @@ FULL_LICENCE_RECORD_TYPES = ("full", "full_approved")
 PROMOTION_BATCH_NAME = "Staff-verified Nursing analytics pathway promotions"
 PROMOTION_BATCH_KIND = "nursing_analytics_promotion"
 PROMOTION_SHEET_NAME = "Analytics pathway promotion"
+
+# These values occur in historic workbook rows when an identifier was not
+# recorded.  They are data-quality markers, not practitioner identifiers.  In
+# particular, thousands of ATP rows contain ``TBA`` and must never be joined
+# into one person's lifecycle pathway.
+_IDENTIFIER_PLACEHOLDERS = {
+    "-",
+    "—",
+    "N/A",
+    "NA",
+    "NONE",
+    "NULL",
+    "UNKNOWN",
+    "NOT AVAILABLE",
+    "NOT APPLICABLE",
+    "NOT CAPTURED",
+    "TBA",
+    "TBD",
+}
 
 _PROFESSIONAL_CONFIG = {
     "nursingprofessional": {
@@ -64,6 +84,31 @@ def _normalised_identifier(value):
     return " ".join(str(value or "").upper().split())
 
 
+def _is_usable_identifier(value):
+    """Return whether a value can safely link two lifecycle source rows.
+
+    Registration link keys use prefixes such as ``REG:`` and ``PRAC:``.  The
+    underlying value still has to be an actual identifier, rather than a
+    workbook placeholder such as ``PRAC:TBA``.
+    """
+    key = _normalised_identifier(value)
+    if not key:
+        return False
+    identifier = key.split(":", 1)[-1].strip()
+    if identifier in _IDENTIFIER_PLACEHOLDERS:
+        return False
+    # All supported Nursing Council registration and practitioner identifiers
+    # contain a numeric component.  Requiring one prevents text placeholders
+    # from being promoted into person links.
+    return bool(re.search(r"\d", identifier))
+
+
+def _uses_name_only_identity(fact):
+    return "NAME ONLY" in _normalised_identifier(
+        getattr(fact, "identity_confidence", "")
+    )
+
+
 def _identifier_values(facts):
     """Return exact registration/practitioner identifiers from fact rows.
 
@@ -77,7 +122,7 @@ def _identifier_values(facts):
         for field_name in ("registration_no", "practitioner_no"):
             value = getattr(fact, field_name, "")
             key = _normalised_identifier(value)
-            if key and key not in values:
+            if _is_usable_identifier(value) and key not in values:
                 values[key] = str(value).strip()
     return values
 
@@ -93,17 +138,21 @@ def _identifier_query(identifiers, field_names):
 
 
 def _pathway_identity_query(fact):
-    if fact.person_group_key:
+    # A low-confidence, name-only group is useful for data-quality review but
+    # is not reliable enough to join lifecycle records.  Start that pathway
+    # from an actual identifier only, so that common placeholders cannot make
+    # unrelated people appear as one lifecycle.
+    if fact.person_group_key and not _uses_name_only_identity(fact):
         return Q(person_group_key=fact.person_group_key)
-    if fact.registration_link_key:
+    if _is_usable_identifier(fact.registration_link_key):
         return Q(registration_link_key=fact.registration_link_key)
-    if fact.registration_no:
+    if _is_usable_identifier(fact.registration_no):
         return (
             Q(registration_no=fact.registration_no)
             | Q(practitioner_no=fact.registration_no)
             | Q(registration_link_key=fact.registration_no)
         )
-    if fact.practitioner_no:
+    if _is_usable_identifier(fact.practitioner_no):
         return (
             Q(practitioner_no=fact.practitioner_no)
             | Q(registration_no=fact.practitioner_no)
@@ -113,7 +162,12 @@ def _pathway_identity_query(fact):
 
 
 def pathway_facts_for_fact(fact):
-    """Return a display-only, exact-registration-reconciled pathway queryset."""
+    """Return a safe, display-only lifecycle pathway queryset.
+
+    High-confidence curated groups may supply the initial source evidence.
+    Any additional rows must share a usable exact identifier.  Name-only
+    groups and placeholders (for example ``TBA``) cannot expand a pathway.
+    """
     queryset = NursingLifecycleFact.objects.filter(snapshot=fact.snapshot)
     identity_query = _pathway_identity_query(fact)
     grouped_facts = list(queryset.filter(identity_query).only("registration_no", "practitioner_no"))

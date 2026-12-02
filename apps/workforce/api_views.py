@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.parsers import FormParser, MultiPartParser
-from rest_framework_simplejwt.authentication import JWTAuthentication
+from apps.accounts.jwt_authentication import MFAAwareJWTAuthentication
 
 from .models import (
     Application,
@@ -77,6 +77,7 @@ MOBILE_TARGET_MODELS = {
 MOBILE_FORM_DEFAULTS = {
     "MD1": ("medical_board", "medical_doctor"),
     "MD2": ("medical_board", "medical_renewal"),
+    "HEO1": ("medical_board", "health_extension_officer"),
     "CHW1": ("medical_board", "community_health_worker"),
     "MBSP": ("medical_board", "medical_specialist"),
     "MBRN": ("medical_board", "medical_renewal"),
@@ -308,7 +309,7 @@ def _duplicate_score(record, *, registration_no, email, first_name, last_name, d
 
 
 @api_view(["GET"])
-@authentication_classes([SessionAuthentication, JWTAuthentication])
+@authentication_classes([SessionAuthentication, MFAAwareJWTAuthentication])
 @permission_classes([IsAuthenticated])
 def mobile_bootstrap(request):
     assigned_scopes = _assigned_mobile_scopes(request.user)
@@ -354,7 +355,7 @@ def mobile_bootstrap(request):
 
 
 @api_view(["POST"])
-@authentication_classes([SessionAuthentication, JWTAuthentication])
+@authentication_classes([SessionAuthentication, MFAAwareJWTAuthentication])
 @permission_classes([IsAuthenticated])
 def mobile_duplicate_check(request):
     scope, error_response = _mobile_scope_error(request.user, request.data.get("office_scope"))
@@ -411,7 +412,7 @@ def mobile_duplicate_check(request):
 
 
 @api_view(["POST"])
-@authentication_classes([SessionAuthentication, JWTAuthentication])
+@authentication_classes([SessionAuthentication, MFAAwareJWTAuthentication])
 @permission_classes([IsAuthenticated])
 def mobile_sync_batch(request):
     records = request.data.get("records") or []
@@ -507,7 +508,7 @@ def mobile_sync_batch(request):
 
 
 @api_view(["POST"])
-@authentication_classes([SessionAuthentication, JWTAuthentication])
+@authentication_classes([SessionAuthentication, MFAAwareJWTAuthentication])
 @parser_classes([MultiPartParser, FormParser])
 @permission_classes([IsAuthenticated])
 def mobile_attachment_upload(request):
@@ -583,7 +584,7 @@ def mobile_attachment_upload(request):
 
 
 @api_view(["GET"])
-@authentication_classes([SessionAuthentication, JWTAuthentication])
+@authentication_classes([SessionAuthentication, MFAAwareJWTAuthentication])
 @permission_classes([IsAuthenticated])
 def mobile_sync_status(request):
     assigned_scopes = _assigned_mobile_scopes(request.user)
@@ -673,7 +674,7 @@ class StaffViewSet(viewsets.ReadOnlyModelViewSet):
     """
     serializer_class = StaffSerializer
     pagination_class = StandardResultsSetPagination
-    authentication_classes = [SessionAuthentication, JWTAuthentication]
+    authentication_classes = [SessionAuthentication, MFAAwareJWTAuthentication]
     permission_classes = [IsAuthenticated]
 
     PROFESSIONAL_MODELS = {

@@ -1,0 +1,12 @@
+<div class="card mb-4" id="recent-imported-institution-lists">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+        <h3 class="card-title mb-0"><i class="fas fa-school mr-2"></i>Recently Imported Institution Lists</h3>
+        <a href="{{ recent_institution_lists.all_url }}" class="btn btn-sm btn-outline-primary">View all lists ({{ recent_institution_lists.total }})</a>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted">Latest institution lists for this office, ordered by import date. Open a list to see its imported names, registration numbers, qualifications and source rows.</p>
+        {% include "dashboard/_institution_list_table.html" with institution_list_rows=recent_institution_lists.rows %}
+    </div>
+</div>
+
+{% include "dashboard/_data_processing_flow.html" %}

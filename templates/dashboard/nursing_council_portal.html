@@ -104,6 +104,23 @@
         box-shadow: 0 8px 24px rgba(16, 32, 51, .06);
         padding: 18px;
     }
+    .nc-header-identity {
+        align-items: center;
+        display: flex;
+        gap: 14px;
+        max-width: 820px;
+    }
+    .nc-header-logo {
+        background: #ffffff;
+        border: 1px solid var(--nc-line);
+        border-radius: 50%;
+        box-shadow: 0 8px 20px rgba(15, 76, 129, .12);
+        flex: 0 0 auto;
+        height: 76px;
+        object-fit: contain;
+        padding: 4px;
+        width: 76px;
+    }
     .nc-kicker {
         color: var(--nc-green);
         font-size: .78rem;
@@ -447,6 +464,15 @@
         min-height: 34px;
         padding: 6px 12px;
     }
+    @media (max-width: 720px) {
+        .nc-header-identity {
+            align-items: flex-start;
+        }
+        .nc-header-logo {
+            height: 58px;
+            width: 58px;
+        }
+    }
 </style>
 {% endblock %}
 
@@ -454,15 +480,22 @@
 <div class="nursing-portal">
     <div class="nc-regulator-header mb-3">
         <div class="d-flex flex-wrap justify-content-between">
-            <div>
-                <div class="nc-kicker">PNG Nursing Council Regulatory Operations</div>
-                <h2>Register verification, provisional-to-full pathways, ATP renewal, schools, and fitness to practise</h2>
-                <p class="nc-header-note">Nursing Council work is separated from Medical Board records and kept aligned to the NC pathway, education, and public-protection model.</p>
+            <div class="nc-header-identity">
+                <img src="{% static 'img/nursing_council/Nursing_Council_Logo.jpeg' %}" alt="Papua New Guinea Nursing Council logo" class="nc-header-logo">
+                <div>
+                    <div class="nc-kicker">PNG Nursing Council Regulatory Operations</div>
+                    <h2>Register verification, provisional-to-full pathways, ATP renewal, schools, and fitness to practise</h2>
+                    <p class="nc-header-note">Nursing Council work is separated from Medical Board records and kept aligned to the NC pathway, education, and public-protection model.</p>
+                </div>
             </div>
             <div class="nc-header-actions">
+<a class="btn btn-sm btn-outline-primary" href="{% url 'cleansing_workbench' %}?scope=nursing"><i class="fas fa-broom mr-1" aria-hidden="true"></i>AI Cleansing Workbench</a>
+                <a href="{% url 'data_processing_visualization' %}?scope=nursing" class="btn btn-outline-info btn-sm"><i class="fas fa-chart-line mr-1" aria-hidden="true"></i> Data Visualization</a>
                 <a href="{% url 'nursing_forms_portal' %}" class="btn btn-primary btn-sm"><i class="fas fa-file-signature mr-1"></i> Forms</a>
                 <a href="{% url 'public_nursing_register_search_root' %}" class="btn btn-outline-primary btn-sm"><i class="fas fa-search mr-1"></i> Register Search</a>
-                <a href="{% url 'atp_collection_register' %}" class="btn btn-outline-success btn-sm"><i class="fas fa-book-open mr-1"></i> ATP Register</a>
+                <a href="{% url 'review_centre' %}?scope=nursing&amp;queue=atp_applications" class="btn btn-success btn-sm"><i class="fas fa-clipboard-check mr-1"></i> ATP Renewal Reviews</a>
+                {% include "dashboard/_collection_register_tabs.html" %}
+                <a href="{% url 'atp_collection_register' %}" class="btn btn-outline-success btn-sm"><i class="fas fa-book-open mr-1"></i> ATP Collection Register</a>
                 <a href="{% url 'workforce_map' %}?office=nursing" class="btn btn-outline-info btn-sm"><i class="fas fa-map-location-dot mr-1"></i> Map</a>
                 <a href="{% url 'complaint_case_list' %}?office=nursing" class="btn btn-outline-danger btn-sm"><i class="fas fa-scale-balanced mr-1"></i> ICMS</a>
                 {% if can_manage_nursing_operations %}
@@ -481,11 +514,33 @@
     </div>
 
     {% if can_manage_nursing_operations %}
+    <div class="card mb-3 border-success" id="atp-gender-quick-access">
+        <div class="card-body d-flex flex-wrap align-items-center justify-content-between">
+            <div class="mr-3"><h2 class="h4 mb-1"><i class="fas fa-venus-mars mr-2" aria-hidden="true"></i>ATP Gender Distribution</h2>
+                <p class="mb-2">View female and male ATP totals by year, check missing gender data, and download the report.</p></div>
+            <div>
+                <a class="btn btn-primary mr-2 mb-2" href="{% url 'atp_gender_report' %}">Open ATP Gender Distribution</a>
+                <a class="btn btn-outline-success mb-2" href="{% url 'atp_gender_report' %}?start_year=2022&amp;end_year=2026&amp;format=pdf">Download 2022-2026 PDF</a>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    {% include "dashboard/_nursing_import_review_notice.html" %}
+    <div class="card mb-3 border-info">
+        <div class="card-body d-flex flex-wrap align-items-center justify-content-between">
+            <div><h2 class="h5 mb-1">Full Licence Screening</h2><p class="mb-1">Review imported screening lists, applicant matches, committee-list membership and receipt evidence. Screening applications are tracked separately from issued licences and active workforce totals.</p></div>
+            <a class="btn btn-primary" href="{% url 'nursing_screening_register' %}">Open screening dashboard</a>
+        </div>
+    </div>
+    {% include "dashboard/_scoped_kpis.html" %}
+
+    {% if can_manage_nursing_operations %}
     <div class="modal fade" id="nursingWorkbookImportModal" tabindex="-1" aria-labelledby="nursingWorkbookImportModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content">
                 <form id="nursingWorkbookImportForm" enctype="multipart/form-data">
                     {% csrf_token %}
+                    <input type="hidden" name="confirmed" value="0">
                     <div class="modal-header">
                         <h5 class="modal-title" id="nursingWorkbookImportModalLabel">Select Nursing Council Workbook</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -523,6 +578,7 @@
     </div>
 
     {% include "dashboard/_nursing_workforce_intelligence.html" %}
+    {% include "dashboard/_recent_institution_lists.html" %}
     {% include "dashboard/_nursing_workforce_forecast.html" %}
 
     <div class="row mb-4" id="nursing-public-protection">
@@ -579,6 +635,7 @@
                         <a class="nursing-shortcut-link" href="{% url 'regulatory_decision_list' %}"><i class="fas fa-file-signature"></i> Decisions</a>
                         <a class="nursing-shortcut-link" href="#nursing-summary"><i class="fas fa-gauge-high"></i> Key Totals</a>
                         <a class="nursing-shortcut-link" href="#institution-facility-breakdown"><i class="fas fa-hospital"></i> Facilities & Institutions</a>
+                        <a class="nursing-shortcut-link" href="#recent-imported-institution-lists"><i class="fas fa-school"></i> Imported Institution Lists</a>
                         <a class="nursing-shortcut-link" href="#registrar-worker-origin-table"><i class="fas fa-plane-arrival"></i> National / Overseas Workers</a>
                         <a class="nursing-shortcut-link" href="#nursing-operations"><i class="fas fa-cogs"></i> Operations</a>
                         <a class="nursing-shortcut-link" href="#workflow-pathways"><i class="fas fa-compass"></i> Workflow Guide</a>
@@ -1122,6 +1179,7 @@
                             <table class="table table-sm table-bordered">
                                 <tbody>
                                     <tr><th>Recognised PNG nursing schools</th><td>{{ reference_breakdown.png_nursing_school_count }}</td></tr>
+                                    <tr><th>Private schools not under Higher Education yet</th><td>{{ reference_breakdown.private_pending_school_count }}</td></tr>
                                     <tr><th>Government nursing schools</th><td>{{ reference_breakdown.government_nursing_school_count }}</td></tr>
                                     <tr><th>Non-government nursing schools</th><td>{{ reference_breakdown.non_government_nursing_school_count }}</td></tr>
                                     <tr><th>Ownership review still needed</th><td>{{ reference_breakdown.review_nursing_school_count }}</td></tr>
@@ -1186,6 +1244,16 @@
                                 </table>
                             </div>
                             <p class="small text-muted mb-0">Click a matched institution name to view graduands and sort by year or cadre. Unmatched names open the map reference for cleanup.</p>
+                            <p class="small text-muted mt-2">Reference: {{ reference_breakdown.nursing_school_source_reference }}.</p>
+                            <h5 class="mt-4">Private schools not under Higher Education yet</h5>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered">
+                                    <thead><tr><th>Institution</th><th>Higher Education status</th></tr></thead>
+                                    <tbody>{% for row in nursing_private_pending_reference_rows %}
+                                        <tr><td><a href="{{ row.detail_url|default:row.map_url }}">{{ row.name }}</a></td><td>{{ row.recognition_status }}</td></tr>
+                                    {% endfor %}</tbody>
+                                </table>
+                            </div>
                         </div>
                         <div class="col-xl-6 mb-3">
                             <h4 class="h6 font-weight-bold mb-2">Facility And Workplace Detail</h4>
@@ -1273,6 +1341,20 @@
                         <strong>How to use these tools:</strong> choose the task that matches the work you are doing, click the button once, and wait for the success message before leaving the page. Use imports when new records arrive, run the audit before review or export, and generate reports after data updates so summaries stay current.
                     </div>
                     {% if can_manage_nursing_operations %}
+                    <div class="border rounded p-3 mb-4" id="atp-gender-report">
+                        <h4>ATP Gender Distribution</h4>
+                        <p>Calculate female, male, missing and invalid gender totals across the whole Nursing Council ATP register, with a year-by-year breakdown and source notes.</p>
+                        <a href="{% url 'atp_gender_report' %}?start_year=2022&amp;end_year=2026" class="btn btn-primary mr-2 mb-2">Calculate by Year Range</a>
+                        <a href="{% url 'atp_gender_report' %}?start_year=2022&amp;end_year=2026&amp;format=pdf" class="btn btn-success mb-2">Download 2022-2026 PDF</a>
+                    </div>
+                    <div class="border rounded p-3 mb-4" id="nursing-totals-report">
+                        <h4>Nurses and Midwives Totals</h4>
+                        <p>Generate full-licence totals, Midwife ATP records by year and source sheet, cadre and province breakdowns, and data-quality notes. Historical record totals are shown separately from current headcounts.</p>
+                        <a href="{% url 'export_nursing_totals' 'docx' %}" class="btn btn-primary mr-2 mb-2" data-progress-link data-download-link data-progress-text="Preparing the Nurses and Midwives Totals Word report.">Download Word</a>
+                        <a href="{% url 'export_nursing_totals' 'pdf' %}" class="btn btn-secondary mr-2 mb-2" data-progress-link data-download-link data-progress-text="Preparing the Nurses and Midwives Totals PDF report.">Download PDF</a>
+                        <a href="{% url 'export_nursing_totals' 'xlsx' %}" class="btn btn-success mb-2" data-progress-link data-download-link data-progress-text="Preparing the Nurses and Midwives Totals Excel workbook.">Download Excel</a>
+                        <p class="small mb-0">Each report includes its source date and is saved in <a href="{% url 'generated_report_list' %}">My Reports</a>.</p>
+                    </div>
                     <div class="row">
                         <div class="col-md-3">
                             <button class="btn btn-primary btn-block mb-3" onclick="executeCommand('bootstrap_reference_data')">
@@ -1325,13 +1407,13 @@
                             </a>
                         </div>
                         <div class="col-md-3">
-                            <a href="{% url 'export_monthly_analytics_excel' %}?office=nursing" class="btn btn-info btn-block mb-3" data-progress-link data-download-link data-success-redirect="{% url 'main_dashboard' %}" data-progress-text="Preparing Nursing Council monthly analytics workbook for Excel.">
+                            <a href="{% url 'export_monthly_analytics_excel' %}?office=nursing" class="btn btn-info btn-block mb-3" data-progress-link data-download-link data-success-redirect="{% url 'nursing_council_portal' %}" data-progress-text="Preparing Nursing Council monthly analytics workbook for Excel.">
                                 <i class="fas fa-chart-column"></i><br>Monthly Excel Report
                             </a>
                         </div>
                         <div class="col-md-3">
-                            <a href="{% url 'export_monthly_analytics_pdf' %}?office=nursing" class="btn btn-secondary btn-block mb-3" data-progress-link data-download-link data-success-redirect="{% url 'main_dashboard' %}" data-progress-text="Preparing the Nursing Council monthly analytics PDF report.">
-                                <i class="fas fa-file-pdf"></i><br>Monthly PDF Report
+                            <a href="{% url 'export_monthly_analytics_pdf' %}?office=nursing" class="btn btn-secondary btn-block mb-3" data-progress-link data-download-link data-success-redirect="{% url 'nursing_council_portal' %}" data-progress-text="Preparing the Nursing Council PHA statistics report with graphs and scoped analytics.">
+                                <i class="fas fa-file-pdf"></i><br>Generate PHA Statistics Report
                             </a>
                         </div>
                     </div>
@@ -1420,7 +1502,8 @@
                     {% else %}
                     <div class="alert alert-warning mb-0">
                         <strong>Operations locked for reviewer accounts.</strong>
-                        Your account can view Nursing Council dashboard information and review queues within your assigned scope, but imports, workflow configuration, report generation, audit commands, exports, and approval tools are restricted to approved Registrar or System Admin users. To request full operational access, open My Profile and use the approval request button.
+                        Your account can view Nursing Council dashboard information and review queues within your assigned scope. Request data entry access to add and update records using the operational tools, subject to Registrar or System Admin approval.
+                        <div class="mt-3">{% include 'accounts/partials/data_entry_access_button.html' %}</div>
                     </div>
                     {% endif %}
                 </div>
@@ -1560,6 +1643,10 @@
                 </div>
                 <div class="card-body">
                     <canvas id="atpGenderChart" height="220"></canvas>
+                    {% if can_manage_nursing_operations %}
+                    <a class="btn btn-outline-primary btn-sm mt-3" href="{% url 'atp_gender_report' %}">View all years and download PDF</a>
+                    {% endif %}
+
                 </div>
             </div>
         </div>
@@ -1895,6 +1982,8 @@
         </div>
     </div>
 
+    {% include "dashboard/_practitioner_number_batches.html" %}
+
     <!-- Provisional License Tracking -->
     <div class="row mt-4" id="provisional-licence-tracking">
         <div class="col-md-12">
@@ -2202,7 +2291,8 @@ const nursingWorkbookImportOptions = {
         loadingTitle: 'Starting provisional import',
         loadingText: 'The selected provisional workbook is being uploaded and queued for import.',
         successTitle: 'Provisional import started',
-        fallbackMessage: 'Provisional import started.'
+        fallbackMessage: 'Provisional import started.',
+        confirmMessage: 'Import the selected provisional workbook now? This will update Nursing Council provisional records and import batches.'
     },
     full_licence: {
         endpoint: '{% url "upload_full_licence_workbook_import" %}',
@@ -2213,7 +2303,8 @@ const nursingWorkbookImportOptions = {
         loadingTitle: 'Starting full-licence import',
         loadingText: 'The selected full-licence workbook is being uploaded and queued for import.',
         successTitle: 'Full-licence import started',
-        fallbackMessage: 'Full-licence import started.'
+        fallbackMessage: 'Full-licence import started.',
+        confirmMessage: 'Import the selected full-licence workbook now? This will update Nursing Council full-licence records and import batches.'
     },
     atp: {
         endpoint: '{% url "upload_atp_workbook_import" %}',
@@ -2224,9 +2315,15 @@ const nursingWorkbookImportOptions = {
         loadingTitle: 'Starting ATP import',
         loadingText: 'The selected ATP workbook is being uploaded and queued for import.',
         successTitle: 'ATP import started',
-        fallbackMessage: 'ATP import started.'
+        fallbackMessage: 'ATP import started.',
+        confirmMessage: 'Import the selected ATP workbook now? This will update Nursing Council ATP records, payments, and import batches.'
     }
 };
+
+const nursingImportCommands = new Set([
+    'import_ndata_workbook',
+    'import_workforce_files'
+]);
 
 let activeNursingWorkbookImport = nursingWorkbookImportOptions.atp;
 let nursingImportRequestedOnLoad = false;
@@ -2311,8 +2408,12 @@ function submitNursingWorkbookImport(event) {
         alert('Select the workbook to import.');
         return;
     }
+    if (!confirm(activeNursingWorkbookImport.confirmMessage || 'Import the selected Nursing Council workbook now?')) {
+        return;
+    }
 
     const formData = new FormData(form);
+    formData.set('confirmed', '1');
     if (window.showAppLoading) {
         window.showAppLoading(
             activeNursingWorkbookImport.loadingTitle,
@@ -2386,14 +2487,21 @@ function executeCommand(command) {
         loadingText: 'Please wait while the system processes the requested command.',
         loadingMeta: 'The status bar remains active while records and statistics are updated.'
     };
+    const isImportCommand = nursingImportCommands.has(command);
+    const confirmMessage = isImportCommand
+        ? 'Import Nursing Council records now? This will update registry records, import batches, and dashboard statistics.'
+        : guidance.confirmMessage;
 
-    if (confirm(guidance.confirmMessage)) {
+    if (confirm(confirmMessage)) {
         if (window.showAppLoading) {
             window.showAppLoading(guidance.loadingTitle, guidance.loadingText, guidance.loadingMeta);
         }
         const payload = new URLSearchParams();
         payload.append('command', command);
         payload.append('csrfmiddlewaretoken', '{{ csrf_token }}');
+        if (isImportCommand) {
+            payload.append('confirmed', '1');
+        }
         axios.post('{% url "execute_management_command" %}', payload, {
             headers: {
                 'X-CSRFToken': '{{ csrf_token }}',

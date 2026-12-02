@@ -7,7 +7,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 from docx import Document as WordDocument
 from docx.enum.section import WD_ORIENTATION
@@ -24,8 +24,15 @@ from openpyxl.worksheet.table import Table as ExcelTable, TableStyleInfo
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.graphics.charts.barcharts import VerticalBarChart
+from reportlab.graphics.charts.piecharts import Pie
+from reportlab.graphics.shapes import Drawing, Rect, String
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from apps.dashboard.medical_report_coverage import (
+    build_medical_source_coverage, coverage_table_rows, HEADERS as MEDICAL_COVERAGE_HEADERS,
+)
+from apps.dashboard.nursing_report_coverage import (build_nursing_source_coverage, nursing_table_rows, HEADERS as NURSING_COVERAGE_HEADERS)
 from apps.common.models import DuplicateReviewQueue
 from apps.dashboard.models import Receipt
 from apps.workforce.models import (
@@ -46,7 +53,76 @@ from apps.workforce.models import (
 NURSING_TARGETS = ["nursingprofessional", "midwife", "nurseaide", "healthstudent"]
 MEDICAL_TARGETS = ["medicaldoctor", "communityhealthworker", "other"]
 NURSING_FORMS = ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "NC1", "NC2", "NC3", "NC4", "NC5", "NC6", "NC7", "NC8", "NC9", "NC10", "NC11"]
-MEDICAL_FORMS = ["MD1", "MD2", "CHW1", "MBSP", "MBRN", "MBAC", "MBPF", "MBTC"]
+MEDICAL_FORMS = ["MD1", "MD2", "HEO1", "CHW1", "MBSP", "MBRN", "MBAC", "MBPF", "MBTC"]
+PNG_REPORT_PROVINCES = [
+    "National Capital District",
+    "Central Province",
+    "Gulf Province",
+    "Milne Bay Province",
+    "Northern (Oro) Province",
+    "Western Province",
+    "Enga Province",
+    "Hela Province",
+    "Jiwaka Province",
+    "Simbu Province",
+    "Eastern Highlands Province",
+    "Southern Highlands Province",
+    "Western Highlands Province",
+    "Morobe Province",
+    "Madang Province",
+    "East Sepik Province",
+    "Sandaun Province",
+    "Manus Province",
+    "New Ireland Province",
+    "East New Britain Province",
+    "West New Britain Province",
+    "Autonomous Region of Bougainville",
+]
+PHA_REVIEW_LABEL = "Province not captured / review"
+PROVINCE_ALIAS_GROUPS = [
+    (("NCD", "NATIONAL CAPITAL DISTRICT", "BOROKO NCD", "BOROKO, NCD", "NATIONAL CAPITAL PROVINCE"), "National Capital District"),
+    (("MP", "MOROBE", "LAE MOROBE", "LAE, MOROBE"), "Morobe Province"),
+    (("MBP", "MILNE BAY"), "Milne Bay Province"),
+    (("EHP", "EASTERN HIGHLANDS", "GOROKA", "EASTERN HIGHLAND"), "Eastern Highlands Province"),
+    (("WHP", "WESTERN HIGHLANDS", "MT HAGEN", "MOUNT HAGEN"), "Western Highlands Province"),
+    (("SHP", "SOUTHERN HIGHLANDS", "SOURTHERN HIGHLANDS", "MENDI", "SOUTHERN H P", "SOUTHERN H/P", "SOUTHERN HP"), "Southern Highlands Province"),
+    (("AROB", "BOUGAINVILLE"), "Autonomous Region of Bougainville"),
+    (("ENBP", "EAST NEW BRITAIN", "KOKOPO", "RABAUL"), "East New Britain Province"),
+    (("WNBP", "WEST NEW BRITAIN", "KIMBE"), "West New Britain Province"),
+    (("ESP", "EAST SEPIK", "WEWAK"), "East Sepik Province"),
+    (("WSP", "WEST SEPIK", "SANDAUN", "SAUNDAUN", "VANIMO"), "Sandaun Province"),
+    (("NIP", "NEW IRELAND", "KAVIENG"), "New Ireland Province"),
+    (("EP", "ENGA", "WABAG"), "Enga Province"),
+    (("WP", "WESTERN PROVINCE", "WESTERN PROV", "WESTERN"), "Western Province"),
+    (("OP", "ORO", "NORTHERN", "POPONDETTA"), "Northern (Oro) Province"),
+    (("SIMBU", "CHIMBU", "KUNDIAWA"), "Simbu Province"),
+    (("MADANG",), "Madang Province"),
+    (("CENTRAL",), "Central Province"),
+    (("GULF",), "Gulf Province"),
+    (("HELA", "TARI"), "Hela Province"),
+    (("JIWAKA",), "Jiwaka Province"),
+    (("MANUS",), "Manus Province"),
+]
+MEDICAL_TARGET_LABELS = {
+    "medicaldoctor": "Medical Practitioner",
+    "communityhealthworker": "Community Health Worker",
+    "other": "Allied Health / Other",
+}
+NURSING_TARGET_LABELS = {
+    "nursingprofessional": "Registered Nurse",
+    "midwife": "Midwife",
+    "nurseaide": "Nurse Aide",
+    "healthstudent": "Graduand / Student",
+}
+AGE_BAND_ORDER = [
+    "Under 25",
+    "25-34",
+    "35-44",
+    "45-54",
+    "55-64",
+    "65+",
+    "Age not captured",
+]
 GOV_NAVY = "12324A"
 GOV_GREEN = "0F766E"
 GOV_GOLD = "B0892F"
@@ -100,6 +176,532 @@ def _count_by(rows, key_name, default="Not captured", limit=15):
         label = getattr(row, key_name, "") or default
         counts[label] += 1
     return sorted(counts.items(), key=lambda item: item[1], reverse=True)[:limit]
+
+
+def _normalize_report_province_label(value):
+    text = " ".join(str(value or "").replace("\n", " ").replace(".", " ").split())
+    upper = text.upper()
+    if not text:
+        return ""
+    for tokens, label in PROVINCE_ALIAS_GROUPS:
+        if any(token == upper or token in upper for token in tokens):
+            return label
+    if upper in {province.upper() for province in PNG_REPORT_PROVINCES}:
+        return next(province for province in PNG_REPORT_PROVINCES if province.upper() == upper)
+    if upper.endswith(" PROVINCE"):
+        return text.title()
+    return f"{text.title()} Province" if len(text) > 2 and "PROVINCE" not in upper else text.title()
+
+
+def _record_report_province(record):
+    for value in (
+        getattr(record, "province", ""),
+        getattr(record, "workplace_address", ""),
+        getattr(record, "institution_name", ""),
+    ):
+        label = _normalize_report_province_label(value)
+        if label in PNG_REPORT_PROVINCES:
+            return label
+    return PHA_REVIEW_LABEL
+
+
+def _pha_label_for_province(province):
+    return f"{province} PHA" if province in PNG_REPORT_PROVINCES else PHA_REVIEW_LABEL
+
+
+def _record_type_label(record_type):
+    labels = dict(PracticingLicenseRecord.RECORD_TYPE_CHOICES)
+    return labels.get(record_type, str(record_type or "Not captured").replace("_", " ").title())
+
+
+def _medical_cadre_label(record):
+    category = " ".join(str(getattr(record, "category", "") or "").split())
+    if category:
+        return category
+    return MEDICAL_TARGET_LABELS.get(getattr(record, "target_model", ""), "Allied Health / Other")
+
+
+def _record_activity_date(record):
+    value = getattr(record, "issued_date", None) or getattr(record, "payment_date", None)
+    if value:
+        return value
+    created_at = getattr(record, "created_at", None)
+    if not created_at:
+        return None
+    if timezone.is_aware(created_at):
+        created_at = timezone.localtime(created_at)
+    return created_at.date()
+
+
+def _record_person_key(record):
+    for value in (
+        getattr(record, "registration_no", ""),
+        getattr(record, "practitioner_number", ""),
+    ):
+        text = " ".join(str(value or "").split()).upper()
+        if text:
+            return text
+    fallback = "|".join(
+        part
+        for part in [
+            " ".join(str(getattr(record, "full_name", "") or "").split()).upper(),
+            str(getattr(record, "date_of_birth", "") or ""),
+        ]
+        if part
+    )
+    return fallback
+
+
+def _percent_label(part, total):
+    if not total:
+        return "0.0%"
+    return f"{(part / total) * 100:.1f}%"
+
+
+def _counter_top_label(counter, default="No data"):
+    if not counter:
+        return default
+    label, count = max(counter.items(), key=lambda item: (item[1], item[0]))
+    return f"{label} ({_format_count(count)})"
+
+
+def _medical_pha_chart_label(label):
+    return (
+        str(label or "")
+        .replace("Autonomous Region of Bougainville PHA", "Bougainville")
+        .replace("National Capital District PHA", "NCD")
+        .replace(" Province PHA", "")
+        .replace(" PHA", "")
+        .replace(" Province", "")
+    )
+
+
+def _scoped_cadre_label(record, office_key):
+    category = " ".join(str(getattr(record, "category", "") or "").split())
+    if category:
+        return category
+    if office_key == "medical":
+        return MEDICAL_TARGET_LABELS.get(getattr(record, "target_model", ""), "Allied Health / Other")
+    return NURSING_TARGET_LABELS.get(getattr(record, "target_model", ""), "Nursing Cadre Not Captured")
+
+
+def _age_band_label(record, today=None):
+    birth_date = getattr(record, "date_of_birth", None)
+    if not birth_date:
+        return "Age not captured"
+    today = today or timezone.localdate()
+    age = today.year - birth_date.year - ((today.month, today.day) < (birth_date.month, birth_date.day))
+    if age < 25:
+        return "Under 25"
+    if age < 35:
+        return "25-34"
+    if age < 45:
+        return "35-44"
+    if age < 55:
+        return "45-54"
+    if age < 65:
+        return "55-64"
+    return "65+"
+
+
+def _clean_breakdown_label(value, default):
+    label = " ".join(str(value or "").replace("\n", " ").split())
+    return label or default
+
+
+def _record_worker_key(record):
+    key = _record_person_key(record)
+    if key:
+        return key
+    return "ROW:{source}:{row}:{kind}:{record_id}".format(
+        source=getattr(record, "source_sheet_name", "") or "unknown",
+        row=getattr(record, "source_row", "") or "unknown",
+        kind=getattr(record, "record_type", "") or "unknown",
+        record_id=getattr(record, "id", "") or "unsaved",
+    )
+
+
+def _licence_status_label(record):
+    record_type = getattr(record, "record_type", "") or ""
+    source_year = getattr(record, "record_year", None)
+    activity_date = _record_activity_date(record)
+    if not source_year and activity_date:
+        source_year = activity_date.year
+    current_year = timezone.localdate().year
+
+    if record_type == "practicing_license":
+        if source_year and source_year >= current_year:
+            return "Current-year practising licence"
+        if source_year:
+            return "Previous-year practising licence"
+        return "Practising licence - year not captured"
+    if record_type == "full_approved":
+        return "Full licence approved"
+    if record_type == "full":
+        return "Full licence applicant"
+    if record_type == "provisional":
+        return "Provisional registration"
+    if record_type == "temporary":
+        return "Temporary certificate"
+    if record_type == "payment":
+        return "Payment evidence only"
+    if record_type == "workforce_listing":
+        return "Workforce listing"
+    if record_type == "summary":
+        return "Summary row"
+    return _record_type_label(record_type)
+
+
+def _competency_status_label(record):
+    record_type = getattr(record, "record_type", "") or ""
+    if record_type == "full_approved":
+        return "Competency met / full licence approved"
+    if record_type == "full":
+        return "Competency under full-licence review"
+    if record_type == "practicing_license":
+        return "Practice competency maintained"
+    if record_type == "provisional":
+        return "Provisional competency pathway"
+    if record_type == "temporary":
+        return "Temporary practice competency"
+    if record_type == "payment":
+        return "Payment row - competency not assessed"
+    if record_type == "workforce_listing":
+        return "Workforce listing - competency not assessed"
+    if record_type == "summary":
+        return "Summary row - competency not assessed"
+    return "Competency status not captured"
+
+
+def _top_counter_row(counter, default="Not captured"):
+    if not counter:
+        return default
+    label, count = max(counter.items(), key=lambda item: (item[1], item[0]))
+    return f"{label} ({_format_count(count)})"
+
+
+def _sorted_counter_rows(counter, *, limit=None):
+    rows = [
+        {"label": label, "count": count}
+        for label, count in sorted(counter.items(), key=lambda item: (-item[1], item[0]))
+    ]
+    return rows[:limit] if limit else rows
+
+
+def _build_scoped_pha_statistics(records, office_key):
+    office_label = _office_config(office_key)["label"]
+    grouped = defaultdict(lambda: {
+        "province": "",
+        "pha": "",
+        "total_records": 0,
+        "unique_people": set(),
+        "target_records": defaultdict(int),
+        "workplaces": set(),
+        "institutions": set(),
+        "record_types": defaultdict(int),
+        "cadres": defaultdict(int),
+        "age_bands": defaultdict(int),
+        "licence_statuses": defaultdict(int),
+        "competency_statuses": defaultdict(int),
+        "missing_identity_count": 0,
+        "latest_activity": None,
+    })
+    total_unique_people = set()
+    record_type_totals = defaultdict(int)
+    cadre_totals = defaultdict(int)
+    age_totals = defaultdict(int)
+    licence_status_totals = defaultdict(int)
+    competency_status_totals = defaultdict(int)
+    facility_groups = defaultdict(lambda: {
+        "pha": "",
+        "facility": "",
+        "worker_keys": set(),
+        "total_records": 0,
+        "cadres": defaultdict(int),
+        "licence_statuses": defaultdict(int),
+    })
+    institution_groups = defaultdict(lambda: {
+        "pha": "",
+        "institution": "",
+        "worker_keys": set(),
+        "total_records": 0,
+        "cadres": defaultdict(int),
+    })
+    missing_province_count = 0
+    missing_workplace_count = 0
+    missing_institution_count = 0
+    missing_age_count = 0
+    latest_activity = None
+
+    for record in records:
+        province = _record_report_province(record)
+        pha = _pha_label_for_province(province)
+        group = grouped[pha]
+        group["province"] = province
+        group["pha"] = pha
+        group["total_records"] += 1
+        if province == PHA_REVIEW_LABEL:
+            missing_province_count += 1
+
+        person_key = _record_person_key(record)
+        if person_key:
+            group["unique_people"].add(person_key)
+            total_unique_people.add(person_key)
+        else:
+            group["missing_identity_count"] += 1
+
+        target_model = getattr(record, "target_model", "")
+        group["target_records"][target_model] += 1
+
+        record_type = getattr(record, "record_type", "") or "Not captured"
+        record_type_totals[record_type] += 1
+        group["record_types"][record_type] += 1
+
+        cadre = _scoped_cadre_label(record, office_key)
+        cadre_totals[cadre] += 1
+        group["cadres"][cadre] += 1
+
+        age_band = _age_band_label(record)
+        age_totals[age_band] += 1
+        group["age_bands"][age_band] += 1
+        if age_band == "Age not captured":
+            missing_age_count += 1
+
+        licence_status = _licence_status_label(record)
+        licence_status_totals[licence_status] += 1
+        group["licence_statuses"][licence_status] += 1
+
+        competency_status = _competency_status_label(record)
+        competency_status_totals[competency_status] += 1
+        group["competency_statuses"][competency_status] += 1
+
+        worker_key = _record_worker_key(record)
+        workplace = _clean_breakdown_label(getattr(record, "workplace_address", ""), "")
+        if workplace:
+            group["workplaces"].add(workplace)
+            facility = facility_groups[(pha, workplace)]
+            facility["pha"] = pha
+            facility["facility"] = workplace
+            facility["worker_keys"].add(worker_key)
+            facility["total_records"] += 1
+            facility["cadres"][cadre] += 1
+            facility["licence_statuses"][licence_status] += 1
+        else:
+            missing_workplace_count += 1
+        institution = _clean_breakdown_label(getattr(record, "institution_name", ""), "")
+        if institution:
+            group["institutions"].add(institution)
+            institution_item = institution_groups[(pha, institution)]
+            institution_item["pha"] = pha
+            institution_item["institution"] = institution
+            institution_item["worker_keys"].add(worker_key)
+            institution_item["total_records"] += 1
+            institution_item["cadres"][cadre] += 1
+        else:
+            missing_institution_count += 1
+
+        activity_date = _record_activity_date(record)
+        if activity_date:
+            if latest_activity is None or activity_date > latest_activity:
+                latest_activity = activity_date
+            if group["latest_activity"] is None or activity_date > group["latest_activity"]:
+                group["latest_activity"] = activity_date
+
+    rows = []
+    for item in grouped.values():
+        record_types = dict(item["record_types"])
+        cadres = dict(item["cadres"])
+        target_records = dict(item["target_records"])
+        dominant_record_type = _counter_top_label(
+            {_record_type_label(key): value for key, value in record_types.items()},
+            default="No activity",
+        )
+        dominant_cadre = _counter_top_label(cadres, default="No cadre captured")
+        rows.append({
+            "province": item["province"],
+            "pha": item["pha"],
+            "chart_label": _medical_pha_chart_label(item["pha"]),
+            "total_records": item["total_records"],
+            "unique_people_count": len(item["unique_people"]),
+            "doctor_records": target_records.get("medicaldoctor", 0),
+            "chw_records": target_records.get("communityhealthworker", 0),
+            "other_records": sum(
+                count for key, count in target_records.items()
+                if key not in {"medicaldoctor", "communityhealthworker"}
+            ),
+            "nurse_records": target_records.get("nursingprofessional", 0),
+            "midwife_records": target_records.get("midwife", 0),
+            "nurse_aide_records": target_records.get("nurseaide", 0),
+            "graduand_records": target_records.get("healthstudent", 0),
+            "practicing_license_count": record_types.get("practicing_license", 0),
+            "provisional_temporary_count": record_types.get("provisional", 0) + record_types.get("temporary", 0),
+            "full_pathway_count": record_types.get("full", 0) + record_types.get("full_approved", 0),
+            "payment_count": record_types.get("payment", 0),
+            "workforce_listing_count": record_types.get("workforce_listing", 0),
+            "workplace_count": len(item["workplaces"]),
+            "institution_count": len(item["institutions"]),
+            "missing_identity_count": item["missing_identity_count"],
+            "latest_activity": item["latest_activity"].strftime("%Y-%m-%d") if item["latest_activity"] else "",
+            "dominant_record_type": dominant_record_type,
+            "dominant_cadre": dominant_cadre,
+        })
+    rows = sorted(rows, key=lambda row: (-row["total_records"], row["pha"]))
+
+    total_records = sum(row["total_records"] for row in rows)
+    captured_records = total_records - missing_province_count
+    known_rows = [row for row in rows if row["pha"] != PHA_REVIEW_LABEL]
+    top_row = known_rows[0] if known_rows else None
+    top_activity = _counter_top_label(
+        {_record_type_label(key): value for key, value in record_type_totals.items()},
+        default="No activity",
+    )
+    top_cadre = _counter_top_label(cadre_totals, default="No cadre captured")
+    top_age_band = _top_counter_row(age_totals, default="No ages captured")
+    top_licence_status = _top_counter_row(licence_status_totals, default="No licence status captured")
+    top_competency_status = _top_counter_row(competency_status_totals, default="No competency status captured")
+    total_workplaces = sum(row["workplace_count"] for row in rows)
+    total_institutions = sum(row["institution_count"] for row in rows)
+    latest_activity_label = latest_activity.strftime("%Y-%m-%d") if latest_activity else "Not captured"
+    top_pha_value = (
+        f"{top_row['pha']} - {_format_count(top_row['total_records'])} records ({_percent_label(top_row['total_records'], total_records)})"
+        if top_row
+        else "No recognised PHA/province captured"
+    )
+    facility_rows = [
+        {
+            "pha": item["pha"],
+            "facility": item["facility"],
+            "worker_count": len(item["worker_keys"]),
+            "total_records": item["total_records"],
+            "dominant_cadre": _counter_top_label(item["cadres"], default="No cadre captured"),
+            "dominant_licence_status": _counter_top_label(item["licence_statuses"], default="No licence status captured"),
+        }
+        for item in facility_groups.values()
+    ]
+    facility_rows = sorted(facility_rows, key=lambda row: (-row["worker_count"], -row["total_records"], row["facility"]))[:20]
+    institution_rows = [
+        {
+            "pha": item["pha"],
+            "institution": item["institution"],
+            "worker_count": len(item["worker_keys"]),
+            "total_records": item["total_records"],
+            "dominant_cadre": _counter_top_label(item["cadres"], default="No cadre captured"),
+        }
+        for item in institution_groups.values()
+    ]
+    institution_rows = sorted(institution_rows, key=lambda row: (-row["worker_count"], -row["total_records"], row["institution"]))[:20]
+    top_facility = (
+        f"{facility_rows[0]['facility']} ({facility_rows[0]['pha']}) - {_format_count(facility_rows[0]['worker_count'])} workers"
+        if facility_rows
+        else "No facility/organisation references captured"
+    )
+    top_institution = (
+        f"{institution_rows[0]['institution']} - {_format_count(institution_rows[0]['worker_count'])} people"
+        if institution_rows
+        else "No training institute references captured"
+    )
+
+    summary_rows = [
+        [f"Collected {office_label} activity rows", _format_count(total_records), f"Imported/collected {office_label} activity records included in the PHA analysis."],
+        ["Unique people represented", _format_count(len(total_unique_people)), "Distinct people based on registration number, practitioner number, or name/date of birth fallback."],
+        ["PHA/province groups represented", _format_count(len(known_rows)), "Number of recognised PNG PHA/province groups with captured activity."],
+        ["Records with captured PHA/province", f"{_format_count(captured_records)} ({_percent_label(captured_records, total_records)})", "Shows how much of the collected activity can be assigned to a PHA."],
+        ["Largest PHA concentration", top_pha_value, "Largest share of collected activity by PHA."],
+        ["Dominant activity type", top_activity, f"Most common {office_label} activity type in the collected PHA data."],
+        ["Dominant cadre/category", top_cadre, "Most common cadre/category in the collected PHA data."],
+        ["Dominant age distribution", top_age_band, "Largest age band among rows where age can be calculated from date of birth."],
+        ["Dominant competency status", top_competency_status, "Competency status inferred from the collected record lifecycle stage."],
+        ["Dominant licence status", top_licence_status, "Licence status inferred from practising licence, provisional, full, temporary, workforce, and payment rows."],
+        ["Largest facility/organisation worker group", top_facility, "Largest captured facility or organisation by distinct worker keys in this scope."],
+        ["Largest training institute group", top_institution, "Largest captured training institution reference by distinct worker keys in this scope."],
+        ["Workplace references captured", _format_count(total_workplaces), "Distinct workplace/facility text references found across PHA groups."],
+        ["Institution references captured", _format_count(total_institutions), "Distinct institution or training references found across PHA groups."],
+        ["Records needing PHA review", f"{_format_count(missing_province_count)} ({_percent_label(missing_province_count, total_records)})", "Rows that could not be confidently assigned to a recognised PHA/province."],
+        ["Records missing workplace/facility", f"{_format_count(missing_workplace_count)} ({_percent_label(missing_workplace_count, total_records)})", "Rows where the collected workplace/facility text is blank."],
+        ["Records missing training institute", f"{_format_count(missing_institution_count)} ({_percent_label(missing_institution_count, total_records)})", "Rows where the collected institution or training institute text is blank."],
+        ["Records missing age/date of birth", f"{_format_count(missing_age_count)} ({_percent_label(missing_age_count, total_records)})", "Rows where no age can be calculated because date of birth is blank."],
+        ["Latest collected activity date", latest_activity_label, "Most recent issued, payment, or created date represented in this PHA analysis."],
+    ]
+
+    analysis_rows = [
+        [
+            "Geographic concentration",
+            top_pha_value,
+            f"Use this to brief which PHA currently carries the largest recorded {office_label} workload.",
+        ],
+        [
+            "PHA coverage",
+            f"{_percent_label(captured_records, total_records)} of collected rows have a recognised PHA/province.",
+            "Clean rows in the review group before using the report for final PHA-level workforce allocation.",
+        ],
+        [
+            "Activity mix",
+            top_activity,
+            "Compare practising, provisional, full-licence, workforce, and payment rows before treating totals as current staff numbers.",
+        ],
+        [
+            "Cadre mix",
+            top_cadre,
+            "Use this to identify which professional category is driving the scoped PHA activity.",
+        ],
+        [
+            "Age distribution",
+            top_age_band,
+            "Use this to assess workforce age shape and flag missing date-of-birth rows before final reporting.",
+        ],
+        [
+            "Facility evidence",
+            top_facility,
+            "Use the facility/organisation breakdown to estimate captured workers attached to each facility within the authorised scope.",
+        ],
+        [
+            "Training institute pipeline",
+            top_institution,
+            "Use the institution breakdown to see which schools or institutes the collected workforce records finished from.",
+        ],
+        [
+            "Competency status",
+            top_competency_status,
+            "Use this as an import-lifecycle signal; verify official competency decisions before licensing action.",
+        ],
+        [
+            "Licence status",
+            top_licence_status,
+            "Use this to distinguish current practising licence rows from provisional, full, temporary, payment, and workforce-listing rows.",
+        ],
+    ]
+
+    return {
+        "summary_rows": summary_rows,
+        "analysis_rows": analysis_rows,
+        "rows": rows,
+        "chart_rows": [row for row in rows if row["pha"] != PHA_REVIEW_LABEL][:10] or rows[:10],
+        "record_type_chart_rows": [
+            {"label": _record_type_label(key), "count": value}
+            for key, value in sorted(record_type_totals.items(), key=lambda item: (-item[1], _record_type_label(item[0])))
+        ],
+        "cadre_chart_rows": [
+            {"label": label, "count": value}
+            for label, value in sorted(cadre_totals.items(), key=lambda item: (-item[1], item[0]))[:8]
+        ],
+        "age_chart_rows": [
+            {"label": label, "count": age_totals.get(label, 0)}
+            for label in AGE_BAND_ORDER
+            if age_totals.get(label, 0)
+        ],
+        "facility_rows": facility_rows,
+        "institution_rows": institution_rows,
+        "licence_status_rows": _sorted_counter_rows(licence_status_totals),
+        "competency_status_rows": _sorted_counter_rows(competency_status_totals),
+    }
+
+
+def _build_medical_pha_statistics(records):
+    return _build_scoped_pha_statistics(records, "medical")
+
+
+def _build_nursing_pha_statistics(records):
+    return _build_scoped_pha_statistics(records, "nursing")
 
 
 def _registry_models_for_office(office_key):
@@ -404,13 +1006,22 @@ def _build_nursing_correction_rows(data):
     ]
 
 
+def _report_activity_queryset(office_key):
+    records = PracticingLicenseRecord.objects.filter(target_model__in=_office_config(office_key)["targets"])
+    if office_key == "nursing":
+        records = records.exclude(batch__source_kind__startswith="medical")
+    else:
+        records = records.exclude(batch__source_kind__startswith="nursing")
+    return records
+
+
 def build_monthly_analytics_payload(office=None):
     office_keys = _normalize_office_selection(office)
     offices = {}
     for office_key in office_keys:
         config = _office_config(office_key)
         records = list(
-            PracticingLicenseRecord.objects.filter(target_model__in=config["targets"])
+            _report_activity_queryset(office_key)
             .order_by("record_year", "issued_date", "created_at")
         )
         monthly = defaultdict(lambda: {
@@ -456,7 +1067,7 @@ def build_monthly_analytics_payload(office=None):
 
         yearly_rows = [dict(row) for row in sorted(yearly.values(), key=lambda item: item["year"])]
         record_type_rows = list(
-            PracticingLicenseRecord.objects.filter(target_model__in=config["targets"])
+            _report_activity_queryset(office_key)
             .values("record_type")
             .annotate(count=Count("id"))
             .order_by("record_type")
@@ -497,7 +1108,7 @@ def build_monthly_analytics_payload(office=None):
                 "source_model": model.__name__,
             })
 
-        offices[office_key] = {
+        office_payload = {
             "label": config["label"],
             "total_records": len(records),
             "current_registry_total": current_registry_total,
@@ -522,6 +1133,13 @@ def build_monthly_analytics_payload(office=None):
             } if latest_batch else None,
             "source_sheet_rows": source_sheet_rows,
         }
+        if office_key == "medical":
+            office_payload["pha_statistics"] = _build_medical_pha_statistics(records)
+            office_payload["medical_source_coverage"] = build_medical_source_coverage()
+        if office_key == "nursing":
+            office_payload["pha_statistics"] = _build_nursing_pha_statistics(records)
+            office_payload["nursing_source_coverage"] = build_nursing_source_coverage()
+        offices[office_key] = office_payload
 
     offices["combined"] = {"generated_on": date.today().strftime("%d %b %Y")}
     if len(office_keys) > 1:
@@ -1072,6 +1690,7 @@ def build_registered_nurses_excel(generated_by=None):
         )
     wb.active = 0
     output = BytesIO()
+    _append_nursing_source_excel(wb, {"nursing": {"nursing_source_coverage": build_nursing_source_coverage()}})
     wb.save(output)
     return output.getvalue()
 
@@ -1330,18 +1949,24 @@ def build_monthly_analytics_excel(office=None):
     wb.active = 0
 
     output = BytesIO()
+    _append_medical_source_excel(wb, payload)
     wb.save(output)
     return output.getvalue()
 
 
-def _pdf_table(headers, rows, available_width):
+def _pdf_widths(available_width, proportions):
+    total = sum(proportions) or 1
+    return [available_width * proportion / total for proportion in proportions]
+
+
+def _pdf_table(headers, rows, available_width, col_widths=None, font_size=7):
     styles = getSampleStyleSheet()
-    header_style = ParagraphStyle("Header", parent=styles["Normal"], fontSize=7, leading=8, fontName="Helvetica-Bold", textColor=colors.white, alignment=1)
-    cell_style = ParagraphStyle("Cell", parent=styles["Normal"], fontSize=7, leading=8, splitLongWords=True)
+    header_style = ParagraphStyle("Header", parent=styles["Normal"], fontSize=font_size, leading=font_size + 1, fontName="Helvetica-Bold", textColor=colors.white, alignment=1)
+    cell_style = ParagraphStyle("Cell", parent=styles["Normal"], fontSize=font_size, leading=font_size + 1, splitLongWords=True)
     data = [[Paragraph(str(header), header_style) for header in headers]]
     for row in rows:
-        data.append([Paragraph(str(value or ""), cell_style) for value in row])
-    widths = [available_width / len(headers)] * len(headers)
+        data.append([Paragraph(str("" if value is None else value), cell_style) for value in row])
+    widths = col_widths or [available_width / len(headers)] * len(headers)
     table = Table(data, repeatRows=1, colWidths=widths)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(f"#{GOV_GREEN}")),
@@ -1355,7 +1980,271 @@ def _pdf_table(headers, rows, available_width):
 
 
 def _pdf_key_value_table(rows, available_width):
-    return _pdf_table(["Metric", "Value"], rows, available_width)
+    return _pdf_table(["Metric", "Value"], rows, available_width, col_widths=_pdf_widths(available_width, [1.2, 2.8]))
+
+
+def _pdf_chart_placeholder(message, available_width):
+    return _pdf_table(
+        ["Graph"],
+        [[message]],
+        available_width,
+        col_widths=[available_width],
+        font_size=8,
+    )
+
+
+def _pdf_bar_chart(title, rows, label_key, value_key, available_width, height=180):
+    chart_rows = [row for row in rows if int(row.get(value_key, 0) or 0) > 0]
+    if not chart_rows:
+        return _pdf_chart_placeholder(f"{title}: no graphable data captured.", available_width)
+
+    labels = [str(row.get(label_key, "") or "Not captured")[:22] for row in chart_rows]
+    values = [int(row.get(value_key, 0) or 0) for row in chart_rows]
+    width = min(float(available_width), 720.0)
+    drawing = Drawing(width, height)
+    drawing.add(String(8, height - 16, title, fontName="Helvetica-Bold", fontSize=10, fillColor=colors.HexColor(f"#{GOV_NAVY}")))
+
+    chart = VerticalBarChart()
+    chart.x = 42
+    chart.y = 42
+    chart.width = max(240, width - 74)
+    chart.height = height - 76
+    chart.data = [values]
+    chart.categoryAxis.categoryNames = labels
+    chart.categoryAxis.labels.fontName = "Helvetica"
+    chart.categoryAxis.labels.fontSize = 6.5
+    chart.categoryAxis.labels.angle = 30
+    chart.categoryAxis.labels.dy = -6
+    chart.valueAxis.labels.fontSize = 7
+    chart.valueAxis.valueMin = 0
+    chart.valueAxis.valueMax = max(values) * 1.2 if max(values) else 1
+    chart.valueAxis.valueStep = max(1, int(max(values) / 4) or 1)
+    chart.bars[0].fillColor = colors.HexColor(f"#{GOV_GREEN}")
+    chart.bars[0].strokeColor = colors.HexColor(f"#{GOV_NAVY}")
+    drawing.add(chart)
+    return drawing
+
+
+def _pdf_pie_chart(title, rows, label_key, value_key, available_width, height=170):
+    chart_rows = [row for row in rows if int(row.get(value_key, 0) or 0) > 0][:8]
+    if not chart_rows:
+        return _pdf_chart_placeholder(f"{title}: no graphable data captured.", available_width)
+
+    labels = [str(row.get(label_key, "") or "Not captured") for row in chart_rows]
+    values = [int(row.get(value_key, 0) or 0) for row in chart_rows]
+    width = min(float(available_width), 540.0)
+    drawing = Drawing(width, height)
+    drawing.add(String(8, height - 16, title, fontName="Helvetica-Bold", fontSize=10, fillColor=colors.HexColor(f"#{GOV_NAVY}")))
+
+    pie = Pie()
+    pie.x = 22
+    pie.y = 26
+    pie.width = 108
+    pie.height = 108
+    pie.data = values
+    pie.labels = [""] * len(values)
+    pie.sideLabels = False
+    palette = [
+        colors.HexColor(f"#{GOV_GREEN}"),
+        colors.HexColor(f"#{GOV_NAVY}"),
+        colors.HexColor(f"#{GOV_GOLD}"),
+        colors.HexColor("#4B5563"),
+        colors.HexColor("#2563EB"),
+        colors.HexColor("#059669"),
+        colors.HexColor("#B45309"),
+        colors.HexColor("#7C3AED"),
+    ]
+    for index, color in enumerate(palette[:len(values)]):
+        pie.slices[index].fillColor = color
+    drawing.add(pie)
+
+    total = sum(values) or 1
+    legend_x = 156
+    legend_y = height - 42
+    max_label_chars = max(12, int((width - legend_x - 78) / 4.2))
+    for index, (label, value) in enumerate(zip(labels, values)):
+        y = legend_y - (index * 15)
+        if y < 12:
+            break
+        color = palette[index % len(palette)]
+        display_label = label if len(label) <= max_label_chars else f"{label[:max_label_chars - 1]}..."
+        percent = (value / total) * 100
+        drawing.add(Rect(legend_x, y - 3, 8, 8, fillColor=color, strokeColor=color))
+        drawing.add(String(
+            legend_x + 12,
+            y,
+            f"{display_label}: {_format_count(value)} ({percent:.1f}%)",
+            fontName="Helvetica",
+            fontSize=7,
+            fillColor=colors.HexColor(f"#{GOV_NAVY}"),
+        ))
+    return drawing
+
+
+def _format_count(value):
+    try:
+        return f"{int(value):,}"
+    except (TypeError, ValueError):
+        return value
+
+
+def _field_is_blank_query(field_name):
+    return Q(**{f"{field_name}__isnull": True}) | Q(**{field_name: ""})
+
+
+def _platform_identifier_status(total, present, missing):
+    if total == 0:
+        return "No records"
+    if missing == 0 and present == total:
+        return "Complete"
+    return "Needs backfill"
+
+
+def _build_platform_identifier_rows(office_key, data):
+    rows = []
+    for label, model in _registry_models_for_office(office_key):
+        queryset = model.objects.all()
+        total = queryset.count()
+        present = queryset.exclude(_field_is_blank_query("platform_id")).values("platform_id").distinct().count()
+        missing = total - present
+        legacy_both_blank = queryset.filter(
+            _field_is_blank_query("registration_no"),
+            _field_is_blank_query("registration_number"),
+        ).count()
+        rows.append([
+            label,
+            _format_count(total),
+            _format_count(present),
+            _format_count(missing),
+            _format_count(legacy_both_blank),
+            _platform_identifier_status(total, present, missing),
+        ])
+
+    imported_queryset = _report_activity_queryset(office_key)
+    imported_total = imported_queryset.count()
+    imported_present = imported_queryset.exclude(_field_is_blank_query("platform_id")).values("platform_id").distinct().count()
+    imported_missing = imported_total - imported_present
+    imported_legacy_both_blank = imported_queryset.filter(
+        registration_no="",
+        practitioner_number="",
+    ).count()
+    rows.append([
+        f"{data['label']} imported activity rows",
+        _format_count(imported_total),
+        _format_count(imported_present),
+        _format_count(imported_missing),
+        _format_count(imported_legacy_both_blank),
+        _platform_identifier_status(imported_total, imported_present, imported_missing),
+    ])
+    return rows
+
+
+def _is_future_month(month):
+    try:
+        month_date = datetime.strptime(str(month), "%Y-%m").date().replace(day=1)
+    except (TypeError, ValueError):
+        return False
+    return month_date > date.today().replace(day=1)
+
+
+def _valid_month_rows(data, limit=12):
+    rows = [row for row in data.get("monthly_rows", []) if not _is_future_month(row.get("month"))]
+    return rows[-limit:]
+
+
+def _future_month_rows(data):
+    return [row for row in data.get("monthly_rows", []) if _is_future_month(row.get("month"))]
+
+
+def _activity_group_count(row, *keys):
+    return sum(int(row.get(key, 0) or 0) for key in keys)
+
+
+def _monthly_activity_rows(rows):
+    return [
+        [
+            row["month"],
+            _format_count(row["total_records"]),
+            _format_count(row["unique_people"]),
+            _format_count(_activity_group_count(row, "full", "full_approved")),
+            _format_count(row.get("practicing_license", 0)),
+            _format_count(_activity_group_count(row, "provisional", "temporary")),
+            _format_count(row.get("workforce_listing", 0)),
+            _format_count(row.get("payment", 0)),
+        ]
+        for row in rows
+    ]
+
+
+def _dominant_monthly_activity(row):
+    labels = [
+        ("Full/approved", _activity_group_count(row, "full", "full_approved")),
+        ("Practising", row.get("practicing_license", 0)),
+        ("Provisional/temporary", _activity_group_count(row, "provisional", "temporary")),
+        ("Workforce", row.get("workforce_listing", 0)),
+        ("Payments", row.get("payment", 0)),
+    ]
+    label, count = max(labels, key=lambda item: int(item[1] or 0))
+    return f"{label} ({_format_count(count)})"
+
+
+def _future_date_exception_rows(data):
+    rows = _future_month_rows(data)
+    if not rows:
+        return [["None", "0", "No future-dated monthly activity is present in this office scope."]]
+    return [
+        [
+            row["month"],
+            _format_count(row["total_records"]),
+            f"Review source issued/payment dates. Main activity: {_dominant_monthly_activity(row)}.",
+        ]
+        for row in rows
+    ]
+
+
+def _build_pdf_summary_rows(data):
+    active_people = sum(row["active_count"] for row in data["current_registry_rows"])
+    valid_recent_rows = _valid_month_rows(data)
+    recent_total = sum(row["total_records"] for row in valid_recent_rows)
+    future_total = sum(row["total_records"] for row in _future_month_rows(data))
+    application_total = sum(row["count"] for row in data.get("application_rows", []))
+    latest_batch = data.get("latest_batch_row") or {}
+    latest_source = latest_batch.get("source_file_name") or "No completed import captured"
+    latest_completed = latest_batch.get("completed_at") or "Not captured"
+    return [
+        ["Current live people", _format_count(data["current_registry_total"]), "Use this as the current person count in the live registry."],
+        ["Active live people", _format_count(active_people), "Records currently marked active in the live registry."],
+        ["Imported activity rows", _format_count(data["total_records"]), "Historical/imported activity rows. These are not the same as people."],
+        ["Recent valid-month activity", _format_count(recent_total), "Rows in the most recent 12 non-future monthly buckets."],
+        ["Applications in workflow", _format_count(application_total), "Current application records for this office scope."],
+        ["Future-dated rows flagged", _format_count(future_total), "Rows with issued/payment months after the report month; review before briefing as current activity."],
+        ["Latest source", latest_source, f"Latest completed import: {latest_completed}."],
+    ]
+
+
+def _build_pdf_interpretation_rows(data):
+    return [
+        [
+            "People count",
+            "Use Current Live People when management asks how many practitioner records are in the system now.",
+        ],
+        [
+            "Activity count",
+            "Use Imported Activity Rows when explaining historical workload, renewals, payments, workforce listings, or imported transactions.",
+        ],
+        [
+            "Unique platform ID",
+            "This is the platform-generated record ID. It is separate from registration numbers and practitioner numbers.",
+        ],
+        [
+            "Legacy identifiers",
+            "Registration and practitioner numbers remain source/legal identifiers. They may be blank or manually assigned in legacy data.",
+        ],
+        [
+            "Date quality",
+            "Future months are shown separately as data-quality exceptions so they are not mistaken for normal current-month activity.",
+        ],
+    ]
 
 
 def _draw_government_pdf_frame(canvas, doc):
@@ -1383,84 +2272,441 @@ def _draw_government_pdf_frame(canvas, doc):
     canvas.restoreState()
 
 
+def _monthly_pdf_report_heading(office_keys, summary_subject):
+    if office_keys == ["medical"]:
+        return (
+            "Medical Board PHA Statistics Report",
+            "This version focuses on Provincial Health Authority (PHA) distribution, collected Medical Board activity, workforce categories, facility/institution evidence, graphs, and analytical findings.",
+        )
+    if office_keys == ["nursing"]:
+        return (
+            "Nursing Council PHA Statistics Report",
+            "This version focuses on Nursing Council PHA distribution, age distribution, facility and organisation workers, training institutes, competency status, licence status, graphs, and analytical findings.",
+        )
+    return (
+        f"{summary_subject} Workforce Monthly Analytics Report",
+        "This version separates current live people, historical/imported activity rows, workflow workload, platform-generated unique IDs, and data-quality exceptions.",
+    )
+
+
+def _pha_pdf_detail_rows(office_key, pha_statistics):
+    if office_key == "medical":
+        rows = [
+            [
+                row["pha"],
+                _format_count(row["total_records"]),
+                _format_count(row["unique_people_count"]),
+                _format_count(row["doctor_records"]),
+                _format_count(row["chw_records"]),
+                _format_count(row["other_records"]),
+                _format_count(row["practicing_license_count"]),
+                _format_count(row["provisional_temporary_count"]),
+                _format_count(row["full_pathway_count"]),
+                _format_count(row["payment_count"]),
+                _format_count(row["workplace_count"]),
+                _format_count(row["institution_count"]),
+                row["dominant_cadre"],
+                row["latest_activity"] or "Not captured",
+            ]
+            for row in pha_statistics.get("rows", [])
+        ]
+        return (
+            [
+                "PHA",
+                "Rows",
+                "People",
+                "Doctors",
+                "CHWs",
+                "Other",
+                "Practising",
+                "Prov/Temp",
+                "Full",
+                "Payments",
+                "Workplaces",
+                "Institutions",
+                "Top Cadre",
+                "Latest",
+            ],
+            rows or [["No PHA rows captured", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "No data", "Not captured"]],
+            [1.7, 0.55, 0.55, 0.55, 0.55, 0.55, 0.65, 0.65, 0.55, 0.55, 0.7, 0.75, 1.2, 0.75],
+        )
+
+    rows = [
+        [
+            row["pha"],
+            _format_count(row["total_records"]),
+            _format_count(row["unique_people_count"]),
+            _format_count(row["nurse_records"]),
+            _format_count(row["midwife_records"]),
+            _format_count(row["nurse_aide_records"]),
+            _format_count(row["graduand_records"]),
+            _format_count(row["practicing_license_count"]),
+            _format_count(row["provisional_temporary_count"]),
+            _format_count(row["full_pathway_count"]),
+            _format_count(row["payment_count"]),
+            _format_count(row["workplace_count"]),
+            _format_count(row["institution_count"]),
+            row["dominant_cadre"],
+            row["latest_activity"] or "Not captured",
+        ]
+        for row in pha_statistics.get("rows", [])
+    ]
+    return (
+        [
+            "PHA",
+            "Rows",
+            "People",
+            "Nurses",
+            "Midwives",
+            "Nurse Aides",
+            "Graduands",
+            "ATP",
+            "Prov/Temp",
+            "Full",
+            "Payments",
+            "Facilities",
+            "Institutes",
+            "Top Cadre",
+            "Latest",
+        ],
+        rows or [["No PHA rows captured", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "No data", "Not captured"]],
+        [1.6, 0.48, 0.54, 0.52, 0.56, 0.62, 0.62, 0.48, 0.62, 0.48, 0.54, 0.62, 0.62, 1.0, 0.7],
+    )
+
+
+def _pha_pdf_counter_rows(rows, empty_label):
+    return [
+        [row["label"], _format_count(row["count"])]
+        for row in rows
+    ] or [[empty_label, "0"]]
+
+
+def _pha_pdf_facility_rows(pha_statistics):
+    return [
+        [
+            row["facility"],
+            row["pha"],
+            _format_count(row["worker_count"]),
+            _format_count(row["total_records"]),
+            row["dominant_cadre"],
+            row["dominant_licence_status"],
+        ]
+        for row in pha_statistics.get("facility_rows", [])[:12]
+    ] or [["No facility or organisation captured", "No PHA", "0", "0", "No cadre", "No licence status"]]
+
+
+def _pha_pdf_institution_rows(pha_statistics):
+    return [
+        [
+            row["institution"],
+            row["pha"],
+            _format_count(row["worker_count"]),
+            _format_count(row["total_records"]),
+            row["dominant_cadre"],
+        ]
+        for row in pha_statistics.get("institution_rows", [])[:12]
+    ] or [["No training institute captured", "No PHA", "0", "0", "No cadre"]]
+
+
+def _append_pha_statistics_pdf_sections(story, doc, office_key, data, section_style):
+    pha_statistics = data.get("pha_statistics") or _build_scoped_pha_statistics([], office_key)
+    detail_headers, detail_rows, detail_widths = _pha_pdf_detail_rows(office_key, pha_statistics)
+    office_label = data["label"]
+    activity_mix_title = (
+        "Medical Board Activity Mix"
+        if office_key == "medical"
+        else "Nursing Council Licence Activity Mix"
+    )
+    story.extend([
+        Paragraph("PHA Statistics Overview", section_style),
+        _pdf_table(
+            ["Metric", "Value", "Analysis"],
+            pha_statistics.get("summary_rows", []),
+            doc.width,
+            col_widths=_pdf_widths(doc.width, [1.6, 1.4, 3.1]),
+            font_size=8,
+        ),
+        Spacer(1, 6),
+        Paragraph("PHA Graphs", section_style),
+        _pdf_bar_chart(
+            f"Collected {office_label} Records by PHA",
+            pha_statistics.get("chart_rows", []),
+            "chart_label",
+            "total_records",
+            doc.width,
+        ),
+        Spacer(1, 8),
+        _pdf_pie_chart(
+            activity_mix_title,
+            pha_statistics.get("record_type_chart_rows", []),
+            "label",
+            "count",
+            doc.width * 0.62,
+        ),
+        Spacer(1, 6),
+        _pdf_bar_chart(
+            "Age Distribution",
+            pha_statistics.get("age_chart_rows", []),
+            "label",
+            "count",
+            doc.width * 0.72,
+            height=160,
+        ),
+        Spacer(1, 6),
+        Paragraph("PHA Detailed Breakdown", section_style),
+        _pdf_table(
+            detail_headers,
+            detail_rows,
+            doc.width,
+            col_widths=_pdf_widths(doc.width, detail_widths),
+            font_size=6.3 if office_key == "nursing" else 6.5,
+        ),
+        Spacer(1, 6),
+        Paragraph("Facility / Organisation Worker Breakdown", section_style),
+        _pdf_table(
+            ["Facility / Organisation", "PHA", "Workers", "Rows", "Top Cadre", "Licence Status"],
+            _pha_pdf_facility_rows(pha_statistics),
+            doc.width,
+            col_widths=_pdf_widths(doc.width, [2.2, 1.4, 0.55, 0.55, 1.3, 1.4]),
+            font_size=7,
+        ),
+        Spacer(1, 6),
+        Paragraph("Training Institute Breakdown", section_style),
+        _pdf_table(
+            ["Institute / School", "PHA", "People", "Rows", "Top Cadre"],
+            _pha_pdf_institution_rows(pha_statistics),
+            doc.width,
+            col_widths=_pdf_widths(doc.width, [2.4, 1.5, 0.55, 0.55, 1.3]),
+            font_size=7,
+        ),
+        Spacer(1, 6),
+        Paragraph("Competency and Licence Status", section_style),
+        _pdf_table(
+            ["Competency Status", "Rows"],
+            _pha_pdf_counter_rows(pha_statistics.get("competency_status_rows", []), "No competency status captured"),
+            doc.width * 0.52,
+            col_widths=_pdf_widths(doc.width * 0.52, [1.9, 0.5]),
+            font_size=7,
+        ),
+        Spacer(1, 6),
+        _pdf_pie_chart(
+            "Licence Status",
+            pha_statistics.get("licence_status_rows", []),
+            "label",
+            "count",
+            doc.width * 0.62,
+            height=160,
+        ),
+        Spacer(1, 6),
+        Paragraph("PHA Analytical Findings", section_style),
+        _pdf_table(
+            ["Finding", "Analysis", "Recommended Use"],
+            pha_statistics.get("analysis_rows", []),
+            doc.width,
+            col_widths=_pdf_widths(doc.width, [1.2, 2.0, 2.3]),
+            font_size=8,
+        ),
+        Spacer(1, 6),
+    ])
+
+
+def _append_nursing_source_pdf(story, doc, data, section_style):
+    coverage = data.get("nursing_source_coverage")
+    if coverage is None:
+        return
+    story.extend([
+        Paragraph("Nursing Council Source Coverage and Review Status", section_style),
+        Paragraph(coverage["note"], getSampleStyleSheet()["Normal"]), Spacer(1, 8),
+        _pdf_table(NURSING_COVERAGE_HEADERS, nursing_table_rows(coverage), doc.width),
+        Spacer(1, 8),
+        _pdf_bar_chart("Nursing source rows awaiting review (not active practitioners)", coverage["rows"],
+                       "category", "under_review", doc.width, height=210),
+        _pdf_table(["Recent midwifery cohort institution", "Source entries"], coverage["institutions"], doc.width),
+        Spacer(1, 8),
+        _pdf_table(["Nursing source workbook", "Source rows", "Completed import"],
+                   [[r["batch__source_file_name"], r["rows"], _format_timestamp(r["batch__completed_at"])]
+                    for r in coverage["sources"]], doc.width),
+    ])
+
+
+def _append_nursing_source_excel(wb, payload):
+    if "nursing" not in payload:
+        return
+    coverage = payload["nursing"]["nursing_source_coverage"]
+    ws = wb.create_sheet("Nursing Source Coverage")
+    _style_sheet(ws, GOV_GREEN)
+    _append_table(ws, "Nursing Council Source Coverage", NURSING_COVERAGE_HEADERS,
+                  nursing_table_rows(coverage), auto_filter=False)
+    ws.append(["Interpretation", coverage["note"]])
+    _append_table(ws, "Recent midwifery cohorts", ["Institution", "Source entries"], coverage["institutions"], freeze=False, auto_filter=False)
+    _append_table(ws, "Nursing Source Workbooks", ["Workbook", "Source rows", "Completed import"],
+                  [[r["batch__source_file_name"], r["rows"], _format_timestamp(r["batch__completed_at"])]
+                   for r in coverage["sources"]], freeze=False, auto_filter=False)
+    _add_bar_chart(ws, "Nursing source rows (not active practitioners)", 2, len(coverage["rows"]) + 2, 2, "H2")
+
+
+def _append_medical_source_pdf(story, doc, data, section_style):
+    _append_nursing_source_pdf(story, doc, data, section_style)
+    coverage = data.get("medical_source_coverage")
+    if coverage is None:
+        return
+    story.extend([
+        Paragraph("All Supplied Medical Board Cadres - Source Coverage", section_style),
+        Paragraph(coverage["note"], getSampleStyleSheet()["Normal"]),
+        Spacer(1, 8),
+        _pdf_table(MEDICAL_COVERAGE_HEADERS, coverage_table_rows(coverage), doc.width,
+                   col_widths=_pdf_widths(doc.width, [2.8, .65, .7, .65, .65, .65, .8])),
+        Paragraph("* PHA unassigned excludes duplicate and rejected rows. Registry and platform ID audit tables below cover their named datasets only; they do not represent all supplied source cadres.", getSampleStyleSheet()["Normal"]),
+        Spacer(1, 8),
+        _pdf_bar_chart("Source rows awaiting review - ten largest categories (all categories in table)",
+                       sorted(coverage["rows"], key=lambda r: r["under_review"], reverse=True)[:10],
+                       "category", "under_review", doc.width, height=230),
+        Spacer(1, 8),
+        _pdf_table(["Source workbook", "Source rows", "Completed import"],
+                   [[r["batch__source_file_name"], r["rows"], _format_timestamp(r["batch__completed_at"])]
+                    for r in coverage["sources"]], doc.width,
+                   col_widths=_pdf_widths(doc.width, [4, .7, 1.3])),
+    ])
+
+
+def _append_medical_source_excel(wb, payload):
+    _append_nursing_source_excel(wb, payload)
+    if "medical" not in payload:
+        return
+    coverage = payload["medical"]["medical_source_coverage"]
+    ws = wb.create_sheet("Medical Source Cadres")
+    _style_sheet(ws, GOV_NAVY)
+    _append_table(ws, "All Supplied Medical Board Cadres - Source Coverage", MEDICAL_COVERAGE_HEADERS,
+                  coverage_table_rows(coverage), auto_filter=False)
+    ws.append(["Interpretation", coverage["note"]])
+    ws.append(["PHA unassigned", "Excludes duplicate and rejected rows; no verified PHA field on review rows."])
+    _append_table(ws, "Source Workbooks", ["Workbook", "Source rows", "Completed import"],
+                  [[r["batch__source_file_name"], r["rows"], _format_timestamp(r["batch__completed_at"])]
+                   for r in coverage["sources"]], freeze=False, auto_filter=False)
+    if coverage["rows"]:
+        _add_bar_chart(ws, "Source rows by cadre (not registered people)", 2, len(coverage["rows"]) + 2, 2, "J2")
+
+
 def build_monthly_analytics_pdf(office=None):
     office_keys = _normalize_office_selection(office)
     payload = build_monthly_analytics_payload(office_keys)
     cleanup_summary = _latest_duplicate_cleanup_summary()
     selected_labels = [payload[key]["label"] for key in office_keys]
     summary_subject = " and ".join(selected_labels)
+    report_heading, report_intro = _monthly_pdf_report_heading(office_keys, summary_subject)
     output = BytesIO()
     doc = SimpleDocTemplate(output, pagesize=landscape(letter), leftMargin=24, rightMargin=24, topMargin=52, bottomMargin=28)
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle("ReportTitle", parent=styles["Heading1"], fontSize=16, leading=19, textColor=colors.HexColor(f"#{GOV_NAVY}"), alignment=1, spaceAfter=4)
     subtitle_style = ParagraphStyle("ReportSubtitle", parent=styles["Normal"], fontSize=9, leading=11, textColor=colors.HexColor(f"#{GOV_GOLD}"), alignment=1, spaceAfter=8)
     section_style = ParagraphStyle("SectionTitle", parent=styles["Heading2"], fontSize=11, leading=13, textColor=colors.HexColor(f"#{GOV_GREEN}"), spaceBefore=8)
-    normal = ParagraphStyle("ReportNormal", parent=styles["Normal"], fontSize=8, leading=10)
+    normal = ParagraphStyle("ReportNormal", parent=styles["Normal"], fontSize=8.5, leading=11)
     story = [
         Paragraph("National Department of Health", title_style),
-        Paragraph(f"{summary_subject} Workforce Monthly Analytics Report", subtitle_style),
-        Paragraph(f"Generated on {payload['combined']['generated_on']}. This report covers live registry totals, imported records, applications, and import activity for official registry monitoring.", normal),
+        Paragraph(report_heading, subtitle_style),
+        Paragraph(
+            f"Generated on {payload['combined']['generated_on']}. {report_intro}",
+            normal,
+        ),
         Spacer(1, 8),
     ]
-    summary_rows = [[f"{payload[key]['label']} Imported Records", payload[key]["total_records"]] for key in office_keys]
-    summary_rows = []
-    for key in office_keys:
-        summary_rows.extend([
-            [f"{payload[key]['label']} Current Registry People", payload[key]["current_registry_total"]],
-            [f"{payload[key]['label']} Imported Record Rows", payload[key]["total_records"]],
-        ])
-        if payload[key]["latest_batch_row"]:
-            summary_rows.append([f"{payload[key]['label']} Latest Source File", payload[key]["latest_batch_row"]["source_file_name"]])
-            summary_rows.append([f"{payload[key]['label']} Latest Completed Import", payload[key]["latest_batch_row"]["completed_at"]])
-            summary_rows.append([f"{payload[key]['label']} Recent Source Sheets", _source_sheet_summary(payload[key]["source_sheet_rows"])])
+
     if len(office_keys) > 1:
-        summary_rows.extend([
-            ["Duplicate Reviews", payload["combined"]["duplicate_reviews"]],
-            ["Open Missing Data Reviews", payload["combined"]["open_missing_reviews"]],
+        story.extend([
+            Paragraph("All-Office Oversight", section_style),
+            _pdf_table(
+                ["Measure", "Count", "Meaning"],
+                [
+                    ["Duplicate review queue", _format_count(payload["combined"]["duplicate_reviews"]), "Potential duplicate groups awaiting staff review."],
+                    ["Open missing-data reviews", _format_count(payload["combined"]["open_missing_reviews"]), "Records with unresolved data-completeness issues."],
+                ],
+                doc.width,
+                col_widths=_pdf_widths(doc.width, [1.4, 0.7, 3.2]),
+                font_size=8,
+            ),
+            Spacer(1, 6),
         ])
-    story.append(_pdf_table(["Metric", "Value"], summary_rows, doc.width))
-    story.extend([
-        Spacer(1, 8),
-        Paragraph("How To Understand These Figures", section_style),
-        _pdf_table(["Section", "Meaning", "How To Explain It"], _build_guide_rows(), doc.width),
-    ])
+
     for office_key in office_keys:
         data = payload[office_key]
+        _append_medical_source_pdf(story, doc, data, section_style)
+        latest_batch = data.get("latest_batch_row") or {}
+        valid_months = _valid_month_rows(data)
         story.extend([
             Spacer(1, 10),
-            Paragraph(data["label"], section_style),
+            Paragraph(f"{data['label']} Management Summary", section_style),
             _pdf_table(
-                ["Category", "Current Registry Count", "Active Count", "Latest Record Update", "Source Table"],
+                ["Item", "Value", "Why It Matters"],
+                _build_pdf_summary_rows(data),
+                doc.width,
+                col_widths=_pdf_widths(doc.width, [1.4, 1.2, 3.2]),
+                font_size=8,
+            ),
+            Spacer(1, 6),
+            Paragraph("How To Read This Report", section_style),
+            _pdf_table(
+                ["Term", "Plain Meaning"],
+                _build_pdf_interpretation_rows(data),
+                doc.width,
+                col_widths=_pdf_widths(doc.width, [1.1, 3.6]),
+                font_size=8,
+            ),
+            Spacer(1, 6),
+            Paragraph("Unique Platform ID Audit", section_style),
+            _pdf_table(
                 [
-                    [row["label"], row["current_count"], row["active_count"], row["latest_updated"], row["source_model"]]
+                    "Record Set",
+                    "Rows",
+                    "Unique Platform IDs",
+                    "Missing Platform ID",
+                    "Legacy IDs Both Blank",
+                    "Status",
+                ],
+                _build_platform_identifier_rows(office_key, data),
+                doc.width,
+                col_widths=_pdf_widths(doc.width, [2.0, 0.7, 0.9, 0.9, 0.9, 0.8]),
+            ),
+            Spacer(1, 6),
+            Paragraph("Current Registry Counts", section_style),
+            _pdf_table(
+                ["Register", "Current People", "Active", "Latest Live Update", "Source Table"],
+                [
+                    [
+                        row["label"],
+                        _format_count(row["current_count"]),
+                        _format_count(row["active_count"]),
+                        row["latest_updated"] or "Not captured",
+                        row["source_model"],
+                    ]
                     for row in data["current_registry_rows"]
                 ],
                 doc.width,
+                col_widths=_pdf_widths(doc.width, [1.8, 0.9, 0.7, 1.3, 1.1]),
+                font_size=8,
             ),
             Spacer(1, 6),
+            Paragraph("Live People Compared With Imported Activity Rows", section_style),
             _pdf_table(
                 ["Measure", "Value", "Meaning"],
-                _build_comparison_rows(data),
+                [[row[0], _format_count(row[1]) if isinstance(row[1], int) else row[1], row[2]] for row in _build_comparison_rows(data)],
                 doc.width,
+                col_widths=_pdf_widths(doc.width, [1.4, 0.9, 3.0]),
+                font_size=8,
             ),
             Spacer(1, 6),
+            Paragraph("Future-Dated Monthly Rows To Review", section_style),
             _pdf_table(
-                [
-                    "Category",
-                    "Current Count",
-                    "Active Count",
-                    "Source Table",
-                    "Calculation Used",
-                    "Latest Live Update",
-                    "Latest Source Import",
-                    "Source File",
-                    "Recent Source Sheets",
-                ],
-                _build_registry_explanation_rows(data),
+                ["Month", "Rows", "Recommended Action"],
+                _future_date_exception_rows(data),
                 doc.width,
+                col_widths=_pdf_widths(doc.width, [0.7, 0.6, 3.7]),
+                font_size=8,
             ),
             Spacer(1, 6),
         ])
+
+        if office_key in {"medical", "nursing"}:
+            _append_pha_statistics_pdf_sections(story, doc, office_key, data, section_style)
         if office_key == "nursing":
             story.extend([
                 Paragraph("Nursing Council Corrections and Data Cleansing Notes", section_style),
@@ -1468,32 +2714,38 @@ def build_monthly_analytics_pdf(office=None):
                     ["Measure", "Current Value", "Explanation"],
                     _build_cleansing_rows(data, cleanup_summary),
                     doc.width,
+                    col_widths=_pdf_widths(doc.width, [1.5, 1.0, 3.2]),
+                    font_size=8,
                 ),
                 Spacer(1, 6),
                 _pdf_table(
                     ["Measure", "Current Total", "How It Was Calculated"],
-                    _build_nursing_correction_rows(data),
+                    [[row[0], _format_count(row[1]) if isinstance(row[1], int) else row[1], row[2]] for row in _build_nursing_correction_rows(data)],
                     doc.width,
+                    col_widths=_pdf_widths(doc.width, [1.6, 0.8, 3.1]),
+                    font_size=8,
                 ),
                 Spacer(1, 6),
             ])
-        if data["latest_batch_row"]:
+        if latest_batch:
             story.extend([
+                Paragraph("Latest Source Load", section_style),
                 _pdf_key_value_table(
                     [
-                        ["Latest Batch ID", data["latest_batch_row"]["id"]],
-                        ["Source File", data["latest_batch_row"]["source_file_name"]],
-                        ["Source Kind", data["latest_batch_row"]["source_kind"]],
-                        ["Completed At", data["latest_batch_row"]["completed_at"]],
-                        ["Processed Rows", data["latest_batch_row"]["processed_rows"]],
-                        ["Total Rows", data["latest_batch_row"]["total_rows"]],
+                        ["Latest Batch ID", latest_batch["id"]],
+                        ["Source File", latest_batch["source_file_name"]],
+                        ["Source Kind", latest_batch["source_kind"]],
+                        ["Completed At", latest_batch["completed_at"]],
+                        ["Processed Rows", _format_count(latest_batch["processed_rows"])],
+                        ["Total Rows", _format_count(latest_batch["total_rows"])],
                     ],
-                    doc.width * 0.58,
+                    doc.width * 0.7,
                 ),
                 Spacer(1, 6),
             ])
             if data["source_sheet_rows"]:
                 story.extend([
+                    Paragraph("Latest Source Sheets", section_style),
                     _pdf_table(
                         ["Sheet Name", "Sheet Type", "Status", "Imported Rows", "Skipped Rows"],
                         [
@@ -1501,45 +2753,41 @@ def build_monthly_analytics_pdf(office=None):
                                 row["sheet_name"],
                                 row["sheet_type"],
                                 row["status"],
-                                row["imported_rows"],
-                                row["skipped_rows"],
+                                _format_count(row["imported_rows"]),
+                                _format_count(row["skipped_rows"]),
                             ]
                             for row in data["source_sheet_rows"][:12]
                         ],
                         doc.width,
+                        col_widths=_pdf_widths(doc.width, [1.6, 1.5, 0.8, 0.8, 0.8]),
                     ),
                     Spacer(1, 6),
                 ])
         story.extend([
+            Paragraph("Management Questions", section_style),
             _pdf_table(
                 ["Question", "Answer", "Evidence / Where To Check"],
                 _build_management_answer_rows(data),
                 doc.width,
+                col_widths=_pdf_widths(doc.width, [1.4, 2.0, 2.0]),
+                font_size=8,
             ),
             Spacer(1, 6),
+            Paragraph("Recent Valid Monthly Activity", section_style),
             _pdf_table(
-                ["Month", "Full", "Practising", "Provisional", "Temporary", "Workforce", "Payments", "Unique", "Total"],
-                [
-                    [
-                        row["month"],
-                        row["full"],
-                        row["practicing_license"],
-                        row["provisional"],
-                        row["temporary"],
-                        row["workforce_listing"],
-                        row["payment"],
-                        row["unique_people"],
-                        row["total_records"],
-                    ]
-                    for row in data["monthly_rows"][-12:]
-                ],
+                ["Month", "Total Rows", "Unique People", "Full/Approved", "Practising", "Prov/Temp", "Workforce", "Payments"],
+                _monthly_activity_rows(valid_months) or [["No valid monthly rows", "0", "0", "0", "0", "0", "0", "0"]],
                 doc.width,
+                col_widths=_pdf_widths(doc.width, [0.75, 0.75, 0.8, 0.9, 0.8, 0.8, 0.8, 0.7]),
             ),
             Spacer(1, 6),
+            Paragraph("Record Type Mix", section_style),
             _pdf_table(
                 ["Record Type", "Count"],
-                [[row["record_type"], row["count"]] for row in data["record_type_rows"]],
+                [[row["record_type"], _format_count(row["count"])] for row in data["record_type_rows"]],
                 doc.width * 0.45,
+                col_widths=_pdf_widths(doc.width * 0.45, [1.6, 0.8]),
+                font_size=8,
             ),
         ])
     doc.build(story, onFirstPage=_draw_government_pdf_frame, onLaterPages=_draw_government_pdf_frame)
@@ -1666,6 +2914,7 @@ def build_yearly_analytics_excel(office=None):
         )
 
     output = BytesIO()
+    _append_medical_source_excel(wb, payload)
     wb.save(output)
     return output.getvalue()
 
@@ -1702,6 +2951,7 @@ def build_yearly_analytics_pdf(office=None):
 
     for office_key in office_keys:
         data = payload[office_key]
+        _append_medical_source_pdf(story, doc, data, section_style)
         story.extend([
             Spacer(1, 10),
             Paragraph(data["label"], section_style),
@@ -1784,7 +3034,7 @@ FINANCIAL_FORM_CATEGORY_MAP = {
     },
     "medical": {
         "renewal": {"MD2", "MBRN"},
-        "full_registration": {"MD1", "CHW1"},
+        "full_registration": {"MD1", "HEO1", "CHW1"},
         "new_application": {"MBSP", "MBAC", "MBPF", "MBTC"},
         "temporary": set(),
     },
@@ -2375,6 +3625,10 @@ def build_financial_forecast_excel(office=None, generated_by=None):
             )
 
     output = BytesIO()
+    if "nursing" in payload["office_keys"]:
+        _append_nursing_source_excel(wb, {"nursing": {"nursing_source_coverage": build_nursing_source_coverage()}})
+    if "medical" in payload["office_keys"]:
+        _append_medical_source_excel(wb, {"medical": {"medical_source_coverage": build_medical_source_coverage()}})
     wb.save(output)
     return output.getvalue()
 
@@ -2474,6 +3728,12 @@ def build_financial_forecast_pdf(office=None, generated_by=None):
                 ),
             ])
 
+    if "nursing" in payload["office_keys"]:
+        story.append(Paragraph("Nursing source review counts below are excluded from financial totals until payment evidence is reconciled.", normal))
+        _append_nursing_source_pdf(story, doc, {"nursing_source_coverage": build_nursing_source_coverage()}, section_style)
+    if "medical" in payload["office_keys"]:
+        story.append(Paragraph("Cadre coverage appendix: source review counts below are excluded from financial totals until reconciled payment evidence is accepted.", normal))
+        _append_medical_source_pdf(story, doc, {"medical_source_coverage": build_medical_source_coverage()}, section_style)
     doc.build(story, onFirstPage=_draw_government_pdf_frame, onLaterPages=_draw_government_pdf_frame)
     return output.getvalue()
 
@@ -2597,5 +3857,13 @@ def build_financial_forecast_docx(office=None, generated_by=None):
                 row[5].text = str(issue["amount"])
 
     output = BytesIO()
+    if "nursing" in payload["office_keys"]:
+        from apps.dashboard.nursing_report_coverage import append_nursing_coverage_docx
+        doc.add_paragraph("Nursing source review counts are excluded from financial totals until payment evidence is reconciled.")
+        append_nursing_coverage_docx(doc)
+    if "medical" in payload["office_keys"]:
+        from apps.dashboard.medical_report_coverage import append_medical_coverage_docx
+        doc.add_paragraph("Source review counts in this appendix are excluded from financial totals until payment evidence is reconciled.")
+        append_medical_coverage_docx(doc)
     doc.save(output)
     return output.getvalue()

@@ -65,7 +65,8 @@ def _fallback_status(message='Connectivity state has not been initialised.'):
 def _status_from_state(state):
     effective_forced_offline = bool(state.forced_offline or _setting('PLATFORM_FORCE_OFFLINE', False))
     effective_sync_enabled = bool(state.sync_enabled and _setting('PLATFORM_AUTO_SYNC_ENABLED', True))
-    mode = PlatformConnectivityState.MODE_OFFLINE_LAN if effective_forced_offline else state.mode
+    local_only = _setting('PLATFORM_DEPLOYMENT_MODE', 'auto') == 'offline_lan'
+    mode = PlatformConnectivityState.MODE_OFFLINE_LAN if (effective_forced_offline or local_only) else state.mode
     try:
         pending_count = PlatformSyncOutboxItem.objects.filter(status=PlatformSyncOutboxItem.STATUS_PENDING).count()
         failed_count = PlatformSyncOutboxItem.objects.filter(status=PlatformSyncOutboxItem.STATUS_FAILED).count()
@@ -99,6 +100,8 @@ def current_platform_status(use_cache=True):
     if use_cache:
         cached = cache.get(CONNECTIVITY_CACHE_KEY)
         if cached:
+            if _setting('PLATFORM_FORCE_OFFLINE', False) or _setting('PLATFORM_DEPLOYMENT_MODE', 'auto') == 'offline_lan':
+                cached = dict(cached, mode=PlatformConnectivityState.MODE_OFFLINE_LAN, mode_label='Offline LAN', is_online=False, is_offline_lan=True)
             return cached
     try:
         state, _created = PlatformConnectivityState.objects.get_or_create(

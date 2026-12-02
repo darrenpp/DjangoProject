@@ -45,16 +45,18 @@ def default_attachment_requirements(form_code):
         {"document_type": "receipt", "label": "Payment receipt", "required": False},
         {"document_type": "qualification", "label": "Qualification evidence", "required": False},
     ]
-    if form_code in {"NC1", "NC2", "NC6", "NC7", "MD1", "CHW1"}:
+    if form_code in {"NC1", "NC2", "NC6", "NC7", "MD1", "HEO1", "CHW1"}:
         common.append({"document_type": "licence_certificate", "label": "Licence or certificate", "required": True})
     return common
 
 
-def bootstrap_mobile_forms(created_by=None):
+def bootstrap_mobile_forms(created_by=None, *, missing_only=False):
     created = 0
     updated = 0
+    skipped = 0
     for form_code, (form_name, office_scope) in FORM_DEFAULTS.items():
-        schema, was_created = MobileFormSchema.objects.update_or_create(
+        write_schema = MobileFormSchema.objects.get_or_create if missing_only else MobileFormSchema.objects.update_or_create
+        schema, was_created = write_schema(
             form_code=form_code,
             office_scope=office_scope,
             schema_version=DEFAULT_SCHEMA_VERSION,
@@ -76,9 +78,11 @@ def bootstrap_mobile_forms(created_by=None):
         )
         if was_created:
             created += 1
+        elif missing_only:
+            skipped += 1
         else:
             updated += 1
-    return {"created": created, "updated": updated, "total": created + updated}
+    return {"created": created, "updated": updated, "skipped": skipped, "total": created + updated + skipped}
 
 
 def enabled_forms_for_user(user):

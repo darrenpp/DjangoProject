@@ -495,7 +495,9 @@ def high_risk_import_record_ids():
 
 
 def quality_approved_import_records(queryset):
-    return queryset.exclude(id__in=high_risk_import_record_ids())
+    return queryset.exclude(id__in=high_risk_import_record_ids()).exclude(
+        nursing_import_review__status='under_review',
+    )
 
 
 def notify_expiring_licenses(*, days=30):

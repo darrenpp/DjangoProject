@@ -14,13 +14,14 @@ from django.contrib.auth.views import (
     PasswordResetView,
 )
 from django.contrib import messages
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.core.mail import send_mail
 from datetime import date
 from datetime import timedelta
 import secrets
+import mimetypes
 from urllib.parse import urlencode
 from rest_framework import permissions, generics
 from rest_framework.response import Response
@@ -39,12 +40,16 @@ from .forms import (
     UserProfileUpdateForm,
 )
 from .models import LocalPasswordResetRequest, OperationalAccessRequest, User
+from .operational_access import DATA_ENTRY_ACCESS_REASON
 from .professional_linking import link_or_create_professional_record
+from .profile_completion import build_profile_completion
+from apps.workforce.profile_updates import build_linked_practitioner_profile_context
 from .security import (
     audit_security_event,
     clear_staff_mfa_session,
     create_staff_mfa_challenge,
     session_has_valid_mfa,
+    staff_mfa_local_lan_code_display_enabled,
     staff_mfa_required,
     verify_staff_mfa_code,
 )
@@ -65,8 +70,34 @@ from apps.dashboard.regulatory_alignment import (
     build_nursing_regulatory_alignment_summary_context,
 )
 from apps.dashboard.staff_ai import build_staff_ai_context
-from apps.notifications.services import build_staff_notification_summary
+from apps.notifications.services import build_staff_notification_summary, build_user_notification_summary
 from apps.notifications.models import Notification
+
+
+@login_required
+def user_profile_image(request):
+    """Serve the signed-in user's profile photo without exposing all media."""
+    user = cast(User, request.user)
+    profile_image = user.profile_image
+    if not profile_image or not profile_image.name or not profile_image.storage.exists(profile_image.name):
+        raise Http404("Profile image is unavailable.")
+
+    try:
+        image_file = profile_image.open("rb")
+    except (FileNotFoundError, OSError):
+        raise Http404("Profile image is unavailable.")
+
+    content_type, _encoding = mimetypes.guess_type(profile_image.name)
+    response = FileResponse(
+        image_file,
+        as_attachment=False,
+        content_type=content_type or "application/octet-stream",
+    )
+    # Keep a stable, authenticated URL from serving a previous uploaded image.
+    response["Cache-Control"] = "private, no-store, max-age=0"
+    response["Pragma"] = "no-cache"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 from .serializers import UserSerializer
 
 
@@ -109,6 +140,13 @@ PUBLIC_SIGNUP_SCOPES = {
         'submit_label': 'Create Medical Board Account',
     },
 }
+PUBLIC_SIGNUP_SCOPES['graduand'] = dict(PUBLIC_SIGNUP_SCOPES['nursing'],
+    roles=('graduand',), login_portal='graduand', title='Graduand Licence Account',
+    page_title='Graduand Account Registration', brand_title='Graduand Portal',
+    intro='For graduands applying for a provisional or full Nursing Council licence.',
+    help='Graduands only. This account supports NC1 provisional and NC2 full licence applications.',
+    bullets=['NC1 provisional licence application', 'NC2 full licence application', 'Registrar review remains required'],
+    submit_label='Create Graduand Account')
 LOGIN_PORTAL_CONTEXT = {
     'nursing': {
         'title': 'Nursing Council Portal Sign In',
@@ -118,6 +156,8 @@ LOGIN_PORTAL_CONTEXT = {
         'agency_class': 'auth-nursing',
         'agency_badge': 'Nursing Council workforce access',
         'agency_icon': 'fas fa-user-nurse',
+        'agency_logo': 'img/nursing-council-logo.jpeg',
+        'agency_logo_alt': 'Papua New Guinea Nursing Council emblem',
         'create_account_url_name': 'public_nursing_account_register',
         'create_account_label': 'Create Nursing Council account',
         'account_guides': [
@@ -147,6 +187,8 @@ LOGIN_PORTAL_CONTEXT = {
         'agency_class': 'auth-medical',
         'agency_badge': 'Medical Board practitioner access',
         'agency_icon': 'fas fa-user-doctor',
+        'agency_logo': 'img/medical-board-logo.jpeg',
+        'agency_logo_alt': 'Papua New Guinea Medical Board emblem',
         'create_account_url_name': 'public_medical_board_account_register',
         'create_account_label': 'Create Medical Board account',
         'account_guides': [
@@ -171,11 +213,13 @@ LOGIN_PORTAL_CONTEXT = {
     'graduand': {
         'title': 'Nursing Council Graduand Sign In',
         'heading': 'Nursing Council Graduand Portal',
-        'subtitle': 'Online account access for Nursing Council graduand and provisional registration pathways.',
-        'audience_note': 'Graduand sign in is for Nursing Council graduands and students only.',
+        'subtitle': 'For graduands applying for a provisional licence (NC1) or full licence (NC2).',
+        'audience_note': 'Graduands only. Renewal, temporary and Medical Board applications use their separate portals.',
         'agency_class': 'auth-nursing',
-        'create_account_url_name': 'public_nursing_account_register',
-        'create_account_label': 'Create Nursing Council account',
+        'agency_logo': 'img/nursing-council-logo.jpeg',
+        'agency_logo_alt': 'Papua New Guinea Nursing Council emblem',
+        'create_account_url_name': 'public_graduand_account_register',
+        'create_account_label': 'Create graduand account',
     },
     'student': {
         'title': 'Nursing Council Graduand Sign In',
@@ -183,6 +227,8 @@ LOGIN_PORTAL_CONTEXT = {
         'subtitle': 'Online account access for Nursing Council graduand and provisional registration pathways.',
         'audience_note': 'Graduand sign in is for Nursing Council graduands and students only.',
         'agency_class': 'auth-nursing',
+        'agency_logo': 'img/nursing-council-logo.jpeg',
+        'agency_logo_alt': 'Papua New Guinea Nursing Council emblem',
         'create_account_url_name': 'public_nursing_account_register',
         'create_account_label': 'Create Nursing Council account',
     },
@@ -192,6 +238,8 @@ LOGIN_PORTAL_CONTEXT = {
         'subtitle': 'Online account access for Community Health Worker registration and renewal pathways.',
         'audience_note': 'Community Health Worker sign in is for CHW applicant accounts only.',
         'agency_class': 'auth-medical',
+        'agency_logo': 'img/medical-board-logo.jpeg',
+        'agency_logo_alt': 'Papua New Guinea Medical Board emblem',
         'create_account_url_name': 'public_medical_board_account_register',
         'create_account_label': 'Create Medical Board account',
     },
@@ -233,7 +281,10 @@ def _login_template_for_mode(auth_mode):
 
 def _portal_name(portal, auth_mode):
     if auth_mode == 'staff':
-        return 'Staff Login'
+        return {
+            'nursing': 'Nursing Council Staff Sign In',
+            'medical': 'Medical Board Staff Sign In',
+        }.get(portal, 'Staff Sign In')
     if auth_mode == 'board':
         return 'Nursing Council Board Portal'
     return {
@@ -249,12 +300,28 @@ def _portal_name(portal, auth_mode):
 def _login_context(portal, auth_mode):
     portal_context = LOGIN_PORTAL_CONTEXT.get(portal, {})
     if auth_mode == 'staff':
+        scope_label = {
+            'nursing': 'Nursing Council',
+            'medical': 'Medical Board',
+        }.get(portal, '')
         portal_context = {
-            'title': 'Staff Sign In',
-            'heading': 'Staff Sign In',
-            'subtitle': 'Secure access for authorised Registrar, Admin, and Reviewer accounts.',
-            'audience_note': 'Staff sign in is for Registrar, Admin, and Reviewer accounts only.',
-            'agency_class': 'auth-staff',
+            'title': f'{scope_label} Staff Sign In' if scope_label else 'Staff Sign In',
+            'heading': f'{scope_label} Staff Sign In' if scope_label else 'Staff Sign In',
+            'subtitle': (
+                f'Secure access for authorised {scope_label} Registrar, Admin, and Reviewer accounts.'
+                if scope_label else 'Secure access for authorised Registrar, Admin, and Reviewer accounts.'
+            ),
+            'audience_note': (
+                f'{scope_label} staff sign in is for authorised Registrar, Admin, and Reviewer accounts only.'
+                if scope_label else 'Staff sign in is for Registrar, Admin, and Reviewer accounts only.'
+            ),
+            # Keep the selected regulatory agency visible through the complete
+            # staff authentication journey; the access controls remain role-based.
+            'agency_class': portal_context.get('agency_class', 'auth-staff'),
+            'agency_badge': f'{scope_label} staff access' if scope_label else 'Regulatory staff access',
+            'agency_icon': 'fas fa-user-shield',
+            'agency_logo': portal_context.get('agency_logo', 'img/medical-board-logo.jpeg'),
+            'agency_logo_alt': portal_context.get('agency_logo_alt', 'Papua New Guinea Medical Board emblem'),
             'create_account_url_name': 'staff_register',
             'create_account_label': 'Create staff account',
         }
@@ -273,6 +340,21 @@ def _login_context(portal, auth_mode):
         except (KeyError, NoReverseMatch):
             guide_row['url'] = ''
         account_guides.append(guide_row)
+
+    scoped_login_names = {
+        'graduand': {'applicant': 'graduand_portal_login'},
+        'nursing': {
+            'applicant': 'nursing_portal_login',
+            'staff': 'nursing_staff_login',
+        },
+        'medical': {
+            'applicant': 'medical_board_portal_login',
+            'staff': 'medical_board_staff_login',
+        },
+    }
+    scoped_names = scoped_login_names.get(portal, {})
+    applicant_login_url = reverse(scoped_names.get('applicant', 'applicant_login'))
+    staff_login_url = reverse(scoped_names.get('staff', 'staff_login'))
     return {
         'portal': portal,
         'login_mode': auth_mode,
@@ -284,9 +366,13 @@ def _login_context(portal, auth_mode):
         'auth_agency_class': portal_context.get('agency_class', 'auth-general'),
         'login_agency_badge': portal_context.get('agency_badge', ''),
         'login_agency_icon': portal_context.get('agency_icon', 'fas fa-right-to-bracket'),
+        'login_agency_logo': portal_context.get('agency_logo', ''),
+        'login_agency_logo_alt': portal_context.get('agency_logo_alt', 'Papua New Guinea crest'),
         'create_account_url': create_account_url,
         'create_account_label': portal_context.get('create_account_label', ''),
         'login_account_guides': account_guides,
+        'applicant_login_url': applicant_login_url,
+        'staff_login_url': staff_login_url,
     }
 
 
@@ -404,30 +490,6 @@ def _role_access_profile(user):
     }
 
 
-def _profile_completion(user):
-    required_fields = [
-        "first_name",
-        "last_name",
-        "email",
-        "phone",
-        "profile_image",
-        "job_title",
-        "workplace_name",
-        "work_status",
-        "professional_bio",
-        "qualification_summary",
-        "specialty_area",
-        "practice_country",
-    ]
-    completed = sum(1 for field_name in required_fields if getattr(user, field_name, None))
-    total = len(required_fields)
-    return {
-        "completed": completed,
-        "total": total,
-        "percent": round((completed / total) * 100) if total else 0,
-    }
-
-
 def _operational_request_office(user):
     if is_finance_reviewer(user):
         return "finance"
@@ -495,7 +557,9 @@ def get_role_based_redirect(user):
         return 'chw_dashboard'
     elif user.role == 'doctor':
         return 'doctor_dashboard'
-    elif user.role in {'graduand', 'student'}:
+    elif user.role == 'graduand':
+        return 'graduand_licensing_portal'
+    elif user.role == 'student':
         return 'student_dashboard'
     elif user.role == 'nurse_aide':
         return 'nurse_aide_dashboard'
@@ -507,7 +571,7 @@ def get_portal_based_redirect(portal):
     portal_map = {
         'nursing': ('nurse_dashboard', {'nurse'}),
         'medical': ('doctor_dashboard', {'doctor'}),
-        'graduand': ('student_dashboard', {'graduand', 'student'}),
+        'graduand': ('graduand_licensing_portal', {'graduand'}),
         'student': ('student_dashboard', {'graduand', 'student'}),
         'staff': ('chw_dashboard', {'chw'}),
         'registrar': ('registrar_dashboard', {'registrar'}),
@@ -521,16 +585,22 @@ def get_portal_based_redirect(portal):
 
 
 # ====================== LOGIN ======================
-def _login_view(request, auth_mode='applicant'):
-    portal = request.GET.get('portal', '')
+def _login_view(request, auth_mode='applicant', portal=''):
+    # Named Council/Board routes pass a fixed scope here.  Query-string
+    # routing remains available for older bookmarks, but cannot override the
+    # selected official sign-in surface.
+    portal = portal or request.GET.get('portal', '')
     if auth_mode == 'board':
         portal = portal or 'board'
     next_url = request.GET.get('next', '')
-    allowed_roles = _allowed_roles_for_login_mode(auth_mode)
+    allowed_roles = {'graduand'} if auth_mode == 'applicant' and portal == 'graduand' else _allowed_roles_for_login_mode(auth_mode)
     login_template = _login_template_for_mode(auth_mode)
 
     user = request.user
     if user.is_authenticated:
+        if portal == 'graduand' and user.role != 'graduand':
+            from django.http import HttpResponseForbidden
+            return HttpResponseForbidden('This portal is restricted to graduands applying for provisional or full licences.')
         if auth_mode == 'staff' and user.role not in STAFF_LOGIN_ROLES:
             return redirect(get_role_based_redirect(user))
         if auth_mode == 'board' and user.role not in BOARD_LOGIN_ROLES:
@@ -546,7 +616,11 @@ def _login_view(request, auth_mode='applicant'):
         return redirect(get_role_based_redirect(user))
 
     if request.method == 'POST':
-        identifier = request.POST.get('username')
+        # Users frequently paste credentials from a message or spreadsheet.
+        # Trim identifier whitespace so an otherwise valid staff username such
+        # as ``medical_registrar `` is not rejected as a different account.
+        # Do not trim the password: spaces can be part of a valid password.
+        identifier = str(request.POST.get('username') or '').strip()
         password = request.POST.get('password')
         matched_user = User.objects.filter(
             Q(username=identifier) |
@@ -581,11 +655,14 @@ def _login_view(request, auth_mode='applicant'):
             audit_security_event('LOGIN_SUCCESS', user=user, request=request, details={'login_mode': auth_mode})
 
             if staff_mfa_required(user):
-                clear_staff_mfa_session(request)
+                clear_staff_mfa_session(request, clear_local_code=True)
                 try:
                     create_staff_mfa_challenge(user, request=request)
                     request.session['staff_mfa_next_url'] = next_url or ''
-                    messages.info(request, "A security verification code has been sent to your registered email address.")
+                    if staff_mfa_local_lan_code_display_enabled(request):
+                        messages.info(request, "A security verification code is available in this local offline-LAN test session.")
+                    else:
+                        messages.info(request, "A security verification code has been sent to your registered email address.")
                     return redirect('staff_mfa_verify')
                 except Exception:
                     logout(request)
@@ -633,6 +710,22 @@ def applicant_login_view(request):
     return _login_view(request, auth_mode='applicant')
 
 
+def nursing_portal_login_view(request):
+    return _login_view(request, auth_mode='applicant', portal='nursing')
+
+
+def medical_board_portal_login_view(request):
+    return _login_view(request, auth_mode='applicant', portal='medical')
+
+
+def nursing_staff_login_view(request):
+    return _login_view(request, auth_mode='staff', portal='nursing')
+
+
+def medical_board_staff_login_view(request):
+    return _login_view(request, auth_mode='staff', portal='medical')
+
+
 def board_login_view(request):
     return _login_view(request, auth_mode='board')
 
@@ -672,7 +765,7 @@ def board_register_view(request):
 def logout_view(request):
     if request.user.is_authenticated:
         audit_security_event('LOGOUT', user=request.user, request=request)
-    clear_staff_mfa_session(request)
+    clear_staff_mfa_session(request, clear_local_code=True)
     logout(request)
     messages.info(request, "You have been logged out successfully.")
     return redirect('login')
@@ -704,6 +797,13 @@ def staff_mfa_verify(request):
         'system_title': 'PNG Regulatory Bodies The Medical Board & Nursing Council',
         'email_address': user.email,
         'timeout_minutes': max(1, int(getattr(settings, 'STAFF_MFA_TIMEOUT_SECONDS', 600) / 60)),
+        # Deliberately unavailable unless both the offline-LAN deployment mode
+        # and the explicit local UAT setting are enabled.
+        'local_mfa_code': (
+            request.session.get('staff_mfa_local_code', '')
+            if staff_mfa_local_lan_code_display_enabled(request)
+            else ''
+        ),
     })
 
 
@@ -715,7 +815,10 @@ def staff_mfa_resend(request):
         return redirect(get_role_based_redirect(user))
     try:
         create_staff_mfa_challenge(user, request=request)
-        messages.success(request, "A new security verification code has been sent.")
+        if staff_mfa_local_lan_code_display_enabled(request):
+            messages.success(request, "A new security verification code is available in this local offline-LAN test session.")
+        else:
+            messages.success(request, "A new security verification code has been sent.")
     except Exception:
         messages.error(request, "Security verification could not be resent. Please contact the System Admin.")
     return redirect('staff_mfa_verify')
@@ -798,6 +901,8 @@ def _public_register(request, signup_scope=''):
                 workspace_url = f"{workspace_url}?{urlencode({'continue': next_url_name})}"
 
             login_url = reverse('login')
+            if signup_scope == 'graduand':
+                return redirect('graduand_portal_login')
             if scope_config:
                 login_query = {
                     'portal': scope_config['login_portal'],
@@ -828,7 +933,10 @@ def _public_register(request, signup_scope=''):
         'license_number_note': scope_config['license_note'] if scope_config else 'Required for nurses, doctors, and CHWs who already hold a professional licence.',
         'registration_number_note': scope_config['registration_note'] if scope_config else 'Required for nurse aides. New graduands without a provisional number can leave this blank.',
         'signup_submit_label': scope_config['submit_label'] if scope_config else 'Register',
-        'signup_login_url': f"{reverse('login')}?{urlencode({'portal': scope_config['login_portal']})}" if scope_config else reverse('login'),
+        'signup_login_url': (
+            reverse({'nursing':'nursing_portal_login','medical':'medical_board_portal_login','graduand':'graduand_portal_login'}[scope_config['login_portal']])
+            if scope_config else reverse('login')
+        ),
     }
 
     return render(request, 'accounts/public_register.html', context)
@@ -857,6 +965,7 @@ def staff_register(request):
 
             messages.success(request, form.selected_group_config()['message'])
             return redirect('staff_login')
+        form.apply_error_classes()
         messages.error(request, "Staff registration was not completed. Please correct the highlighted fields below.")
     else:
         form = StaffUserRegistrationForm()
@@ -1124,6 +1233,7 @@ def local_password_reset_complete(request, request_uuid):
 # ====================== PROFILE ======================
 @login_required
 def user_profile(request):
+    from .profile_timeline import build_profile_timeline
     user = cast(User, request.user)
     active_profile_tab = request.GET.get("tab", "professional")
     if request.method == 'POST':
@@ -1159,19 +1269,73 @@ def user_profile(request):
         if user.role in {"admin", "registrar"} or (user.role == "reviewer" and not is_finance_reviewer(user))
         else None
     )
+    # A linked professional can request an evidence-backed legal identity or
+    # registration correction.  Accounts that are not linked cannot identify
+    # an official record safely, so route them to the scoped enquiry channel
+    # instead of exposing a direct-edit workaround.
+    can_request_identity_correction = bool(
+        user.professional_record_status == "linked" and getattr(user, "professional_record", None)
+    )
+    practitioner_profile = build_linked_practitioner_profile_context(user)
+    notification_summary = build_user_notification_summary(user)
+    profile_alerts = []
+    passport = practitioner_profile.get("professional_passport")
+    if passport:
+        days_left = passport.get("days_left")
+        if days_left is not None and days_left < 0:
+            profile_alerts.append({
+                "theme": "danger",
+                "title": "Licence / ATP renewal overdue",
+                "detail": f"Your recorded expiry passed {abs(days_left)} day{'s' if abs(days_left) != 1 else ''} ago.",
+                "url": passport["renewal_url"],
+                "action": "Renew now",
+            })
+        elif days_left is not None and days_left <= 90:
+            profile_alerts.append({
+                "theme": "warning",
+                "title": "Renewal due soon",
+                "detail": f"Your recorded licence expiry is in {days_left} day{'s' if days_left != 1 else ''}.",
+                "url": passport["renewal_url"],
+                "action": "Review renewal",
+            })
+    if notification_summary.get("unread_total_count"):
+        profile_alerts.append({
+            "theme": "info",
+            "title": "New portal notifications",
+            "detail": f"{notification_summary['unread_total_count']} unread notification or mailbox conversation{'s' if notification_summary['unread_total_count'] != 1 else ''}.",
+            "url": reverse("notification_history"),
+            "action": "Open inbox",
+        })
+    pending_profile_updates = [
+        item for item in practitioner_profile.get("recent_profile_update_requests", [])
+        if item.status in {"submitted", "under_review"}
+    ]
+    if pending_profile_updates:
+        profile_alerts.append({
+            "theme": "secondary",
+            "title": "Verified update under review",
+            "detail": f"{len(pending_profile_updates)} profile update request{'s are' if len(pending_profile_updates) != 1 else ' is'} awaiting an authorised decision.",
+            "url": reverse("professional_profile_update_request"),
+            "action": "View request",
+        })
 
     return render(request, 'accounts/profile.html', {
+        'profile_timeline': build_profile_timeline(user),
         'user': request.user,
         'form': form,
         'staff_summary': build_staff_notification_summary(user),
         'nursing_regulatory_alignment': nursing_regulatory_alignment,
         'staff_ai_context': staff_ai_context,
         'show_settings_modal': request.GET.get('settings') == '1' or request.method == 'POST',
-        'profile_completion': _profile_completion(user),
+        'profile_completion': build_profile_completion(user),
         'profile_access': _role_access_profile(user),
         'profile_form': form,
         'password_form': password_form,
         'active_profile_tab': active_profile_tab,
+        'can_request_identity_correction': can_request_identity_correction,
+        'practitioner_profile': practitioner_profile,
+        'notification_summary': notification_summary,
+        'profile_alerts': profile_alerts,
     })
 
 
@@ -1194,7 +1358,7 @@ def request_full_access(request):
         defaults={
             "requested_office": office_key,
             "reason": request.POST.get("reason", "").strip()
-            or "Reviewer requested full operational access from the Profile Overview page.",
+            or DATA_ENTRY_ACCESS_REASON,
         },
     )
     if not created_request and access_request.requested_office != office_key:
@@ -1212,17 +1376,17 @@ def request_full_access(request):
     created = 0
     for recipient in recipients:
         exists = Notification.objects.filter(user=recipient, subject=subject, message=message).exists()
-        if exists:
+        if exists and not created_request:
             continue
         Notification.objects.create(user=recipient, subject=subject, message=message)
         created += 1
 
     if created_request:
-        messages.success(request, "Your full-access request was sent to the Registrar/System Admin for review.")
+        messages.success(request, "Your data entry access request was sent to your Registrar/System Admin for review. Tools remain locked until approval.")
     elif created:
-        messages.info(request, "Your existing full-access request was re-sent to the Registrar/System Admin for review.")
+        messages.info(request, "Your existing data entry access request was re-sent to your Registrar/System Admin for review.")
     else:
-        messages.info(request, "A full-access request is already waiting for Registrar/System Admin review.")
+        messages.info(request, "Your data entry access request is already pending Registrar/System Admin review.")
     return redirect("user_profile")
 
 
@@ -1319,3 +1483,11 @@ class LogoutAPIView(APIView):
     def post(self, request):
         # Blacklist current token (optional with SimpleJWT)
         return Response({"message": "Successfully logged out"})
+
+
+def graduand_portal_login_view(request):
+    return _login_view(request, auth_mode='applicant', portal='graduand')
+
+
+def public_graduand_account_register(request):
+    return _public_register(request, signup_scope='graduand')

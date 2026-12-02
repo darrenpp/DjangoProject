@@ -1,0 +1,34 @@
+{
+  "dataset_name": "Staff Assistant Platform and Record Questions",
+  "dataset_version": "1.0.0",
+  "format": "JSON Lines",
+  "record_count": 1000,
+  "category_counts": {
+    "data_quality_reviews": 90,
+    "documents_receipts": 70,
+    "duplicate_reviews": 70,
+    "exact_record_lookup": 160,
+    "identity_fraud_controls": 60,
+    "legacy_identifier_lookup": 100,
+    "licence_pathways": 100,
+    "not_found_handling": 70,
+    "person_record_lookup": 80,
+    "platform_purpose": 120,
+    "role_scope": 80
+  },
+  "synthetic": true,
+  "review_status": "draft_unapproved",
+  "intended_use": [
+    "offline evaluation",
+    "RAG testing",
+    "assistant regression prompts",
+    "staff training"
+  ],
+  "prohibited_use": [
+    "official registry evidence",
+    "unsupervised live decisions",
+    "training with real personal data"
+  ],
+  "dataset_sha256": "bc19edf3fa7c2ffa4719284e6e56434cd20a8a345acae2461bee2c91622164be",
+  "generated_on": "2026-08-25"
+}

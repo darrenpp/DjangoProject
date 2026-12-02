@@ -4,20 +4,21 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% include 'desktop/_metadata.html' %}
     <title>{% block title %}{{ dashboard_platform_title|default:"PNG Regulatory Bodies Online Platform Dashboard" }}{% endblock %}</title>
     <script>
         window.ndohAssets = {
-            bootstrapCss: "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css",
-            bootstrapJs: "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js",
-            fontawesomeCss: "https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css",
-            adminlteCss: "https://cdn.jsdelivr.net/npm/admin-lte@4.0.0-rc3/dist/css/adminlte.min.css",
-            adminlteJs: "https://cdn.jsdelivr.net/npm/admin-lte@4.0.0-rc3/dist/js/adminlte.min.js",
-            datatablesCss: "https://cdn.datatables.net/2.0.8/css/dataTables.bootstrap5.min.css",
-            datatablesJs: "https://cdn.datatables.net/2.0.8/js/dataTables.min.js",
-            datatablesBootstrapJs: "https://cdn.datatables.net/2.0.8/js/dataTables.bootstrap5.min.js",
-            jqueryJs: "https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js",
-            axiosJs: "https://cdn.jsdelivr.net/npm/axios@1.6.0/dist/axios.min.js",
-            chartJs: "https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"
+            bootstrapCss: "{% static 'vendor/bootstrap/css/bootstrap.min.css' %}",
+            bootstrapJs: "{% static 'vendor/bootstrap/js/bootstrap.bundle.min.js' %}",
+            fontawesomeCss: "{% static 'vendor/fontawesome/css/all.min.css' %}",
+            adminlteCss: "{% static 'vendor/adminlte/css/adminlte.min.css' %}",
+            adminlteJs: "{% static 'vendor/adminlte/js/adminlte.min.js' %}",
+            datatablesCss: "{% static 'vendor/datatables/css/dataTables.bootstrap5.min.css' %}",
+            datatablesJs: "{% static 'vendor/datatables/js/dataTables.min.js' %}",
+            datatablesBootstrapJs: "{% static 'vendor/datatables/js/dataTables.bootstrap5.min.js' %}",
+            jqueryJs: "{% static 'vendor/jquery/jquery.min.js' %}",
+            axiosJs: "{% static 'vendor/axios/axios.min.js' %}",
+            chartJs: "{% static 'vendor/chartjs/chart.umd.min.js' %}"
         };
         window.ndohLoadCss = function (href, id) {
             if (id && document.getElementById(id)) return;
@@ -219,6 +220,52 @@
             background:
                 radial-gradient(circle at top right, rgba(171, 123, 45, 0.08), transparent 26%),
                 linear-gradient(180deg, #f6f7f5 0%, #edf1ee 100%);
+        }
+
+        .ndoh-readable-region {
+            position: relative;
+        }
+
+        .ndoh-read-aloud-control {
+            display: inline-flex;
+            align-items: center;
+            gap: .35rem;
+            min-height: 28px;
+            padding: .22rem .48rem;
+            border: 1px solid rgba(47, 95, 83, .28);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, .96);
+            color: var(--ndoh-green);
+            font-size: .78rem;
+            font-weight: 700;
+            line-height: 1;
+            box-shadow: 0 8px 18px rgba(15, 38, 56, .08);
+        }
+
+        .ndoh-read-aloud-control:hover,
+        .ndoh-read-aloud-control:focus {
+            border-color: rgba(47, 95, 83, .55);
+            color: #173d35;
+            background: #fff;
+        }
+
+        .ndoh-read-aloud-control.is-reading {
+            border-color: rgba(171, 123, 45, .66);
+            color: #71501c;
+            background: #fff8e8;
+        }
+
+        .ndoh-read-aloud-toolbar {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: .35rem;
+        }
+
+        .ndoh-page-read-aloud {
+            position: fixed;
+            right: 18px;
+            bottom: 92px;
+            z-index: 1160;
         }
 
         .brand-link {
@@ -727,6 +774,7 @@
 
         .page-toolbar {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
             gap: 12px;
@@ -1801,7 +1849,7 @@
         }
     </style>
     <link rel="stylesheet" href="{% static 'css/government-enterprise.css' %}?v=20260730-nc2-checkboxes-1">
-    <link rel="stylesheet" href="{% static 'css/platform-identity.css' %}?v=20260806-platform-identity-15">
+    <link rel="stylesheet" href="{% static 'css/platform-identity.css' %}?v=20260813-record-cockpit-contrast-16">
     <style>
         .ndoh-form-progress { display: flex; gap: .5rem; flex-wrap: wrap; }
         .ndoh-form-progress button { border: 0; background: transparent; color: var(--ndoh-muted); font-size: .85rem; padding: .35rem .5rem; }
@@ -1816,6 +1864,7 @@
     </style>
 </head>
 <body class="platform-theme {% if dashboard_platform_header_variant == 'nursing' %}agency-nursing{% elif dashboard_platform_header_variant == 'medical' %}agency-medical{% else %}agency-platform{% endif %} hold-transition layout-fixed sidebar-expand-lg {% if request.user.is_authenticated and '/accounts/login' not in request.path and '/accounts/register' not in request.path and request.path != '/' and request.path != '/home/' and '/register/' not in request.path %}app-shell{% else %}public-body{% endif %}">
+{% if has_correspondence_access %}<div class="container py-2"><a href="{% url 'correspondence:workspace' %}">Secure Correspondence workspace</a></div>{% endif %}
 {% include 'includes/page_section_navigation.html' %}
 <div class="app-wrapper">
     {% if request.user.is_authenticated and '/accounts/login' not in request.path and '/accounts/register' not in request.path and request.path != '/' and request.path != '/home/' and '/register/' not in request.path %}
@@ -1836,6 +1885,15 @@
         </form>
         {% endif %}
         <ul class="navbar-nav ml-auto">
+            <li class="nav-item d-flex align-items-center">
+                <a class="nav-link" href="{% url 'desktop_setup' %}" data-desktop-setup title="Install PNG Regulatory Desktop">Desktop app</a>
+                <a class="nav-link d-none d-md-inline" href="#" data-desktop-open title="Open this page in the installed desktop app">Open in desktop app</a>
+            </li>
+            {% if request.user.is_staff %}
+            <li class="nav-item d-flex align-items-center">
+                {% include 'accounts/partials/staff_presence.html' %}
+            </li>
+            {% endif %}
             {% if request.user.is_authenticated %}
                 <li class="nav-item dropdown d-flex align-items-center pr-2">
                     <a href="#" class="nav-link position-relative" id="notificationDropdown" role="button" data-bs-toggle="dropdown" data-toggle="dropdown" data-mark-read-url="{% url 'notification_mark_read' %}" aria-expanded="false" title="Notifications and mailbox notices">
@@ -1883,10 +1941,22 @@
                         {% endif %}
                     </div>
                 </li>
+                <li class="nav-item d-flex align-items-center pr-2">
+                    {% if request.user.role == 'admin' or request.user.role == 'registrar' %}
+                    <a href="{% url 'staff_communications' %}" class="nav-link position-relative" title="Open Staff Inbox and Chat" aria-label="Open Staff Inbox and Chat">
+                    {% else %}
+                    <a href="{% url 'enquiry_inbox' %}" class="nav-link position-relative" title="Open Messages and Enquiries" aria-label="Open Messages and Enquiries">
+                    {% endif %}
+                        <i class="fas fa-inbox"></i>
+                        {% if notification_summary.unread_mailbox_count %}
+                        <span class="badge badge-info navbar-badge">{{ notification_summary.unread_mailbox_count }}</span>
+                        {% endif %}
+                    </a>
+                </li>
                 <li class="nav-item d-flex align-items-center pr-3">
                     <a href="{% url 'user_profile' %}" class="navbar-user-chip text-decoration-none">
                         {% if request.user.profile_image %}
-                            <img src="{{ request.user.profile_image.url }}" alt="Profile picture">
+                            <img src="{% url 'user_profile_image' %}" alt="Profile picture">
                         {% else %}
                             <img src="{% static 'img/avatar.png' %}" alt="Profile picture">
                         {% endif %}
@@ -2068,11 +2138,22 @@
 
                         <li class="nav-header">Entities</li>
                         {% if can_access_nursing_council_portal %}
+<li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'cleansing_workbench' %}active{% endif %}" href="{% url 'cleansing_workbench' %}?scope=nursing"><i class="nav-icon fas fa-broom"></i><p>NC AI Cleansing</p></a></li>
+                        <li class="nav-item">
+                            <a href="{% url 'data_processing_visualization' %}?scope=nursing" class="nav-link {% if request.resolver_match.url_name == 'data_processing_visualization' and processing_scope == 'nursing' %}active{% endif %}">
+                                <i class="nav-icon fas fa-chart-line" aria-hidden="true"></i><p>NC Data Visualization</p>
+                            </a>
+                        </li>
                         <li class="nav-item">
                             <a href="{% url 'nursing_council_portal' %}"
                                class="nav-link {% if '/dashboard/nursing-council/' in request.path and '/dashboard/nursing-council/board/' not in request.path %}active{% endif %}">
                                 <i class="nav-icon fas fa-user-nurse"></i>
                                 <p>Nursing Council</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'nursing_screening_register' %}" class="nav-link {% if '/dashboard/nursing-council/full-licence-screening/' in request.path %}active{% endif %}">
+                                <i class="nav-icon fas fa-clipboard-check"></i><p>Full Licence Screening</p>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -2082,6 +2163,14 @@
                                 <p>NC Workforce Statistics</p>
                             </a>
                         </li>
+                        {% if can_manage_regulatory_operations %}
+                        <li class="nav-item">
+                            <a href="{% url 'atp_gender_report' %}" class="nav-link {% if request.resolver_match.url_name == 'atp_gender_report' %}active{% endif %}">
+                                <i class="nav-icon fas fa-venus-mars"></i><p>ATP Gender Distribution</p>
+                            </a>
+                        </li>
+                        {% endif %}
+
                         <li class="nav-item">
                             <a href="{% url 'atp_collection_register' %}"
                                class="nav-link {% if request.resolver_match.url_name == 'atp_collection_register' or request.resolver_match.url_name == 'atp_collection_register_edit' %}active{% endif %}">
@@ -2089,6 +2178,10 @@
                                 <p>ATP Collection Register</p>
                             </a>
                         </li>
+                        <li class="nav-item"><a href="{% url 'licence_collection_register' 'full' %}" class="nav-link {% if request.resolver_match.kwargs.register_type == 'full' %}active{% endif %}"><i class="nav-icon fas fa-book-open"></i><p>Full Collection Register</p></a></li>
+                        <li class="nav-item"><a href="{% url 'licence_collection_register' 'provisional' %}" class="nav-link {% if request.resolver_match.kwargs.register_type == 'provisional' %}active{% endif %}"><i class="nav-icon fas fa-book-open"></i><p>Provisional Collection Register</p></a></li>
+                        <li class="nav-item"><a href="{% url 'licence_collection_register' 'overseas' %}" class="nav-link {% if request.resolver_match.kwargs.register_type == 'overseas' %}active{% endif %}"><i class="nav-icon fas fa-book-open"></i><p>Overseas Collection Register</p></a></li>
+                        <li class="nav-item"><a href="{% url 'licence_collection_register' 'temporary' %}" class="nav-link {% if request.resolver_match.kwargs.register_type == 'temporary' %}active{% endif %}"><i class="nav-icon fas fa-book-open"></i><p>Temporary Collection Register</p></a></li>
                         <li class="nav-item">
                             <a href="{% url 'facilities_directory' %}?scope=nursing"
                                class="nav-link {% if request.resolver_match.url_name == 'facilities_directory' and request.GET.scope == 'nursing' %}active{% endif %}">
@@ -2107,6 +2200,12 @@
                         </li>
                         {% endif %}
                         {% if can_access_medical_board_portal %}
+<li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'cleansing_workbench' %}active{% endif %}" href="{% url 'cleansing_workbench' %}?scope=medical"><i class="nav-icon fas fa-broom"></i><p>MB AI Cleansing</p></a></li>
+                        <li class="nav-item">
+                            <a href="{% url 'data_processing_visualization' %}?scope=medical" class="nav-link {% if request.resolver_match.url_name == 'data_processing_visualization' and processing_scope == 'medical' %}active{% endif %}">
+                                <i class="nav-icon fas fa-chart-line" aria-hidden="true"></i><p>MB Data Visualization</p>
+                            </a>
+                        </li>
                         <li class="nav-item">
                             <a href="{% url 'medical_board_portal' %}"
                                class="nav-link {% if '/dashboard/medical-board/' in request.path %}active{% endif %}">
@@ -2453,6 +2552,7 @@
     {% endif %}
 
     <div class="app-main content-wrapper">
+        {% include 'includes/uat_notice.html' %}
         <section class="content-header ndoh-platform-header{% if dashboard_platform_header_variant == 'nursing' %} ndoh-nursing-council-header{% elif dashboard_platform_header_variant == 'medical' %} ndoh-medical-board-header{% else %} ndoh-regulatory-bodies-header{% endif %}" id="platformWelcomeHeader">
             <div class="container-fluid">
                 <div class="row mb-2">
@@ -2470,17 +2570,18 @@
                     <button type="button" class="btn btn-outline-secondary page-back-button" onclick="window.history.length > 1 ? window.history.back() : window.location.href='{% url 'main_dashboard' %}'">
                         <i class="fas fa-arrow-left mr-1"></i> Back
                     </button>
-                    {% if request.resolver_match.url_name == 'record_update' %}
                     <a href="{% url 'main_dashboard' %}" class="btn btn-outline-primary ml-2" title="Return to the dashboard for your approved role and office. Unsaved edits on this page will not be saved.">
-                        <i class="fas fa-house mr-1"></i> Home Dashboard
+                        <i class="fas fa-house mr-1"></i> Dashboard Home
                     </a>
-                    {% endif %}
                     <div class="page-toolbar-spacer"></div>
                     {% if request.user.is_authenticated %}
                     {% if staff_page_guide %}
                     <button type="button" class="btn btn-outline-secondary mr-2" id="staff-page-guide-open">
                         <i class="fas fa-circle-question mr-1"></i> Page Guide
                     </button>
+                    {% endif %}
+                    {% if data_entry_access.eligible %}
+                    <div class="mr-2">{% include 'accounts/partials/data_entry_access_button.html' %}</div>
                     {% endif %}
                     <a href="{% url 'user_profile' %}" class="btn btn-outline-primary">
                         <i class="fas fa-user-circle mr-1"></i> My Profile
@@ -2516,6 +2617,17 @@
                             </div>
                         </div>
                     {% endif %}
+                {% endif %}
+                {% if profile_completion_warning %}
+                    <div class="alert alert-warning profile-completion-system-warning d-flex flex-wrap justify-content-between align-items-center" role="status">
+                        <div class="mb-2 mb-md-0">
+                            <strong><i class="fas fa-user-check mr-1"></i>Profile update reminder</strong>
+                            <span class="ml-2">Your profile is {{ profile_completion_warning.percent }}% complete. Please update missing information: {{ profile_completion_warning.missing_summary }}.</span>
+                        </div>
+                        <a href="{% url 'user_profile' %}?settings=1" class="btn btn-sm btn-warning">
+                            <i class="fas fa-user-edit mr-1"></i> Complete Profile
+                        </a>
+                    </div>
                 {% endif %}
                 {% if messages %}
                     {% for message in messages %}
@@ -2663,7 +2775,7 @@
     <div class="helpdesk-chat-panel" id="helpdesk-widget-messages" aria-live="polite" aria-relevant="additions text">
         <div class="helpdesk-message assistant">
             <strong>How can I help?</strong>
-            <p>Ask about applications, pending reviews, missing data, imports, duplicate records, reports, financial scope, or what action to take next.</p>
+            <p>Ask about the platform, your agency scope, applications, pending reviews, missing data, imports, duplicate records, reports, financial scope, or what action to take next.</p>
         </div>
     </div>
     <form class="helpdesk-form" id="helpdesk-widget-form">
@@ -2676,10 +2788,12 @@
         </div>
     </form>
     <div class="helpdesk-suggestions">
+        <button type="button" class="helpdesk-suggestion" data-helpdesk-question="Explain this platform and how it helps my agency and NDOH.">Platform purpose</button>
         <button type="button" class="helpdesk-suggestion" data-helpdesk-question="What should I review first today?">Review priorities</button>
         <button type="button" class="helpdesk-suggestion" data-helpdesk-question="Do we have missing data to clear?">Missing data</button>
         <button type="button" class="helpdesk-suggestion" data-helpdesk-question="Which report should I generate for management?">Reports</button>
         <a href="{% url 'staff_ai_assistant' %}" class="helpdesk-suggestion">Open full assistant page</a>
+        <a href="{% url 'staff_ai_history' %}" class="helpdesk-suggestion">Chat history</a>
     </div>
 </div>
 <button type="button" class="helpdesk-launcher" id="helpdesk-launcher" data-draggable-assistant="1">
@@ -2701,7 +2815,7 @@
     <div class="helpdesk-chat-panel" id="helpdesk-widget-messages" aria-live="polite" aria-relevant="additions text">
         <div class="helpdesk-message assistant">
             <strong>How can I help?</strong>
-            <p>Ask about registration forms, required documents, payments, renewals, missing data alerts, or application status.</p>
+            <p>Ask what the platform is for, or ask about registration forms, required documents, payments, renewals, missing data alerts, or application status.</p>
         </div>
     </div>
     <form class="helpdesk-form" id="helpdesk-widget-form">
@@ -2714,9 +2828,11 @@
         </div>
     </form>
     <div class="helpdesk-suggestions">
+        <button type="button" class="helpdesk-suggestion" data-helpdesk-question="What does this platform do?">Platform purpose</button>
         <button type="button" class="helpdesk-suggestion" data-helpdesk-question="Which form is for full licence?">Full licence</button>
         <button type="button" class="helpdesk-suggestion" data-helpdesk-question="What documents do I upload?">Documents</button>
         <button type="button" class="helpdesk-suggestion" data-helpdesk-question="How do I contact a registrar?">Contact registrar</button>
+        <a href="{% url 'helpdesk_history' %}" class="helpdesk-suggestion">Chat history</a>
     </div>
 </div>
 <button type="button" class="helpdesk-launcher" id="helpdesk-launcher" data-draggable-assistant="1">
@@ -3016,6 +3132,11 @@ window.ndohAskHelpdesk = function (question, endpoint, options) {
  */
 window.ndohAssistantVoice = (function () {
     const storageKey = 'ndohAssistantPreferredVoiceUri';
+    const languageStorageKey = 'ndohAssistantPreferredLanguage';
+    const languageOptions = [
+        { code: 'en', label: 'English', speechLang: 'en' },
+        { code: 'tpi-PG', label: 'Tok Pisin', speechLang: 'tpi-PG', fallbackSpeechLang: 'en-PG' }
+    ];
     const femaleVoiceHints = [
         'zira', 'jenny', 'aria', 'sonia', 'natasha', 'hazel', 'susan',
         'linda', 'heera', 'priya', 'samantha', 'karen', 'moira', 'tessa',
@@ -3046,6 +3167,30 @@ window.ndohAssistantVoice = (function () {
         }
     }
 
+    function preferredLanguageCode() {
+        try {
+            const saved = window.localStorage.getItem(languageStorageKey) || 'en';
+            return languageOptions.some(function (item) { return item.code === saved; }) ? saved : 'en';
+        } catch (error) {
+            return 'en';
+        }
+    }
+
+    function preferredLanguage() {
+        const code = preferredLanguageCode();
+        return languageOptions.find(function (item) { return item.code === code; }) || languageOptions[0];
+    }
+
+    function saveLanguage(code) {
+        const selected = languageOptions.some(function (item) { return item.code === code; }) ? code : 'en';
+        try {
+            window.localStorage.setItem(languageStorageKey, selected);
+            window.localStorage.removeItem(storageKey);
+        } catch (error) {
+            // Speech remains available even when browser storage is blocked.
+        }
+    }
+
     function isPreferredFemaleVoice(voice) {
         const name = String((voice && voice.name) || '').toLowerCase();
         return femaleVoiceHints.some(function (hint) {
@@ -3053,18 +3198,36 @@ window.ndohAssistantVoice = (function () {
         });
     }
 
+    function isRealisticVoice(voice) {
+        const name = String((voice && voice.name) || '').toLowerCase();
+        return ['natural', 'neural', 'online', 'premium', 'enhanced'].some(function (hint) {
+            return name.indexOf(hint) !== -1;
+        });
+    }
+
     function voiceScore(voice) {
         const language = String((voice && voice.lang) || '').toLowerCase();
-        const name = String((voice && voice.name) || '').toLowerCase();
+        const selectedLanguage = preferredLanguage();
+        const selectedCode = String(selectedLanguage.code || '').toLowerCase();
+        const selectedSpeechLang = String(selectedLanguage.speechLang || '').toLowerCase();
+        const fallbackSpeechLang = String(selectedLanguage.fallbackSpeechLang || '').toLowerCase();
         let score = 0;
         if (isPreferredFemaleVoice(voice)) {
             score += 100;
         }
-        if (language.indexOf('en') === 0) {
+        if (language === selectedSpeechLang || language.indexOf(selectedSpeechLang + '-') === 0) {
+            score += 80;
+        } else if (fallbackSpeechLang && (language === fallbackSpeechLang || language.indexOf(fallbackSpeechLang + '-') === 0)) {
+            score += 55;
+        } else if (selectedCode === 'tpi-pg' && (language.indexOf('en-pg') === 0 || language.indexOf('en-au') === 0)) {
+            score += 45;
+        } else if (selectedCode === 'tpi-pg' && language.indexOf('en') === 0) {
+            score += 30;
+        } else if (selectedCode === 'en' && language.indexOf('en') === 0) {
             score += 20;
         }
-        if (name.indexOf('natural') !== -1 || name.indexOf('neural') !== -1 || name.indexOf('online') !== -1) {
-            score += 8;
+        if (isRealisticVoice(voice)) {
+            score += 40;
         }
         if (voice && voice.localService) {
             score += 3;
@@ -3098,13 +3261,19 @@ window.ndohAssistantVoice = (function () {
     }
 
     function serialisedVoices() {
+        const selectedLanguage = preferredLanguage();
+        const selectedSpeechLang = String(selectedLanguage.speechLang || selectedLanguage.code || '').toLowerCase();
         return getVoices().map(function (voice) {
+            const voiceLang = String(voice.lang || '').toLowerCase();
+            const realistic = isRealisticVoice(voice);
             return {
                 uri: voice.voiceURI,
                 name: voice.name,
                 language: voice.lang,
                 preferred: isPreferredFemaleVoice(voice),
-                label: (isPreferredFemaleVoice(voice) ? 'Recommended female voice — ' : '')
+                realistic: realistic,
+                languageMatch: selectedSpeechLang ? voiceLang.indexOf(selectedSpeechLang) === 0 : false,
+                label: (isPreferredFemaleVoice(voice) ? 'Recommended female voice â€” ' : '')
                     + voice.name + (voice.lang ? ' (' + voice.lang + ')' : '')
             };
         });
@@ -3118,11 +3287,12 @@ window.ndohAssistantVoice = (function () {
         window.speechSynthesis.cancel();
         const utterance = new window.SpeechSynthesisUtterance(String(text));
         const voice = preferredVoice();
+        const selectedLanguage = preferredLanguage();
         if (voice) {
             utterance.voice = voice;
-            utterance.lang = voice.lang || 'en';
+            utterance.lang = voice.lang || selectedLanguage.speechLang || selectedLanguage.fallbackSpeechLang || 'en';
         } else {
-            utterance.lang = 'en';
+            utterance.lang = selectedLanguage.speechLang || selectedLanguage.fallbackSpeechLang || 'en';
         }
         utterance.rate = typeof config.rate === 'number' ? config.rate : 1.02;
         utterance.pitch = typeof config.pitch === 'number' ? config.pitch : 1.04;
@@ -3155,13 +3325,21 @@ window.ndohAssistantVoice = (function () {
     return {
         isSupported: supported,
         getVoices: serialisedVoices,
+        getLanguages: function () {
+            return languageOptions.slice();
+        },
+        getPreferredLanguage: preferredLanguage,
+        setPreferredLanguage: saveLanguage,
         getPreferredVoice: function () {
             const voice = preferredVoice();
+            const selectedLanguage = preferredLanguage();
             return voice ? {
                 uri: voice.voiceURI,
                 name: voice.name,
                 language: voice.lang,
-                preferred: isPreferredFemaleVoice(voice)
+                preferred: isPreferredFemaleVoice(voice),
+                realistic: isRealisticVoice(voice),
+                languagePreference: selectedLanguage
             } : null;
         },
         setPreferredVoice: saveVoiceUri,
@@ -3188,6 +3366,169 @@ window.ndohVoiceRecognitionErrorMessage = function (errorCode) {
     };
     return messages[errorCode] || 'Voice input could not be completed. Type the question instead, then send it.';
 };
+
+window.ndohReadableContent = (function () {
+    const selector = [
+        'article',
+        '[data-read-aloud]',
+        '.account-guide',
+        '.staff-page-guide-body',
+        '.alert',
+        '.callout',
+        '.help-block',
+        '.form-text',
+        '.text-muted',
+        '.card-body',
+        '.modal-body'
+    ].join(',');
+    const excludedSelector = [
+        'nav',
+        'form',
+        'table',
+        '.sidebar',
+        '.main-sidebar',
+        '.navbar',
+        '.dropdown-menu',
+        '.helpdesk-chat-panel',
+        '.helpdesk-form',
+        '.staff-ai-chat',
+        '.staff-ai-thread',
+        '.dataTables_wrapper',
+        '[data-no-read-aloud]'
+    ].join(',');
+    let activeButton = null;
+
+    function speechSupported() {
+        return Boolean(window.ndohAssistantVoice && window.ndohAssistantVoice.isSupported && window.ndohAssistantVoice.isSupported());
+    }
+
+    function cleanText(value) {
+        return String(value || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function readableText(region) {
+        const explicitText = region.getAttribute('data-read-aloud-text');
+        if (explicitText) {
+            return cleanText(explicitText);
+        }
+        const clone = region.cloneNode(true);
+        clone.querySelectorAll('button, input, select, textarea, script, style, noscript, .ndoh-read-aloud-control, [aria-hidden="true"]').forEach(function (node) {
+            node.remove();
+        });
+        return cleanText(clone.innerText || clone.textContent || '');
+    }
+
+    function stop() {
+        if (window.ndohAssistantVoice && window.ndohAssistantVoice.stop) {
+            window.ndohAssistantVoice.stop();
+        } else if (window.speechSynthesis) {
+            window.speechSynthesis.cancel();
+        }
+        if (activeButton) {
+            const idleLabel = activeButton.getAttribute('data-read-label') || 'Read';
+            activeButton.classList.remove('is-reading');
+            activeButton.setAttribute('aria-pressed', 'false');
+            activeButton.innerHTML = '<i class="fas fa-volume-up" aria-hidden="true"></i><span>' + window.ndohEscapeHtml(idleLabel) + '</span>';
+            activeButton = null;
+        }
+    }
+
+    function speak(region, button) {
+        const text = readableText(region);
+        if (!text) {
+            return;
+        }
+        if (activeButton === button) {
+            stop();
+            return;
+        }
+        stop();
+        activeButton = button;
+        button.classList.add('is-reading');
+        button.setAttribute('aria-pressed', 'true');
+        button.innerHTML = '<i class="fas fa-stop" aria-hidden="true"></i><span>Stop</span>';
+        window.ndohAssistantVoice.speak(text.slice(0, 9000), {
+            onEnd: function () {
+                stop();
+            }
+        });
+    }
+
+    function shouldEnhance(region) {
+        if (!region || region.dataset.readAloudEnhanced === '1') {
+            return false;
+        }
+        const explicitReadable = region.hasAttribute('data-read-aloud');
+        const excludedAncestor = region.parentElement ? region.parentElement.closest(excludedSelector) : null;
+        if (excludedAncestor && !explicitReadable) {
+            return false;
+        }
+        const parentReadable = region.parentElement ? region.parentElement.closest('.ndoh-readable-region') : null;
+        if (parentReadable && !explicitReadable) {
+            return false;
+        }
+        const text = readableText(region);
+        return explicitReadable ? text.length >= 20 : text.length >= 80;
+    }
+
+    function enhanceRegion(region) {
+        if (!shouldEnhance(region)) {
+            return;
+        }
+        region.dataset.readAloudEnhanced = '1';
+        region.classList.add('ndoh-readable-region');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ndoh-read-aloud-control';
+        button.setAttribute('aria-pressed', 'false');
+        button.setAttribute('title', 'Read this section aloud');
+        const buttonLabel = region.getAttribute('data-read-aloud-label') || 'Read';
+        button.setAttribute('data-read-label', buttonLabel);
+        button.innerHTML = '<i class="fas fa-volume-up" aria-hidden="true"></i><span>' + window.ndohEscapeHtml(buttonLabel) + '</span>';
+        button.addEventListener('click', function () {
+            speak(region, button);
+        });
+        if (region.matches('article, [data-read-aloud], .account-guide, .staff-page-guide-body, .card-body, .modal-body')) {
+            const toolbar = document.createElement('div');
+            toolbar.className = 'ndoh-read-aloud-toolbar';
+            toolbar.appendChild(button);
+            region.insertBefore(toolbar, region.firstChild);
+        } else {
+            button.classList.add('ml-2');
+            region.appendChild(button);
+        }
+    }
+
+    function enhance(root) {
+        if (!speechSupported()) {
+            return;
+        }
+        const scope = root || document;
+        scope.querySelectorAll(selector).forEach(enhanceRegion);
+        if (scope === document && !document.getElementById('ndoh-page-read-aloud')) {
+            const content = document.querySelector('.content-wrapper') || document.querySelector('main') || document.body;
+            if (content && readableText(content).length >= 120) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.id = 'ndoh-page-read-aloud';
+                button.className = 'ndoh-read-aloud-control ndoh-page-read-aloud';
+                button.setAttribute('aria-pressed', 'false');
+                button.setAttribute('data-read-label', 'Read page');
+                button.setAttribute('title', 'Read the main page content aloud');
+                button.innerHTML = '<i class="fas fa-volume-up" aria-hidden="true"></i><span>Read page</span>';
+                button.addEventListener('click', function () {
+                    speak(content, button);
+                });
+                document.body.appendChild(button);
+            }
+        }
+    }
+
+    return {
+        enhance: enhance,
+        stop: stop,
+    };
+}());
 
 window.ndohVoiceRecognitionAvailability = function () {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -3362,6 +3703,21 @@ document.addEventListener('DOMContentLoaded', function () {
     let helpdeskRequestSequence = 0;
     const assistantWidgetPositionStorageKey = 'ndohAssistantWidgetPosition';
     let savedAssistantWidgetPosition = null;
+
+    if (window.ndohReadableContent) {
+        window.ndohReadableContent.enhance(document);
+        const readableObserver = new MutationObserver(function (mutations) {
+            mutations.forEach(function (mutation) {
+                mutation.addedNodes.forEach(function (node) {
+                    if (node.nodeType === 1) {
+                        window.ndohReadableContent.enhance(node);
+                    }
+                });
+            });
+        });
+        readableObserver.observe(document.body, { childList: true, subtree: true });
+        window.addEventListener('beforeunload', window.ndohReadableContent.stop);
+    }
 
     try {
         const savedPosition = localStorage.getItem(assistantWidgetPositionStorageKey);
@@ -3797,7 +4153,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 stopHelpdeskSpeech();
                 helpdeskVoiceStopRequested = false;
                 const recognition = window.ndohStartVoiceRecognition({
-                    language: 'en',
+                    language: (window.ndohAssistantVoice && window.ndohAssistantVoice.getPreferredLanguage ? window.ndohAssistantVoice.getPreferredLanguage().speechLang : 'en'),
                     onStart: function () {
                         setHelpdeskVoiceInputState(true);
                         setHelpdeskVoiceInputStatus('Listening - speak your staff question now.', false);
@@ -4099,7 +4455,23 @@ document.addEventListener('DOMContentLoaded', function () {
     })();
 
     document.querySelectorAll('form[method="post"], form[method="POST"]').forEach(function (form) {
-        form.addEventListener('submit', function () {
+        form.addEventListener('submit', function (event) {
+            const confirmationText = form.getAttribute('data-confirm-submit');
+            if (confirmationText && form.dataset.ndohConfirmed !== '1') {
+                if (!window.confirm(confirmationText)) {
+                    event.preventDefault();
+                    return;
+                }
+                form.dataset.ndohConfirmed = '1';
+                let confirmationInput = form.querySelector('input[name="confirmed"]');
+                if (!confirmationInput) {
+                    confirmationInput = document.createElement('input');
+                    confirmationInput.type = 'hidden';
+                    confirmationInput.name = 'confirmed';
+                    form.appendChild(confirmationInput);
+                }
+                confirmationInput.value = '1';
+            }
             const label = form.getAttribute('data-loading-text') || 'Submitting data to the registry.';
             const meta = form.getAttribute('data-loading-meta') || 'The status bar will remain active while files or records are being processed.';
             window.showAppLoading('Working on your request', label, meta);
@@ -4347,6 +4719,11 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <script src="{% static 'js/page-section-navigation.js' %}?v=20260708-dashboard-links-1"></script>
+{% if request.user.is_authenticated and request.user.is_staff %}
+<script src="{% static 'js/staff-presence.js' %}?v=20261103-1" defer></script>
+{% endif %}
 {% block extra_js %}{% endblock %}
+<script src="{% static 'js/desktop-launch.js' %}?v=20261110-1" defer></script>
+<script src="{% static 'js/lan-continuity.js' %}" defer></script>
 </body>
 </html>

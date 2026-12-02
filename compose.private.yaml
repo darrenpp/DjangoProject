@@ -1,0 +1,111 @@
+name: regulatory-private
+
+volumes:
+  tailscale-state:
+
+services:
+  tailscale:
+    image: tailscale/tailscale:stable@sha256:c507f3a2a6ab1cabd8d809b98edeb41edbd5c3fb6ad9632ffd098b4c7d0b4065
+    hostname: regulatory-platform
+    environment:
+      TS_HOSTNAME: regulatory-platform
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_AUTH_ONCE: "true"
+      # Give interactive browser sign-in time to complete without crash loops.
+      TS_BOOT_TIMEOUT: 24h
+      TS_USERSPACE: "true"
+      TS_EXTRA_ARGS: --accept-dns=false
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    # Local diagnostics only. Remote HTTPS is provided by Tailscale Serve.
+    ports:
+      - "127.0.0.1:8080:8000"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    image: regulatory-platform:private
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    # Serve forwards HTTPS to loopback in this shared network namespace.
+    network_mode: service:tailscale
+    depends_on:
+      tailscale:
+        condition: service_started
+        restart: true
+      redis:
+        condition: service_healthy
+    env_file:
+      - path: .env.docker
+        format: raw
+    volumes:
+      - type: bind
+        source: ./media
+        target: /app/media
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./private_collections
+        target: /app/private_collections
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./notebooks
+        target: /app/notebooks
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./backups
+        target: /app/backups
+        bind:
+          create_host_path: false
+    command:
+      - gunicorn
+      - NDOH_regulatory_bodies.wsgi:application
+      - --bind=0.0.0.0:8000
+      - --workers=2
+      - --threads=4
+      - --timeout=120
+      - --forwarded-allow-ips=127.0.0.1,::1
+      - --access-logfile=-
+      - --error-logfile=-
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; r=urllib.request.Request('http://127.0.0.1:8000/health/ready/', headers={'Host':'localhost','X-Forwarded-Proto':'https'}); urllib.request.urlopen(r, timeout=5)"
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

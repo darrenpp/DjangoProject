@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}Data Quality Review Queue{% endblock %}
+{% block page_title %}Data Quality Review Queue{% endblock %}
+
+{% block content %}
+<section class="card card-outline card-warning shadow-sm">
+    <div class="card-header bg-white d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <h1 class="h4 mb-1">Data Quality Review Queue</h1>
+            <p class="mb-0 text-muted">
+                {{ review_scope_label }} &middot; {{ missing_data_review_count }} unresolved review{{ missing_data_review_count|pluralize }}
+            </p>
+        </div>
+        <a href="{% url 'review_centre' %}?scope={{ review_scope }}" class="btn btn-outline-secondary btn-sm">
+            <i class="fas fa-arrow-left mr-1"></i> Back to Review Centre
+        </a>
+    </div>
+    <div class="card-body">
+        <p class="mb-0">
+            This is the full open list of data-quality records for this authorised office. The highlighted issue badges show the missing or questionable fields that caused each record to be selected, and each row can open the affected record for correction.
+        </p>
+    </div>
+</section>
+
+{% if missing_data_review_count %}
+    {% include "dashboard/_missing_data_reviews_table.html" %}
+{% else %}
+    <section class="card card-outline card-success mt-4">
+        <div class="card-body text-center py-5">
+            <i class="fas fa-circle-check fa-2x text-success mb-3" aria-hidden="true"></i>
+            <h2 class="h5">No unresolved data-quality reviews</h2>
+            <p class="text-muted mb-0">There are no open records in your current authorised scope.</p>
+        </div>
+    </section>
+{% endif %}
+{% endblock %}

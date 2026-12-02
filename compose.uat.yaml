@@ -1,0 +1,98 @@
+name: regulatory-uat
+
+# Reuse only the private HTTPS gateway, not the live app's data or configuration.
+# Start compose.private.yaml's tailscale service before starting this stack.
+networks:
+  gateway:
+    external: true
+    name: regulatory-private_default
+
+volumes:
+  database:
+  media:
+    external: true
+    name: regulatory-uat_media
+  private:
+    external: true
+    name: regulatory-uat_private
+  notebooks:
+    external: true
+    name: regulatory-uat_notebooks
+  backups:
+    external: true
+    name: regulatory-uat_backups
+
+services:
+  uat-db:
+    image: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+    env_file:
+      - path: .env.uat-db
+        format: raw
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks: [gateway]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U regulatory_uat -d regulatory_uat']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  uat-redis:
+    image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    command: [redis-server, --save, '', --appendonly, 'no']
+    networks: [gateway]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  web:
+    image: regulatory-platform:uat
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    network_mode: container:regulatory-private-tailscale-1
+    env_file:
+      - path: .env.uat
+        format: raw
+    depends_on:
+      uat-db:
+        condition: service_healthy
+      uat-redis:
+        condition: service_healthy
+    volumes:
+      - media:/app/media
+      - private:/app/private_collections
+      - notebooks:/app/notebooks
+      - backups:/app/backups
+    command:
+      - gunicorn
+      - NDOH_regulatory_bodies.wsgi:application
+      - --bind=0.0.0.0:8001
+      - --workers=2
+      - --threads=4
+      - --timeout=120
+      - --forwarded-allow-ips=127.0.0.1,::1
+      - --access-logfile=-
+      - --error-logfile=-
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; r=urllib.request.Request('http://127.0.0.1:8001/health/ready/', headers={'Host':'localhost','X-Forwarded-Proto':'https'}); urllib.request.urlopen(r, timeout=5)"
+      interval: 15s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'

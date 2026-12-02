@@ -42,8 +42,9 @@
         width: 96px;
     }
     .nc-profile-crest img {
-        max-height: 72px;
-        max-width: 72px;
+        border-radius: 50%;
+        max-height: 86px;
+        max-width: 86px;
         object-fit: contain;
     }
     .nc-profile-kicker {
@@ -78,6 +79,78 @@
         flex-wrap: wrap;
         gap: 8px;
         margin-top: 16px;
+    }
+    .nc-poster-gallery {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    }
+    .nc-poster-card {
+        background: #0b3f3c;
+        border: 1px solid rgba(15, 95, 88, .28);
+        border-radius: 8px;
+        box-shadow: 0 18px 38px rgba(16, 32, 51, .18);
+        color: #ffffff;
+        overflow: hidden;
+        position: relative;
+    }
+    .nc-poster-card::before {
+        background: linear-gradient(135deg, rgba(247, 201, 72, .34), rgba(15, 95, 88, 0));
+        content: "";
+        height: 130px;
+        pointer-events: none;
+        position: absolute;
+        right: -46px;
+        top: -42px;
+        transform: rotate(12deg);
+        width: 170px;
+    }
+    .nc-poster-card a {
+        color: inherit;
+        display: block;
+        text-decoration: none;
+    }
+    .nc-poster-image-frame {
+        background: #eef7f6;
+        border-bottom: 1px solid rgba(255, 255, 255, .18);
+        padding: 12px;
+    }
+    .nc-poster-image-frame img {
+        aspect-ratio: 3 / 4;
+        background: #ffffff;
+        border-radius: 6px;
+        box-shadow: 0 12px 24px rgba(16, 32, 51, .24);
+        display: block;
+        height: auto;
+        object-fit: cover;
+        object-position: top center;
+        width: 100%;
+    }
+    .nc-poster-caption {
+        padding: 14px 15px 16px;
+        position: relative;
+        z-index: 1;
+    }
+    .nc-poster-caption strong {
+        display: block;
+        font-size: 1rem;
+        text-transform: uppercase;
+    }
+    .nc-poster-caption span {
+        color: #cde7e4;
+        display: block;
+        font-size: .9rem;
+        line-height: 1.45;
+        margin-top: 5px;
+    }
+    .nc-poster-caption em {
+        color: #f7c948;
+        display: inline-block;
+        font-size: .82rem;
+        font-style: normal;
+        font-weight: 800;
+        margin-top: 10px;
+        text-transform: uppercase;
     }
     .nc-profile-section {
         margin-bottom: 16px;
@@ -152,6 +225,29 @@
         gap: 10px;
         grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     }
+    .nc-values-grid {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    }
+    .nc-value-card {
+        background: #f8fafc;
+        border: 1px solid var(--nc-line);
+        border-radius: 8px;
+        padding: 14px;
+    }
+    .nc-value-card h4 {
+        color: var(--nc-green-dark);
+        font-size: .95rem;
+        margin-bottom: 7px;
+        text-transform: uppercase;
+    }
+    .nc-value-card p {
+        color: var(--nc-muted);
+        font-size: .94rem;
+        line-height: 1.5;
+        margin: 0;
+    }
     .nc-responsibility-card {
         align-items: flex-start;
         display: flex;
@@ -183,6 +279,30 @@
         font-weight: 800;
         margin-top: 4px;
     }
+    .nc-governance-flow {
+        align-items: stretch;
+        display: grid;
+        gap: 10px;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        margin: 12px 0;
+    }
+    .nc-governance-step {
+        background: #f8fafc;
+        border: 1px solid var(--nc-line);
+        border-radius: 8px;
+        padding: 14px;
+    }
+    .nc-governance-step strong {
+        color: var(--nc-green-dark);
+        display: block;
+        font-size: .95rem;
+        text-transform: uppercase;
+    }
+    .nc-source-note {
+        color: var(--nc-muted);
+        font-size: .86rem;
+        margin-top: 12px;
+    }
     @media (max-width: 720px) {
         .nc-profile-hero {
             grid-template-columns: 1fr;
@@ -193,7 +313,7 @@
 <div class="nc-profile">
     <section class="nc-profile-hero">
         <div class="nc-profile-crest">
-            <img src="{% static 'img/NDOH_LOGO.png' %}" alt="Papua New Guinea crest">
+            <img src="{% static 'img/nursing_council/Nursing_Council_Logo.jpeg' %}" alt="Papua New Guinea Nursing Council logo">
         </div>
         <div>
             <div class="nc-profile-kicker">Public Nursing Council Information</div>
@@ -209,6 +329,53 @@
                 <a href="{% url 'portal_home' %}" class="btn btn-outline-secondary btn-sm">
                     <i class="fas fa-house mr-1"></i> Home
                 </a>
+            </div>
+        </div>
+    </section>
+
+    <section class="nc-profile-section">
+        <div class="nc-profile-section-header">
+            <i class="fas fa-images" aria-hidden="true"></i>
+            <h3>Council Information Posters</h3>
+        </div>
+        <div class="nc-profile-section-body">
+            <div class="nc-poster-gallery">
+                <article class="nc-poster-card">
+                    <a href="{% static 'img/nursing_council/annex_posters/annex_1_poster_1.png' %}" target="_blank" rel="noopener">
+                        <div class="nc-poster-image-frame">
+                            <img src="{% static 'img/nursing_council/annex_posters/annex_1_poster_1.png' %}" alt="PNG Nursing Council core values poster">
+                        </div>
+                        <div class="nc-poster-caption">
+                            <strong>Core Values</strong>
+                            <span>Public values that guide Council decision-making, service quality, accountability and continuous improvement.</span>
+                            <em>Open full poster</em>
+                        </div>
+                    </a>
+                </article>
+                <article class="nc-poster-card">
+                    <a href="{% static 'img/nursing_council/annex_posters/annex_2_poster_1.png' %}" target="_blank" rel="noopener">
+                        <div class="nc-poster-image-frame">
+                            <img src="{% static 'img/nursing_council/annex_posters/annex_2_poster_1.png' %}" alt="PNG Nursing Council governance structure poster">
+                        </div>
+                        <div class="nc-poster-caption">
+                            <strong>Governance Structure</strong>
+                            <span>The current governance line from the Minister for Health to the Board, committees, Registrar and support staff.</span>
+                            <em>Open full poster</em>
+                        </div>
+                    </a>
+                </article>
+                <article class="nc-poster-card">
+                    <a href="{% static 'img/nursing_council/annex_posters/annex_3_poster_1.png' %}" target="_blank" rel="noopener">
+                        <div class="nc-poster-image-frame">
+                            <img src="{% static 'img/nursing_council/annex_posters/annex_3_poster_1.png' %}" alt="PNG Nursing Council regulatory profile poster">
+                        </div>
+                        <div class="nc-poster-caption">
+                            <strong>Regulatory Profile</strong>
+                            <span>A public overview of the Council's mandate, role and professional regulatory responsibilities.</span>
+                            <em>Open full poster</em>
+                        </div>
+                    </a>
+                </article>
             </div>
         </div>
     </section>
@@ -292,6 +459,68 @@
                 <div class="nc-responsibility-card"><i class="fas fa-circle-check"></i><p>Supporting a safe, skilled and sustainable workforce.</p></div>
                 <div class="nc-responsibility-card"><i class="fas fa-circle-check"></i><p>Advancing the profession for better health outcomes.</p></div>
             </div>
+        </div>
+    </section>
+
+    <section class="nc-profile-section">
+        <div class="nc-profile-section-header">
+            <i class="fas fa-compass" aria-hidden="true"></i>
+            <h3>Core Values</h3>
+        </div>
+        <div class="nc-profile-section-body">
+            <p>The Council's core values support its mandate to regulate nursing and midwifery practice, protect public safety and strengthen professional standards. They guide decision-making, staff behaviour, stakeholder trust, service quality, accountability and continuous improvement for the 2026-2030 strategic period.</p>
+            <div class="nc-values-grid">
+                <article class="nc-value-card">
+                    <h4>Ethical Governance</h4>
+                    <p>Regulatory decisions are expected to be guided by integrity, fairness and the public interest.</p>
+                </article>
+                <article class="nc-value-card">
+                    <h4>Public Safety</h4>
+                    <p>The Council's standards and registration functions are centred on protecting patients, families and communities.</p>
+                </article>
+                <article class="nc-value-card">
+                    <h4>Accountability</h4>
+                    <p>Clear responsibilities, transparent processes and professional conduct expectations support public confidence.</p>
+                </article>
+                <article class="nc-value-card">
+                    <h4>Service Quality</h4>
+                    <p>Registration, licensing and support services should be reliable, respectful and responsive to stakeholders.</p>
+                </article>
+                <article class="nc-value-card">
+                    <h4>Continuous Improvement</h4>
+                    <p>The Council uses evidence, review and learning to strengthen regulatory systems and workforce outcomes.</p>
+                </article>
+            </div>
+            <div class="nc-source-note">Source: Annex 3, Core Values.</div>
+        </div>
+    </section>
+
+    <section class="nc-profile-section">
+        <div class="nc-profile-section-header">
+            <i class="fas fa-sitemap" aria-hidden="true"></i>
+            <h3>Governance Structure</h3>
+        </div>
+        <div class="nc-profile-section-body">
+            <p>The current governance structure follows a clear public accountability line from the Minister for Health to the PNG Nursing Council Board and its committees. Operational activities are managed by the Registrar and support staff.</p>
+            <div class="nc-governance-flow">
+                <div class="nc-governance-step"><strong>Minister for Health</strong><span>Provides the ministerial accountability line for the statutory regulatory function.</span></div>
+                <div class="nc-governance-step"><strong>PNG Nursing Council Board</strong><span>Provides governance oversight for Council responsibilities and decisions.</span></div>
+                <div class="nc-governance-step"><strong>Committees</strong><span>Support the Board through focused governance and regulatory work.</span></div>
+                <div class="nc-governance-step"><strong>Registrar and Support Staff</strong><span>Manage day-to-day operations, public register services and regulatory administration.</span></div>
+            </div>
+            <p>Additional technical personnel may provide project and data-management support through temporary assignments or contract arrangements rather than permanent Council positions.</p>
+            <div class="nc-source-note">Source: Annex 5, Organizational Structure.</div>
+        </div>
+    </section>
+
+    <section class="nc-profile-section">
+        <div class="nc-profile-section-header">
+            <i class="fas fa-id-card" aria-hidden="true"></i>
+            <h3>Regulatory Profile Information</h3>
+        </div>
+        <div class="nc-profile-section-body">
+            <p>This public profile brings together the Council's mandate, role, functions, values and governance information for viewers. It supports public understanding of how the Council regulates nursing and midwifery practice, protects public safety and maintains standards for registration, licensing, education and professional conduct.</p>
+            <div class="nc-source-note">Source: Annex 7, Regulatory Profile.</div>
         </div>
     </section>
 

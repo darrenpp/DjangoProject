@@ -1,6 +1,14 @@
 from django.contrib import admin
 
-from .models import EnquiryMailboxState, EnquiryMessage, EnquiryMessageAttachment, EnquiryThread, Notification
+from .models import (
+    EnquiryMailboxState,
+    EnquiryMessage,
+    EnquiryMessageAttachment,
+    EnquiryThread,
+    InboundEmailMailbox,
+    InboundEmailMessage,
+    Notification,
+)
 
 
 @admin.register(Notification)
@@ -62,3 +70,20 @@ class EnquiryMailboxStateAdmin(admin.ModelAdmin):
     list_filter = ("folder", "read_at", "updated_at")
     search_fields = ("user__username", "user__email", "thread__subject", "notes")
     date_hierarchy = "updated_at"
+
+
+@admin.register(InboundEmailMailbox)
+class InboundEmailMailboxAdmin(admin.ModelAdmin):
+    list_display = ("display_name", "email_address", "office", "imap_host", "is_active", "last_synced_at")
+    list_filter = ("office", "is_active")
+    search_fields = ("display_name", "email_address", "imap_host")
+    readonly_fields = ("last_synced_at", "last_error", "created_at", "updated_at")
+
+
+@admin.register(InboundEmailMessage)
+class InboundEmailMessageAdmin(admin.ModelAdmin):
+    list_display = ("id", "mailbox", "sender_email", "subject", "status", "received_at", "imported_at")
+    list_filter = ("status", "mailbox__office", "imported_at")
+    search_fields = ("sender_email", "subject", "message_id", "imap_uid")
+    readonly_fields = ("imported_at",)
+    autocomplete_fields = ("mailbox", "thread", "routed_message")

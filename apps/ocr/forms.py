@@ -1,11 +1,23 @@
 from django import forms
 from pathlib import Path
 
+from apps.accounts.models import User
 from apps.documents.models import DocumentVersion
+from apps.workforce.profile_updates import ProfessionalProfileUpdateRequestForm
 from django.utils import timezone
 
 from .ai_pipeline import evaluate_import_readiness
 from .models import OCRCorrection, OCRDocument
+from .scoping import (
+    GLOBAL_FORM_TYPE_CHOICES,
+    allowed_form_type_values,
+    allowed_regulatory_body_values,
+    body_scopes_from_document_scopes,
+    coerce_classification_for_scope,
+    form_type_choices_for_body_scopes,
+    primary_body_scope,
+    regulatory_body_choices_for_document_scopes,
+)
 
 
 ALLOWED_OCR_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
@@ -46,26 +58,7 @@ class OCRImportForm(forms.Form):
 
 class OCRStructuredReviewForm(forms.Form):
     form_type = forms.ChoiceField(
-        choices=[
-            ("UNKNOWN", "Unclassified"),
-            ("NC1", "NC1 - Provisional Licence"),
-            ("NC2", "NC2 - Full Registration and Licence"),
-            ("NC3", "NC3 - Licence Renewal"),
-            ("NC4", "NC4 - Provisional Licence Checklist"),
-            ("NC5", "NC5 - Overseas Full Registration"),
-            ("NC6", "NC6 - Statement of Competency"),
-            ("NC7", "NC7 - Midwifery Competency"),
-            ("NC8", "NC8 - Temporary Licence"),
-            ("NC9", "NC9 - Temporary Licence Checklist"),
-            ("NC10", "NC10 - Child Nursing Competency"),
-            ("NC11", "NC11 - Double Major Full Registration"),
-            ("NC_CHECKLIST", "Nursing Council Registration Checklist"),
-            ("MD1", "Medical Board Initial Registration"),
-            ("MD2", "Medical Board Renewal"),
-            ("CHW1", "Community Health Worker Registration"),
-            ("MEDICAL_BOARD", "Medical Board Form"),
-            ("OTHER", "Other Form"),
-        ],
+        choices=GLOBAL_FORM_TYPE_CHOICES,
     )
     regulatory_body = forms.ChoiceField(choices=OCRDocument.REGULATORY_BODY_CHOICES)
     review_status = forms.ChoiceField(choices=OCRDocument.REVIEW_STATUS_CHOICES)
@@ -101,15 +94,30 @@ class OCRStructuredReviewForm(forms.Form):
         self.ocr_document = ocr_document
         self.reviewer = kwargs.pop("reviewer", None)
         self.allow_training_approval = kwargs.pop("allow_training_approval", False)
+        self.visible_scopes = kwargs.pop("visible_scopes", None)
+        self.office_scope = kwargs.pop("office_scope", "")
+        self.body_scopes = body_scopes_from_document_scopes(self.visible_scopes)
+        if self.office_scope in {"nursing", "medical"}:
+            self.body_scopes = [self.office_scope]
+        trusted_scope = self.office_scope or primary_body_scope(self.visible_scopes)
         if ocr_document is not None and not args and "data" not in kwargs:
             initial = dict(ocr_document.extracted_fields or {})
+            form_type, regulatory_body = coerce_classification_for_scope(
+                ocr_document.form_type,
+                ocr_document.regulatory_body,
+                trusted_scope,
+            )
             initial.update({
-                "form_type": ocr_document.form_type,
-                "regulatory_body": ocr_document.regulatory_body,
+                "form_type": form_type,
+                "regulatory_body": regulatory_body,
                 "review_status": ocr_document.review_status,
             })
             kwargs["initial"] = initial
         super().__init__(*args, **kwargs)
+        self.fields["form_type"].choices = form_type_choices_for_body_scopes(self.body_scopes)
+        self.fields["regulatory_body"].choices = regulatory_body_choices_for_document_scopes(
+            self.body_scopes or self.visible_scopes
+        )
         for field in self.fields.values():
             field.widget.attrs["class"] = "form-control"
         self.fields["approve_for_training"].widget.attrs["class"] = "form-check-input"
@@ -126,6 +134,19 @@ class OCRStructuredReviewForm(forms.Form):
         if not self.allow_training_approval:
             self.fields["approve_for_training"].disabled = True
             self.fields["approve_for_training"].help_text = "Only a registrar or administrator can approve training examples."
+
+    def clean_form_type(self):
+        value = self.cleaned_data["form_type"]
+        if value not in allowed_form_type_values(self.body_scopes):
+            raise forms.ValidationError("This form type is not available in your regulatory office scope.")
+        return value
+
+    def clean_regulatory_body(self):
+        value = self.cleaned_data["regulatory_body"]
+        allowed_values = allowed_regulatory_body_values(self.body_scopes or self.visible_scopes)
+        if value not in allowed_values:
+            raise forms.ValidationError("This regulatory body is not available in your current portal scope.")
+        return value
 
     def save(self):
         if self.ocr_document is None:
@@ -193,3 +214,37 @@ class OCRStructuredReviewForm(forms.Form):
                 approved_at=timezone.now() if approved else None,
             )
         return self.ocr_document
+
+
+class OCRProfileUpdateProposalForm(ProfessionalProfileUpdateRequestForm):
+    """Stage OCR values for review; never apply them directly to a registry record."""
+
+    account = forms.ModelChoiceField(
+        queryset=User.objects.none(),
+        label="Existing linked account and professional record",
+        help_text="Only a strong OCR match is offered. The official record remains unchanged until a registrar approves the staged update.",
+    )
+
+    def __init__(self, *args, account_matches=(), initial=None, **kwargs):
+        proposed_changes = dict(initial or {})
+        super().__init__(*args, initial=proposed_changes, **kwargs)
+        self.fields["update_type"].choices = [
+            ("contact", "Contact details"),
+            ("workplace", "Current workplace"),
+            ("qualification", "Qualification or specialist credential"),
+        ]
+        matches_by_id = {match.account.pk: match for match in account_matches}
+        self.fields["account"].queryset = User.objects.filter(pk__in=matches_by_id).order_by("username")
+        self.fields["account"].label_from_instance = lambda account: (
+            f"{account.get_full_name()} ({account.username}) — {matches_by_id[account.pk].method}"
+        )
+        for field in self.fields.values():
+            field.widget.attrs.setdefault("class", "form-control")
+
+        if "update_type" not in proposed_changes:
+            if any(key in proposed_changes for key in ("primary_phone", "email", "province")):
+                self.fields["update_type"].initial = "contact"
+            elif any(key in proposed_changes for key in ("employer_name", "workplace_name", "position_title")):
+                self.fields["update_type"].initial = "workplace"
+            elif "qualification_name" in proposed_changes:
+                self.fields["update_type"].initial = "qualification"

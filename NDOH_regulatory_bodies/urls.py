@@ -3,6 +3,8 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 from . import views
+from . import health
+from apps.common import desktop_views
 from apps.workforce.views import PublicRegistrationView, public_medical_board_register_search, public_nursing_register_search
 
 SYSTEM_NAME = "The National Department Of Health Regulatory Bodies Nursing Council & The Medical Board Online Workforce System"
@@ -24,6 +26,13 @@ def _system_admin_has_permission(request):
 admin.site.has_permission = _system_admin_has_permission
 
 urlpatterns = [
+    path("correspondence/", include("apps.correspondence.urls")),
+    path('desktop/', desktop_views.desktop_setup, name='desktop_setup'),
+    path('desktop/manifest.webmanifest', desktop_views.desktop_manifest, name='desktop_manifest'),
+    path('desktop/download/windows/', desktop_views.desktop_download, name='desktop_download'),
+    path('desktop-worker.js', desktop_views.desktop_service_worker, name='desktop_service_worker'),
+    path('health/live/', health.live, name='health_live'),
+    path('health/ready/', health.ready, name='health_ready'),
     # Root path - portal selection home page
     path('', views.home_view, name='portal_home'),
     # keep a backwards-compatible 'home' name for templates/links that still reference it

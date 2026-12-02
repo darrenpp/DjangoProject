@@ -6,6 +6,7 @@ from .constants import OFFICE_SCOPES
 class MobileLoginSerializer(serializers.Serializer):
     username = serializers.CharField()
     password = serializers.CharField(write_only=True)
+    mfa_code = serializers.CharField(required=False, allow_blank=True, write_only=True)
     device_id = serializers.CharField(required=False, allow_blank=True)
     device_name = serializers.CharField(required=False, allow_blank=True)
     platform = serializers.CharField(required=False, allow_blank=True, default="android")

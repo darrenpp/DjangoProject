@@ -1,0 +1,66 @@
+{% if scoped_kpis.groups %}
+<style>
+    .scoped-kpi-tile {
+        background: #fff;
+        border: 1px solid #d7e0ea;
+        border-radius: 8px;
+        color: #102033;
+        display: block;
+        min-height: 112px;
+        padding: .9rem;
+        text-decoration: none;
+    }
+    .scoped-kpi-tile:hover {
+        border-color: #9db4cc;
+        color: #102033;
+        text-decoration: none;
+    }
+    .scoped-kpi-value {
+        display: block;
+        font-size: 1.8rem;
+        font-weight: 900;
+        line-height: 1;
+        margin-bottom: .45rem;
+    }
+    .scoped-kpi-label {
+        display: block;
+        font-weight: 800;
+        line-height: 1.2;
+    }
+    .scoped-kpi-tile small {
+        color: #5c6b7a;
+        display: block;
+        margin-top: .35rem;
+    }
+    .scoped-kpi-primary { border-top: 3px solid #0f4c81; }
+    .scoped-kpi-success { border-top: 3px solid #12624f; }
+    .scoped-kpi-warning { border-top: 3px solid #b45309; }
+    .scoped-kpi-danger { border-top: 3px solid #b42318; }
+    .scoped-kpi-info { border-top: 3px solid #0f766e; }
+    .scoped-kpi-secondary { border-top: 3px solid #5c6b7a; }
+</style>
+<section class="scoped-kpi-section mb-4" aria-labelledby="scoped-kpi-title">
+    <div class="d-flex flex-wrap justify-content-between align-items-end mb-2">
+        <div>
+            <h2 id="scoped-kpi-title" class="h5 mb-1">{{ scoped_kpis.title }}</h2>
+            <div class="text-muted small">Operational indicators are filtered to the current user scope.</div>
+        </div>
+    </div>
+    {% for group in scoped_kpis.groups %}
+    <div class="mb-3">
+        <div class="text-uppercase text-muted small font-weight-bold mb-2">{{ group.title }}</div>
+        <div class="row">
+            {% for item in group.items %}
+            <div class="col-xl-3 col-lg-4 col-md-6 mb-3">
+                {% if item.href %}<a class="scoped-kpi-tile scoped-kpi-{{ item.tone }}" href="{{ item.href }}">{% else %}<div class="scoped-kpi-tile scoped-kpi-{{ item.tone }}">{% endif %}
+                    <span class="scoped-kpi-value">{{ item.value }}</span>
+                    <span class="scoped-kpi-label">{{ item.label }}</span>
+                    {% if item.help %}<small>{{ item.help }}</small>{% endif %}
+                {% if item.href %}</a>{% else %}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+</section>
+{% endif %}

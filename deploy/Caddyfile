@@ -1,0 +1,12 @@
+# PUBLIC_HOST must be the approved DNS name (without https://).
+# Use split DNS so LAN clients resolve the same name to the LAN proxy address.
+{$PUBLIC_HOST} {
+    encode zstd gzip
+    request_body {
+        max_size 100MB
+    }
+    reverse_proxy 127.0.0.1:8000
+    log {
+        output file {$CADDY_LOG_PATH:./logs/access.log}
+    }
+}

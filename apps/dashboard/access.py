@@ -50,16 +50,22 @@ def can_manage_regulatory_operations(user):
     return getattr(user, 'role', '') == 'registrar' and getattr(user, 'role_approved', False)
 
 
-MEDICAL_BOARD_PROFILE_TOKENS = (
+# Board-office scope is an authorisation attribute, not a keyword search.
+# In particular, a username, email address, cadre, or free-text job title
+# containing "medical", "doctor", or "CHW" must never grant private Medical
+# Board access. Staff registration assigns the approved department values
+# below; legacy accounts without one are denied board access until an admin
+# corrects their staff-office assignment.
+MEDICAL_BOARD_DEPARTMENT_TOKENS = (
     'medical board',
-    'medical',
-    'doctor',
-    'chw',
-    'community health',
+)
+NURSING_COUNCIL_DEPARTMENT_TOKENS = (
+    'nursing council',
 )
 MEDICAL_BOARD_FORM_CODES = {
     'MD1',
     'MD2',
+    'HEO1',
     'CHW1',
     'CHWP',
     'CHWF',
@@ -78,9 +84,30 @@ NURSING_COUNCIL_PROFESSIONAL_MODELS = {
 }
 
 
+def _staff_office_scope(user):
+    """Return the explicitly assigned regulatory office for a staff account.
+
+    This deliberately uses only ``department``. The field is assigned by the
+    controlled staff-account registration and approval process, whereas
+    usernames, email addresses, job titles, and employee notes are not a safe
+    authorisation source.
+    """
+    department = str(getattr(user, 'department', '') or '').strip().lower()
+    if any(token in department for token in MEDICAL_BOARD_DEPARTMENT_TOKENS):
+        return 'medical'
+    if any(token in department for token in NURSING_COUNCIL_DEPARTMENT_TOKENS):
+        return 'nursing'
+    return ''
+
+
+def staff_office_scope(user):
+    """Public wrapper for the trusted staff regulatory-office assignment."""
+    return _staff_office_scope(user)
+
+
 def _profile_matches_medical_board(user):
-    profile = _profile_text(user)
-    return any(token in profile for token in MEDICAL_BOARD_PROFILE_TOKENS)
+    """Backward-compatible helper for callers that need the trusted scope."""
+    return _staff_office_scope(user) == 'medical'
 
 
 def _model_name(value):
@@ -92,7 +119,7 @@ def _model_name(value):
 
 
 def is_medical_board_staff(user):
-    if not getattr(user, 'is_authenticated', False):
+    if not getattr(user, 'is_authenticated', False) or not getattr(user, 'is_active', False):
         return False
     if is_finance_reviewer(user):
         return False
@@ -100,11 +127,11 @@ def is_medical_board_staff(user):
         return True
     if getattr(user, 'role', '') not in {'registrar', 'reviewer'}:
         return False
-    return _profile_matches_medical_board(user)
+    return _staff_office_scope(user) == 'medical'
 
 
 def is_nursing_council_staff(user):
-    if not getattr(user, 'is_authenticated', False):
+    if not getattr(user, 'is_authenticated', False) or not getattr(user, 'is_active', False):
         return False
     if is_finance_reviewer(user):
         return False
@@ -113,10 +140,7 @@ def is_nursing_council_staff(user):
     role = getattr(user, 'role', '')
     if role not in {'registrar', 'reviewer'}:
         return False
-    if role == 'reviewer':
-        profile = _profile_text(user)
-        return 'nursing' in profile or 'nurse' in profile
-    return not _profile_matches_medical_board(user)
+    return _staff_office_scope(user) == 'nursing'
 
 
 def is_nursing_council_board_member(user):
